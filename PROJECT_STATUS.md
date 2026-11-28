@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (Sprint 29)**
+Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (Sprint 30, sprint cuối)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -11,7 +11,7 @@ Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (S
 | 5. Hạ tầng | Xong: Sprint 13–15 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-5-infrastructure.md) |
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
-| 8. Multi-Platform | Sprint 26 (Google, YouTube), 27 (TikTok), 28 (Shopify, POSCake) đã merge. Đang làm: Sprint 29 (Website, GA4 và Search Console). Kế hoạch: S30 Google Ads, TikTok Ads, lịch đăng chung và báo cáo |
+| 8. Multi-Platform | Sprint 26 (Google, YouTube), 27 (TikTok), 28 (Shopify, POSCake), 29 (Website, GA4, Search Console) đã merge. Đang làm: Sprint 30 (Google Ads, TikTok Ads, lịch xuất bản chung). [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -133,7 +133,18 @@ Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 29 – Website, GA4 và Search Console (Giai đoạn 8)
+## Sprint 30 – Google Ads, TikTok Ads và lịch xuất bản chung (Giai đoạn 8)
+
+- Migration `0030`: schema `ads` với `settings` (tên secret của developer token Google Ads, App ID và tên secret của ứng dụng TikTok for Business), `tiktok_auths` (lần đăng nhập TikTok for Business, mã truy cập niêm phong, nhà quảng cáo được cho phép), `accounts` (tài khoản Google Ads hoặc TikTok Ads), `campaigns`, `campaign_daily` (số liệu theo ngày). Dùng lại quyền `ads.read`, `ads.manage`
+- Google Ads (Phần 16): Trung tâm Google thêm dịch vụ Google Ads (scope `adwords`). MARIS gọi Google Ads API `v26` qua `GoogleApiService` với developer token từ Secret Vault, liệt kê tài khoản người đó xem được, kể cả tài khoản con của tài khoản người quản lý (MCC, gửi `login-customer-id`). Lỗi developer token hay quyền tài khoản là lỗi quyền, không làm mất kết nối Google
+- TikTok Ads (Phần 17): doanh nghiệp tạo ứng dụng TikTok for Business (Marketing API), đăng nhập một lần cho mỗi người sở hữu nhà quảng cáo, `state` dùng một lần, mã truy cập dài hạn niêm phong. Cổng gọi riêng ghi `integration.api_calls` (nhóm `ads`), không ghi query (App secret), dừng 1 phút khi TikTok báo giới hạn, mã hết hiệu lực thì đánh dấu cần kết nối lại. Mã nhà quảng cáo và chiến dịch 19 chữ số giữ nguyên dạng chữ
+- Đọc mỗi `ADS_SYNC_MIN` phút (mặc định 60) và nút Đọc ngay: tên, tiền, múi giờ, trạng thái tài khoản, chiến dịch (trạng thái, kênh hoặc mục tiêu, ngân sách ngày) và 30 ngày số liệu: chi tiêu, hiển thị, nhấp, chuyển đổi, giá trị chuyển đổi (Google). Tối đa 30 tài khoản. Chỉ đọc, không đổi gì trên Google Ads hay TikTok Ads
+- Quảng cáo đa nền tảng (Phần 19): Meta, Google Ads, TikTok Ads cạnh nhau, tách theo nền tảng và loại tiền (không cộng tiền khác loại); CTR, CPC, CPM, CPA, ROAS; biểu đồ chi tiêu theo ngày; bảng chiến dịch; cảnh báo: không đọc được tài khoản, số liệu cũ, tài khoản bị nền tảng dừng, chi tiêu không có chuyển đổi, tiêu hết ngân sách ngày, chiến dịch bật mà ngừng chi
+- Lịch xuất bản chung (M16): bài Facebook, Instagram, video YouTube và TikTok đã lên lịch hoặc đã đăng, theo ngày giờ thị trường; mỗi nền tảng chỉ hiện với quyền đọc của nó (`meta.read`, `google.read`, `tiktok.read`); bài đã hủy không hiện
+- Web: trang `/ads/all`, `/ads/tiktok/callback`, `/calendar`; mục M16 trỏ tới `/calendar`, mục mới “Quảng cáo đa nền tảng”
+- Giới hạn: chưa sửa ngân sách hay trạng thái trên Google Ads và TikTok Ads; TikTok chưa đọc giá trị chuyển đổi; lịch chỉ xem, sửa bài ở trung tâm từng nền tảng
+
+## Sprint 29 – Website, GA4 và Search Console (Giai đoạn 8, đã merge)
 
 - Migration `0029`: schema `web` với `sites` (website, liên kết thuộc tính GA4 và Search Console qua một kết nối Google, sitemap Google báo), `ga4_daily`, `gsc_daily` (số liệu theo ngày), `tops` (trang, nguồn, từ khóa, trang trên Google của 28 ngày), `checks` và `check_issues` (kết quả kiểm tra website). Quyền `web.read` (chủ, quản trị, quản lý), `web.manage` (chủ, quản trị)
 - Trung tâm Google thêm hai dịch vụ chỉ đọc: Google Analytics 4 (`analytics.readonly`) và Search Console (`webmasters.readonly`); kết nối lại để cấp thêm quyền mà không mất quyền YouTube

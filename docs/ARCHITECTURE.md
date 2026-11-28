@@ -271,7 +271,25 @@ Mọi lượt gọi Google đi qua `GoogleApiService` (host `analytics_data`, `a
 mỗi bước phân giải DNS và chặn địa chỉ riêng (`isPrivate` của `ai/url-guard`), timeout 10 giây, đọc tối đa 2 MB HTML.
 Luật đọc trang, sitemap và lỗi SEO ở `rules.ts`. Lần kiểm tra bị ngắt do khởi động lại được đóng ở lần chạy sau.
 
-- PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `maris_ctx` (hàm ngữ cảnh).
+## Google Ads, TikTok Ads và lịch xuất bản (Giai đoạn 8)
+
+`apps/api/src/ads` (Sprint 30). `AdsMultiService` giữ cài đặt (`ads.settings`, chỉ tên secret), lần đăng nhập TikTok for
+Business (`ads.tiktok_auths`, mã niêm phong bằng `sealFor('tiktok-ads', ...)`) và tài khoản (`ads.accounts`, duy nhất theo
+nền tảng và mã khi chưa gỡ; Google gắn với một `google.connections` có scope `adwords` và có thể có `login_customer_id`).
+Google Ads đi qua `GoogleApiService` (host `google_ads`, `POST /v26/customers/{id}/googleAds:search` theo trang); lỗi
+`GoogleAdsFailure` được đọc từ `error.details`, chỉ lỗi `OAUTH_TOKEN_*` là lỗi token. TikTok Ads đi qua
+`TiktokAdsApiService` (`business-api.tiktok.com/open_api/v1.3`, header `Access-Token`, `code` khác 0 là lỗi).
+
+`AdsSyncService` chạy mỗi `ADS_SYNC_MIN` phút: liệt kê tài khoản bằng `withSystem('ads_sync')` (chỉ `ads.accounts` cho đọc
+khi `app.system = 'ads_sync'`), rồi đọc từng tài khoản trong tenant của nó: chiến dịch upsert theo `(account_id, external_id)`,
+chiến dịch không còn thì `present = false`, số liệu 30 ngày upsert theo `(campaign_id, day)` theo ngày của múi giờ tài khoản.
+Báo cáo đa nền tảng gộp `ads.campaign_daily` với `meta.ad_insights` cấp chiến dịch, gom theo nền tảng và loại tiền;
+luật tính và cảnh báo ở `rules.ts`.
+
+`CalendarService` (`GET /calendar?from&to`, tối đa 62 ngày) đọc `meta.posts`, `google.youtube_uploads`, `tiktok.posts`
+trong khoảng ngày của `META_TIMEZONE`, bỏ bài đã hủy; nền tảng nào người xem thiếu quyền đọc thì nằm trong `hidden`.
+
+- PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `maris_ctx` (hàm ngữ cảnh).
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.
 

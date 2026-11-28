@@ -51,7 +51,8 @@ export class DbService implements OnModuleDestroy {
       | 'youtube_uploader'
       | 'tiktok_publisher'
       | 'commerce_sync'
-      | 'web_sync',
+      | 'web_sync'
+      | 'ads_sync',
     fn: (tx: Tx) => Promise<T>,
   ): Promise<T> {
     return this.db.transaction(async (tx) => {

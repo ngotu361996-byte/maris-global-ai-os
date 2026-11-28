@@ -35,6 +35,10 @@ export const GOOGLE_SERVICES = {
     label: 'Search Console',
     scopes: ['https://www.googleapis.com/auth/webmasters.readonly'],
   },
+  google_ads: {
+    label: 'Google Ads',
+    scopes: ['https://www.googleapis.com/auth/adwords'],
+  },
 } as const;
 export type GoogleService = keyof typeof GOOGLE_SERVICES;
 export const GOOGLE_SERVICE_KEYS = Object.keys(GOOGLE_SERVICES) as [GoogleService];
@@ -60,6 +64,11 @@ export const GOOGLE_FEATURES = [
     label: 'Xem số liệu Search Console',
     scopes: ['https://www.googleapis.com/auth/webmasters.readonly'],
   },
+  {
+    key: 'google_ads_read',
+    label: 'Xem chiến dịch và chi tiêu Google Ads',
+    scopes: ['https://www.googleapis.com/auth/adwords'],
+  },
 ] as const;
 
 /** What each Google service is for, shown next to its box when signing in. */
@@ -67,6 +76,7 @@ export const GOOGLE_SERVICE_HINT: Record<GoogleService, string> = {
   youtube: 'xem kênh, tải video',
   analytics: 'chỉ đọc số liệu website',
   search_console: 'chỉ đọc số liệu tìm kiếm',
+  google_ads: 'MARIS chỉ đọc chiến dịch và chi tiêu',
 };
 
 /**
