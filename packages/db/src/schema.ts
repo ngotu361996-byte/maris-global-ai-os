@@ -1858,12 +1858,15 @@ export const adsCampaignDaily = adsSchema.table(
 
 export const finance = pgSchema('finance');
 
-export type FinanceFormulaKey = 'gross_revenue' | 'net_revenue';
+export type FinanceFormulaKey = 'gross_revenue' | 'net_revenue' | 'gross_profit' | 'profit';
 
 export const financeStoreSettings = finance.table('store_settings', {
   storeId: uuid('store_id').primaryKey(),
   tenantId: uuid('tenant_id').notNull(),
-  counted: boolean('counted').notNull(),
+  counted: boolean('counted').notNull().default(true),
+  feePercent: numeric('fee_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  feePerOrder: numeric('fee_per_order', { precision: 16, scale: 2 }).notNull().default('0'),
+  shippingCostPerOrder: numeric('shipping_cost_per_order', { precision: 16, scale: 2 }).notNull().default('0'),
   updatedBy: uuid('updated_by').notNull(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
@@ -1904,11 +1907,40 @@ export const financeCloses = finance.table('closes', {
   dayFrom: date('day_from', { mode: 'string' }).notNull(),
   dayTo: date('day_to', { mode: 'string' }).notNull(),
   totals: jsonb('totals').$type<FinanceCloseTotal[]>().notNull(),
-  formulaVersions: jsonb('formula_versions').$type<Record<FinanceFormulaKey, number>>().notNull(),
+  formulaVersions: jsonb('formula_versions').$type<Partial<Record<FinanceFormulaKey, number>>>().notNull(),
   note: text('note'),
   confirmedBy: uuid('confirmed_by').notNull(),
   confirmedAt: ts('confirmed_at').notNull().defaultNow(),
   reopenedBy: uuid('reopened_by'),
   reopenedAt: ts('reopened_at'),
   reopenReason: text('reopen_reason'),
+});
+
+export const financeUnitCosts = finance.table('unit_costs', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  skuNorm: text('sku_norm').notNull(),
+  sku: text('sku').notNull(),
+  cost: numeric('cost', { precision: 16, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+  setBy: uuid('set_by').notNull(),
+  setAt: ts('set_at').notNull().defaultNow(),
+});
+
+export type FinanceExpenseCategory = 'rent' | 'salary' | 'utilities' | 'software' | 'logistics' | 'marketing' | 'other';
+
+export const financeExpenses = finance.table('expenses', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  category: text('category').$type<FinanceExpenseCategory>().notNull(),
+  description: text('description').notNull(),
+  amount: numeric('amount', { precision: 16, scale: 2 }).notNull(),
+  currency: text('currency').notNull(),
+  dayFrom: date('day_from', { mode: 'string' }).notNull(),
+  dayTo: date('day_to', { mode: 'string' }).notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  deletedBy: uuid('deleted_by'),
+  deletedAt: ts('deleted_at'),
 });

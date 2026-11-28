@@ -11,7 +11,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Nội dung', items: [{ code: 'M09', name: 'Kho nội dung gốc', href: '/content' }, { code: 'M10', name: 'Kho thành phẩm', href: '/content/items' }, { code: 'M16', name: 'Lịch xuất bản', href: '/calendar' }, { code: 'M11', name: 'Video AI' }] },
   { title: 'Kênh', items: [{ code: 'M17', name: 'Meta', href: '/meta' }, { code: 'M18', name: 'Google', href: '/google' }, { code: 'M19', name: 'TikTok', href: '/tiktok' }, { code: 'M20', name: 'YouTube', href: '/youtube' }, { code: 'M21', name: 'Website và SEO', href: '/website' }] },
   { title: 'Bán hàng', items: [{ code: 'M24', name: 'Hộp thư khách hàng', href: '/inbox' }, { code: 'M25', name: 'CRM và bán hàng', href: '/crm' }, { code: 'M23', name: 'Trung tâm quảng cáo', href: '/ads' }, { code: 'M23-DN', name: 'Quảng cáo đa nền tảng', href: '/ads/all' }, { code: 'M22', name: 'Shopify', href: '/shopify' }, { code: 'M26', name: 'POSCake', href: '/poscake' }] },
-  { title: 'Tài chính', items: [{ code: 'M27', name: 'Doanh thu và lợi nhuận', href: '/finance' }] },
+  { title: 'Tài chính', items: [{ code: 'M27', name: 'Doanh thu', href: '/finance' }, { code: 'M27-LN', name: 'Chi phí và lợi nhuận', href: '/finance/profit' }] },
   { title: 'Dữ liệu', items: [{ code: 'M08', name: 'Workflow (dây chuyền)', href: '/workflows' }, { code: 'M35', name: 'Connector', href: '/connectors' }] },
   { title: 'Hạ tầng', items: [{ code: 'M31', name: 'VPS, Worker, GPU', href: '/infra' }, { code: 'M32', name: 'Việc của Worker', href: '/infra/jobs' }, { code: 'M37', name: 'Giám sát hệ thống', href: '/system' }] },
   {

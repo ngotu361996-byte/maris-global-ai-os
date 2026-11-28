@@ -1,9 +1,4 @@
-import {
-  FINANCE_LIMITS,
-  FINANCE_VARIABLES,
-  type FinanceDataStatus,
-  type FinanceVariable,
-} from '@maris/contracts';
+import { FINANCE_LIMITS, FINANCE_VARIABLES, type FinanceDataStatus, type FinanceVariable } from '@maris/contracts';
 
 /**
  * Pure rules of MARIS Business Intelligence (spec Part 21): formulas, data status and duplicate
@@ -15,13 +10,12 @@ import {
 
 type Node =
   | { t: 'num'; v: number }
-  | { t: 'var'; v: FinanceVariable }
+  | { t: 'var'; v: string }
   | { t: 'neg'; a: Node }
   | { t: 'op'; op: '+' | '-' | '*' | '/'; a: Node; b: Node };
 
 export class FormulaError extends Error {}
 
-const VARS = new Set<string>(FINANCE_VARIABLES);
 
 function tokens(src: string): string[] {
   const out: string[] = [];
@@ -45,7 +39,8 @@ function tokens(src: string): string[] {
  * Reads a formula: numbers, the order's amounts (subtotal, discount, shipping, tax, refunded,
  * total), + - * / and brackets. Nothing else, so a formula cannot run code.
  */
-export function parseFormula(src: string): Node {
+export function parseFormula(src: string, names: readonly string[] = FINANCE_VARIABLES): Node {
+  const VARS = new Set<string>(names);
   if (src.length > FINANCE_LIMITS.formulaLength)
     throw new FormulaError(`Công thức dài quá ${FINANCE_LIMITS.formulaLength} ký tự`);
   const tk = tokens(src);
@@ -83,8 +78,8 @@ export function parseFormula(src: string): Node {
     if (/^\d/.test(x)) return { t: 'num', v: Number(x) };
     if (/^[a-z_]+$/.test(x)) {
       if (!VARS.has(x))
-        throw new FormulaError(`Không có biến "${x}". Dùng được: ${FINANCE_VARIABLES.join(', ')}`);
-      return { t: 'var', v: x as FinanceVariable };
+        throw new FormulaError(`Không có biến "${x}". Dùng được: ${names.join(', ')}`);
+      return { t: 'var', v: x };
     }
     throw new FormulaError(`Không mong đợi "${x}"`);
   };
@@ -96,13 +91,13 @@ export function parseFormula(src: string): Node {
 export type OrderVars = Record<FinanceVariable, number>;
 
 /** The formula's value for one order, rounded to the cent. Dividing by zero gives 0. */
-export function evalFormula(n: Node, v: OrderVars): number {
+export function evalFormula(n: Node, v: Readonly<Record<string, number>>): number {
   const run = (x: Node): number => {
     switch (x.t) {
       case 'num':
         return x.v;
       case 'var':
-        return v[x.v];
+        return v[x.v] ?? 0;
       case 'neg':
         return -run(x.a);
       case 'op': {
@@ -257,3 +252,65 @@ export function findDuplicates(rows: DupCandidate[], notDup: Set<string>): Map<s
 
 /** The two orders of a pair, in a fixed order. */
 export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+// ---------------------------------------------------------------------------------- costs
+
+/** A unit cost of a SKU from a day on. */
+export interface UnitCost {
+  skuNorm: string;
+  currency: string;
+  from: string;
+  cost: number;
+}
+
+/** Looks up the cost of a SKU on a day: the newest cost that starts on or before it. */
+export function costBook(rows: UnitCost[]): (skuNorm: string | null, currency: string, day: string) => number | null {
+  const by = new Map<string, UnitCost[]>();
+  for (const r of rows) {
+    const k = `${r.skuNorm}|${r.currency}`;
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  for (const list of by.values()) list.sort((a, b) => b.from.localeCompare(a.from));
+  return (sku, currency, day) => {
+    if (!sku) return null;
+    const hit = by.get(`${sku}|${currency}`)?.find((r) => r.from <= day);
+    return hit ? hit.cost : null;
+  };
+}
+
+/**
+ * Cost of goods of one order: units times the SKU's cost on the order's day. A returned order
+ * keeps only the share of goods not refunded (the rest came back). Units without a cost count 0
+ * and are reported.
+ */
+export function cogsOf(
+  items: { sku: string | null; quantity: number }[],
+  keptShare: number,
+  cost: (sku: string | null) => number | null,
+  norm: (sku: string | null) => string | null,
+): { cogs: number; missing: { sku: string; units: number }[] } {
+  let cogs = 0;
+  const missing: { sku: string; units: number }[] = [];
+  for (const i of items) {
+    if (i.quantity <= 0) continue;
+    const c = cost(norm(i.sku));
+    if (c === null) missing.push({ sku: norm(i.sku) ?? '(không có SKU)', units: i.quantity });
+    else cogs += c * i.quantity;
+  }
+  return { cogs: Math.round(cogs * keptShare * 100) / 100, missing };
+}
+
+/** The share of an order's goods the buyer kept: 1 unless part of it was refunded. */
+export function keptShareOf(v: { subtotal: number; discount: number; refunded: number }): number {
+  const paid = v.subtotal - v.discount;
+  if (v.refunded <= 0 || paid <= 0) return 1;
+  return Math.max(0, Math.min(1, 1 - v.refunded / paid));
+}
+
+/** An expense's amount on each of the given days: spread evenly over the days it covers. */
+export function expensePerDay(e: { amount: number; from: string; to: string }, days: string[]): Map<string, number> {
+  const n = Math.round((Date.parse(`${e.to}T00:00:00Z`) - Date.parse(`${e.from}T00:00:00Z`)) / 86_400_000) + 1;
+  const out = new Map<string, number>();
+  for (const d of days) if (d >= e.from && d <= e.to) out.set(d, e.amount / n);
+  return out;
+}

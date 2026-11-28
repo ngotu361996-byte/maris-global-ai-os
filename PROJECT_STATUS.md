@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 31)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 32)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -12,7 +12,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
-| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Đang làm: Sprint 31 |
+| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Sprint 31 đã merge. Đang làm: Sprint 32 |
 | 10–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -134,7 +134,16 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 31 – Doanh thu (Giai đoạn 9)
+## Sprint 32 – Chi phí và lợi nhuận (Giai đoạn 9)
+
+- Migration `0032`: `finance.store_settings` thêm phí nền tảng (phần trăm doanh thu thuần và số tiền mỗi đơn) và phí vận chuyển doanh nghiệp trả mỗi đơn; `finance.unit_costs` (giá vốn của một SKU theo loại tiền, có hiệu lực từ một ngày); `finance.expenses` (chi phí vận hành theo loại, chia đều cho các ngày nó trả cho, xóa là đánh dấu, giữ bản ghi); công thức thêm hai khóa `gross_profit`, `profit`
+- Giá vốn: SKU so khớp như `commerce.variants.sku_norm` (bỏ khoảng trắng, chữ hoa); mỗi sản phẩm của đơn dùng giá vốn mới nhất có hiệu lực vào ngày đặt, nên đổi giá vốn không đổi lợi nhuận đơn cũ; đơn hoàn tiền một phần chỉ tính giá vốn phần giữ lại. Nhập hàng loạt (dán từ bảng tính, tối đa 500 dòng), tìm, xóa; SKU đã bán chưa có giá vốn được liệt kê và báo
+- Chi phí quảng cáo lấy từ số Meta (chỉ cấp chiến dịch, không cộng nhóm quảng cáo) và Google Ads, TikTok Ads đã đọc ở Giai đoạn 7, 8, theo ngày và loại tiền
+- Lợi nhuận (Phần 21, M27): lợi nhuận gộp, lợi nhuận tạm tính (mọi đơn được tính, cả đơn chưa thanh toán), lợi nhuận thực (chỉ đơn đã thanh toán, đã giao hoặc đã xác nhận; quảng cáo và chi phí vận hành tính đủ), biên lợi nhuận, theo ngày và theo loại tiền. Công thức có phiên bản như doanh thu: mặc định gộp = `net_revenue - cogs`, lợi nhuận = `net_revenue - cogs - platform_fees - shipping_cost - ad_spend - operating_cost`. AI không tham gia phép tính. Mọi thay đổi ghi audit
+- Web: trang `/finance/profit` (ô số liệu, từ doanh thu đến lợi nhuận, lợi nhuận theo ngày quanh mốc 0, SKU thiếu giá vốn, giá vốn theo SKU, chi phí vận hành, phí theo cửa hàng, cách tính lợi nhuận); thanh bên tách “Doanh thu” và “Chi phí và lợi nhuận”
+- Giới hạn: giá vốn nhập tay (chưa đọc giá vốn từ Shopify hay POSCake); phí nền tảng và vận chuyển là mức cố định theo cửa hàng, chưa đọc phí thật từng đơn; chưa quy đổi giữa các loại tiền
+
+## Sprint 31 – Doanh thu (Giai đoạn 9, đã merge)
 
 - Migration `0031`: đơn hàng thêm tiền hàng trước giảm giá, giảm giá, phí giao thu của khách, thuế, đã hoàn tiền, trạng thái thanh toán, thời điểm hủy (Shopify đọc thêm `subtotalPriceSet`, `totalDiscountsSet`, `totalShippingPriceSet`, `totalTaxSet`, `totalRefundedSet`; POSCake đọc `total_discount`, `shipping_fee`, `tax`); các cửa hàng đọc lại 60 ngày đơn để có số tiền này. Schema `finance` với `store_settings` (cửa hàng có tính vào doanh thu không), `formulas` (phiên bản công thức, chỉ thêm), `not_duplicates` (cặp đơn người dùng nói là hai đơn), `closes` (kỳ đã xác nhận cùng tổng lúc xác nhận). Quyền `finance.read` (chủ, quản trị, quản lý), `finance.manage` (chủ, quản trị)
 - Doanh thu (Phần 21, M27): doanh thu gộp, doanh thu thuần, doanh thu tạm tính (đơn chưa thanh toán, chưa giao), hoàn tiền, đơn hủy, giảm giá, phí giao, thuế; theo loại tiền (không cộng các loại tiền), theo ngày của thị trường, theo cửa hàng
@@ -142,7 +151,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 - Tránh tính trùng: đơn cùng khách, cùng số tiền, cách nhau không quá 24 giờ ở hai cửa hàng chỉ tính một lần (giữ đơn của cửa hàng kết nối trước); người dùng có thể nói đó là hai đơn; có thể bỏ hẳn một cửa hàng khỏi doanh thu
 - Ba mức dữ liệu: ước tính, chưa đối soát, đã xác nhận. Xác nhận một kỳ đã qua sau khi đối chiếu; MARIS giữ tổng lúc xác nhận, báo khi số liệu của kỳ thay đổi sau đó, mở lại kỳ phải ghi lý do
 - Web: trang `/finance` (ô số liệu, thanh mức chắc chắn, biểu đồ theo ngày, theo cửa hàng, đơn trùng, danh sách đơn có lọc, kỳ đã xác nhận, cách tính, nguồn doanh thu); mục M27 trên thanh bên
-- Giới hạn: chưa có giá vốn, chi phí và lợi nhuận (Sprint 32); chưa quy đổi giữa các loại tiền; POSCake chưa cho biết số tiền hoàn của đơn hoàn một phần
+- Giới hạn: chưa có giá vốn, chi phí và lợi nhuận (Sprint 32, đã làm); chưa quy đổi giữa các loại tiền; POSCake chưa cho biết số tiền hoàn của đơn hoàn một phần
 
 ## Sprint 30 – Google Ads, TikTok Ads và lịch xuất bản chung (Giai đoạn 8, đã merge)
 

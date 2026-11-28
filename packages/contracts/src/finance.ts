@@ -31,16 +31,68 @@ export const FINANCE_VARIABLE_LABEL: Record<FinanceVariable, string> = {
   total: 'Tổng đơn hiện tại (sau hoàn, sửa đơn)',
 };
 
-export const FINANCE_FORMULA_KEYS = ['gross_revenue', 'net_revenue'] as const;
+/** What a profit formula can use: each is the period's total (per currency). */
+export const FINANCE_PROFIT_VARIABLES = [
+  'gross_revenue',
+  'net_revenue',
+  'cogs',
+  'platform_fees',
+  'shipping_cost',
+  'ad_spend',
+  'operating_cost',
+  'shipping',
+  'tax',
+] as const;
+export type FinanceProfitVariable = (typeof FINANCE_PROFIT_VARIABLES)[number];
+export const FINANCE_PROFIT_VARIABLE_LABEL: Record<FinanceProfitVariable, string> = {
+  gross_revenue: 'Doanh thu gộp',
+  net_revenue: 'Doanh thu thuần',
+  cogs: 'Giá vốn hàng bán',
+  platform_fees: 'Phí nền tảng',
+  shipping_cost: 'Chi phí vận chuyển',
+  ad_spend: 'Chi phí quảng cáo',
+  operating_cost: 'Chi phí vận hành',
+  shipping: 'Phí giao thu của khách',
+  tax: 'Thuế',
+};
+
+export const FINANCE_REVENUE_KEYS = ['gross_revenue', 'net_revenue'] as const;
+export type FinanceRevenueKey = (typeof FINANCE_REVENUE_KEYS)[number];
+export const FINANCE_PROFIT_KEYS = ['gross_profit', 'profit'] as const;
+export type FinanceProfitKey = (typeof FINANCE_PROFIT_KEYS)[number];
+export const FINANCE_FORMULA_KEYS = [...FINANCE_REVENUE_KEYS, ...FINANCE_PROFIT_KEYS] as const;
 export type FinanceFormulaKey = (typeof FINANCE_FORMULA_KEYS)[number];
 export const FINANCE_FORMULA_LABEL: Record<FinanceFormulaKey, string> = {
   gross_revenue: 'Doanh thu gộp',
   net_revenue: 'Doanh thu thuần',
+  gross_profit: 'Lợi nhuận gộp',
+  profit: 'Lợi nhuận',
+};
+/** The names each formula can use: an order's amounts for revenue, the period's totals for profit. */
+export const FINANCE_FORMULA_VARIABLES: Record<FinanceFormulaKey, readonly string[]> = {
+  gross_revenue: FINANCE_VARIABLES,
+  net_revenue: FINANCE_VARIABLES,
+  gross_profit: FINANCE_PROFIT_VARIABLES,
+  profit: FINANCE_PROFIT_VARIABLES,
 };
 /** MARIS's built-in formulas (version 0), used until the business saves its own. */
 export const FINANCE_DEFAULT_FORMULA: Record<FinanceFormulaKey, string> = {
   gross_revenue: 'subtotal',
   net_revenue: 'subtotal - discount - refunded',
+  gross_profit: 'net_revenue - cogs',
+  profit: 'net_revenue - cogs - platform_fees - shipping_cost - ad_spend - operating_cost',
+};
+
+export const FINANCE_EXPENSE_CATEGORIES = ['rent', 'salary', 'utilities', 'software', 'logistics', 'marketing', 'other'] as const;
+export type FinanceExpenseCategory = (typeof FINANCE_EXPENSE_CATEGORIES)[number];
+export const FINANCE_EXPENSE_LABEL: Record<FinanceExpenseCategory, string> = {
+  rent: 'Mặt bằng',
+  salary: 'Lương',
+  utilities: 'Điện, nước, internet',
+  software: 'Phần mềm, dịch vụ',
+  logistics: 'Kho bãi, đóng gói',
+  marketing: 'Marketing khác (ngoài quảng cáo đã kết nối)',
+  other: 'Khác',
 };
 
 /**
@@ -57,6 +109,13 @@ export const FINANCE_DATA_STATUS_LABEL: Record<FinanceDataStatus, string> = {
 };
 
 const day = z.iso.date();
+
+export const FINANCE_COST_LIMITS = {
+  /** Unit costs saved in one request. */
+  batch: 500,
+  /** Rows per page of the unit cost list. */
+  page: 100,
+} as const;
 
 export const financeRangeSchema = z
   .object({ from: day, to: day })
@@ -83,7 +142,54 @@ export const financeOrdersQuerySchema = z
   );
 export type FinanceOrdersQuery = z.infer<typeof financeOrdersQuerySchema>;
 
-export const financeSourceSchema = z.object({ counted: z.boolean() });
+const amount = z.number().min(0).max(1e13);
+const currency = z.string().regex(/^[A-Z]{3}$/, 'Mã tiền 3 chữ in hoa, ví dụ VND');
+
+export const financeSourceSchema = z
+  .object({
+    counted: z.boolean().optional(),
+    /** Platform fee: percent of the order's net revenue, and an amount per order. */
+    feePercent: z.number().min(0).max(100).optional(),
+    feePerOrder: amount.optional(),
+    /** What the business pays to ship one order. */
+    shippingCostPerOrder: amount.optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), 'Không có gì để đổi');
+export type FinanceSourceInput = z.infer<typeof financeSourceSchema>;
+
+export const financeUnitCostsSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        sku: z.string().trim().min(1).max(200),
+        cost: amount,
+        currency,
+        from: day,
+      }),
+    )
+    .min(1)
+    .max(FINANCE_COST_LIMITS.batch),
+});
+export type FinanceUnitCostsInput = z.infer<typeof financeUnitCostsSchema>;
+
+export const financeCostsQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+});
+export type FinanceCostsQuery = z.infer<typeof financeCostsQuerySchema>;
+
+export const financeExpenseSchema = z
+  .object({
+    category: z.enum(FINANCE_EXPENSE_CATEGORIES),
+    description: z.string().trim().min(1).max(300),
+    amount: z.number().positive().max(1e13),
+    currency,
+    from: day,
+    to: day,
+  })
+  .refine((v) => v.from <= v.to, 'Ngày bắt đầu phải trước ngày kết thúc')
+  .refine((v) => (Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 < FINANCE_LIMITS.days, `Tối đa ${FINANCE_LIMITS.days} ngày`);
+export type FinanceExpenseInput = z.infer<typeof financeExpenseSchema>;
 
 export const financeFormulaSchema = z.object({
   key: z.enum(FINANCE_FORMULA_KEYS),
@@ -138,6 +244,9 @@ export interface FinanceStoreSource {
   currency: string;
   status: string;
   counted: boolean;
+  feePercent: number;
+  feePerOrder: number;
+  shippingCostPerOrder: number;
 }
 
 export interface FinanceCloseResponse {
@@ -145,7 +254,7 @@ export interface FinanceCloseResponse {
   from: string;
   to: string;
   totals: { currency: string; orders: number; gross: number; net: number }[];
-  formulaVersions: Record<FinanceFormulaKey, number>;
+  formulaVersions: Partial<Record<FinanceFormulaKey, number>>;
   note: string | null;
   confirmedBy: string;
   confirmedAt: string;
@@ -224,7 +333,7 @@ export interface FinanceRevenueResponse {
   from: string;
   to: string;
   timezone: string;
-  formulas: Record<FinanceFormulaKey, { version: number; expression: string }>;
+  formulas: Record<FinanceRevenueKey, { version: number; expression: string }>;
   currencies: FinanceCurrencyFigures[];
   duplicates: FinanceDuplicate[];
   /** Stores whose orders are left out of revenue. */
@@ -263,4 +372,81 @@ export interface FinanceOrdersResponse {
   total: number;
   page: number;
   pages: number;
+}
+
+// ------------------------------------------------------------------------------ profit
+
+export interface FinanceProfitDay {
+  day: string;
+  netRevenue: number;
+  costs: number;
+  profit: number;
+}
+
+export interface FinanceProfitFigures {
+  currency: string;
+  orders: number;
+  /** Orders not estimated (paid, delivered or confirmed): the base of actual profit. */
+  realizedOrders: number;
+  grossRevenue: number;
+  netRevenue: number;
+  realizedNetRevenue: number;
+  cogs: number;
+  realizedCogs: number;
+  platformFees: number;
+  shippingCost: number;
+  adSpend: number;
+  adSpendByPlatform: { platform: 'meta' | 'google_ads' | 'tiktok_ads'; spend: number }[];
+  operatingCost: number;
+  operatingByCategory: { category: FinanceExpenseCategory; amount: number }[];
+  grossProfit: number;
+  /** Profit of every counted order, estimated ones included. */
+  provisionalProfit: number;
+  /** Profit of orders paid, delivered or confirmed only; ad spend and operating costs in full. */
+  actualProfit: number;
+  /** Provisional profit over net revenue, in percent; null without revenue. */
+  margin: number | null;
+  /** Units sold whose SKU has no cost for that day: their cost of goods counts as 0. */
+  unitsWithoutCost: number;
+  daily: FinanceProfitDay[];
+}
+
+export interface FinanceProfitResponse {
+  from: string;
+  to: string;
+  timezone: string;
+  formulas: Record<FinanceProfitKey, { version: number; expression: string }>;
+  currencies: FinanceProfitFigures[];
+  /** SKUs sold in the period without a cost, most units first. */
+  missingCosts: { sku: string; currency: string; units: number }[];
+  warnings: string[];
+}
+
+export interface FinanceUnitCostRow {
+  id: string;
+  sku: string;
+  cost: number;
+  currency: string;
+  from: string;
+  setBy: string | null;
+  setAt: string;
+}
+
+export interface FinanceUnitCostsResponse {
+  items: FinanceUnitCostRow[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export interface FinanceExpenseRow {
+  id: string;
+  category: FinanceExpenseCategory;
+  description: string;
+  amount: number;
+  currency: string;
+  from: string;
+  to: string;
+  createdBy: string | null;
+  createdAt: string;
 }

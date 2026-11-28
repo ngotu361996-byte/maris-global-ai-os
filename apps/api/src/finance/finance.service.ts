@@ -6,6 +6,8 @@ import {
   FINANCE_DEFAULT_FORMULA,
   FINANCE_FORMULA_KEYS,
   FINANCE_FORMULA_LABEL,
+  FINANCE_FORMULA_VARIABLES,
+  FINANCE_REVENUE_KEYS,
   FINANCE_LIMITS,
   type FinanceCloseInput,
   type FinanceCloseResponse,
@@ -23,6 +25,7 @@ import {
   type FinanceRange,
   type FinanceRevenueResponse,
   type FinanceSettingsResponse,
+  type FinanceSourceInput,
   type OrderState,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
@@ -47,7 +50,7 @@ const { commerceStores, commerceOrders, financeStoreSettings, financeFormulas, f
   schema;
 
 type CloseRow = typeof financeCloses.$inferSelect;
-type Formulas = Record<FinanceFormulaKey, { version: number; expression: string; node: ReturnType<typeof parseFormula> }>;
+export type Formulas = Record<FinanceFormulaKey, { version: number; expression: string; node: ReturnType<typeof parseFormula> }>;
 
 const fail = (status: number, code: string, message: string) => new HttpException({ code, message }, status);
 const num = (v: string | null) => (v === null ? null : Number(v));
@@ -58,7 +61,7 @@ const MAX_CLOSES = 24;
 const MAX_DUPLICATES = 200;
 
 /** One order as worked out for a report. */
-interface Worked {
+export interface Worked {
   id: string;
   storeId: string;
   storeName: string;
@@ -79,17 +82,28 @@ interface Worked {
   discount: number;
   shipping: number;
   tax: number;
+  subtotal: number;
+  items: { sku: string | null; quantity: number }[];
   known: boolean;
   duplicateOf: string | null;
   /** null: not revenue (cancelled, duplicate, or its store is left out). */
   status: FinanceDataStatus | null;
 }
 
-interface Computed {
+export interface Computed {
   rows: Worked[];
   formulas: Formulas;
   closes: CloseRow[];
-  stores: { id: string; name: string; counted: boolean; syncError: string | null; status: string }[];
+  stores: {
+    id: string;
+    name: string;
+    counted: boolean;
+    syncError: string | null;
+    status: string;
+    feePercent: number;
+    feePerOrder: number;
+    shippingCostPerOrder: number;
+  }[];
   notDup: Set<string>;
 }
 
@@ -112,6 +126,11 @@ export class FinanceService {
     return this.config.META_TIMEZONE;
   }
 
+  /** The market's time zone: the days of every report. */
+  get timezone(): string {
+    return this.config.META_TIMEZONE;
+  }
+
   // ---------------------------------------------------------------------------------- settings
 
   async settings(ctx: Ctx, canManage: boolean): Promise<FinanceSettingsResponse> {
@@ -125,6 +144,9 @@ export class FinanceService {
           currency: s.currency,
           status: s.status,
           counted: s.counted,
+          feePercent: s.feePercent,
+          feePerOrder: s.feePerOrder,
+          shippingCostPerOrder: s.shippingCostPerOrder,
         })),
         formulas: await this.formulaHistory(tx, ctx.tenantId),
         closes: await this.closesOut(tx, ctx.tenantId, await this.closeRows(tx, ctx.tenantId, false)),
@@ -134,21 +156,27 @@ export class FinanceService {
     });
   }
 
-  async setSource(ctx: Ctx, storeId: string, counted: boolean): Promise<FinanceSettingsResponse> {
+  async setSource(ctx: Ctx, storeId: string, input: FinanceSourceInput): Promise<FinanceSettingsResponse> {
     await this.db.withContext(ctx, async (tx) => {
       const [s] = await tx
         .select({ id: commerceStores.id, name: commerceStores.name })
         .from(commerceStores)
         .where(and(eq(commerceStores.tenantId, ctx.tenantId), eq(commerceStores.id, storeId)));
       if (!s) throw new NotFoundException({ code: 'FINANCE_STORE_NOT_FOUND', message: 'Không có cửa hàng này' });
+      const set = {
+        ...(input.counted !== undefined ? { counted: input.counted } : {}),
+        ...(input.feePercent !== undefined ? { feePercent: input.feePercent.toFixed(2) } : {}),
+        ...(input.feePerOrder !== undefined ? { feePerOrder: input.feePerOrder.toFixed(2) } : {}),
+        ...(input.shippingCostPerOrder !== undefined ? { shippingCostPerOrder: input.shippingCostPerOrder.toFixed(2) } : {}),
+      };
       await tx
         .insert(financeStoreSettings)
-        .values({ storeId, tenantId: ctx.tenantId, counted, updatedBy: ctx.userId })
+        .values({ storeId, tenantId: ctx.tenantId, ...set, updatedBy: ctx.userId })
         .onConflictDoUpdate({
           target: financeStoreSettings.storeId,
-          set: { counted, updatedBy: ctx.userId, updatedAt: new Date() },
+          set: { ...set, updatedBy: ctx.userId, updatedAt: new Date() },
         });
-      await this.log(tx, ctx, 'finance.source_changed', 'commerce_store', storeId, { store: s.name, counted });
+      await this.log(tx, ctx, 'finance.source_changed', 'commerce_store', storeId, { store: s.name, ...input });
     });
     return this.settings(ctx, true);
   }
@@ -156,10 +184,11 @@ export class FinanceService {
   async saveFormula(ctx: Ctx, input: FinanceFormulaInput): Promise<FinanceSettingsResponse> {
     let expression: string;
     try {
-      const node = parseFormula(input.expression);
+      const names = FINANCE_FORMULA_VARIABLES[input.key];
+      const node = parseFormula(input.expression, names);
       expression = normalizeFormula(input.expression);
-      // A quick check that it gives a number for a typical order.
-      evalFormula(node, { subtotal: 100, discount: 10, shipping: 5, tax: 8, refunded: 0, total: 95 });
+      // A quick check that it gives a number.
+      evalFormula(node, Object.fromEntries(names.map((n) => [n, 100])));
     } catch (e) {
       if (e instanceof FormulaError) throw fail(400, 'FINANCE_FORMULA_INVALID', e.message);
       throw e;
@@ -399,7 +428,7 @@ export class FinanceService {
         to: q.to,
         timezone: this.tz,
         formulas: Object.fromEntries(
-          FINANCE_FORMULA_KEYS.map((k) => [k, { version: c.formulas[k].version, expression: c.formulas[k].expression }]),
+          FINANCE_REVENUE_KEYS.map((k) => [k, { version: c.formulas[k].version, expression: c.formulas[k].expression }]),
         ) as FinanceRevenueResponse['formulas'],
         currencies: [...currencies.values()]
           .map((f) => ({ ...f, stores: f.stores.sort((a, b) => b.net - a.net) }))
@@ -463,7 +492,7 @@ export class FinanceService {
    * Every order placed from a day before `from` to a day after `to` (so a repeat across the edge
    * of the period is still found), worked out with the formulas in use.
    */
-  private async compute(tx: Tx, tenantId: string, from: string, to: string, active: CloseRow[]): Promise<Computed> {
+  async compute(tx: Tx, tenantId: string, from: string, to: string, active: CloseRow[]): Promise<Computed> {
     const formulas = await this.formulasInUse(tx, tenantId);
     const stores = await this.storesOf(tx, tenantId);
     const storeById = new Map(stores.map((s) => [s.id, s]));
@@ -554,6 +583,8 @@ export class FinanceService {
         gross: evalFormula(formulas.gross_revenue.node, m.vars),
         net: evalFormula(formulas.net_revenue.node, m.vars),
         refunded: m.vars.refunded,
+        subtotal: m.vars.subtotal,
+        items: (o.items ?? []).map((i) => ({ sku: i.sku, quantity: i.quantity })),
         discount: m.vars.discount,
         shipping: m.vars.shipping,
         tax: m.vars.tax,
@@ -569,19 +600,34 @@ export class FinanceService {
       rows,
       formulas,
       closes: active,
-      stores: stores.map((s) => ({ id: s.id, name: s.name, counted: s.counted, syncError: s.syncError, status: s.status })),
+      stores: stores.map((s) => ({
+        id: s.id,
+        name: s.name,
+        counted: s.counted,
+        syncError: s.syncError,
+        status: s.status,
+        feePercent: s.feePercent,
+        feePerOrder: s.feePerOrder,
+        shippingCostPerOrder: s.shippingCostPerOrder,
+      })),
       notDup,
     };
   }
 
   private async storesOf(tx: Tx, tenantId: string) {
     const rows = await tx
-      .select({ s: commerceStores, counted: financeStoreSettings.counted })
+      .select({ s: commerceStores, f: financeStoreSettings })
       .from(commerceStores)
       .leftJoin(financeStoreSettings, eq(financeStoreSettings.storeId, commerceStores.id))
       .where(eq(commerceStores.tenantId, tenantId))
       .orderBy(commerceStores.connectedAt);
-    return rows.map((r) => ({ ...r.s, counted: r.counted ?? true }));
+    return rows.map((r) => ({
+      ...r.s,
+      counted: r.f?.counted ?? true,
+      feePercent: Number(r.f?.feePercent ?? 0),
+      feePerOrder: Number(r.f?.feePerOrder ?? 0),
+      shippingCostPerOrder: Number(r.f?.shippingCostPerOrder ?? 0),
+    }));
   }
 
   private async formulasInUse(tx: Tx, tenantId: string): Promise<Formulas> {
@@ -594,7 +640,7 @@ export class FinanceService {
     for (const k of FINANCE_FORMULA_KEYS) {
       const r = rows.find((x) => x.key === k);
       const expression = r?.expression ?? FINANCE_DEFAULT_FORMULA[k];
-      out[k] = { version: r?.version ?? 0, expression, node: parseFormula(expression) };
+      out[k] = { version: r?.version ?? 0, expression, node: parseFormula(expression, FINANCE_FORMULA_VARIABLES[k]) };
     }
     return out;
   }
@@ -699,7 +745,7 @@ function closeTotals(rows: Worked[]): { currency: string; orders: number; gross:
   return [...m.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
-function versionsOf(f: Formulas): Record<FinanceFormulaKey, number> {
+function versionsOf(f: Formulas): Partial<Record<FinanceFormulaKey, number>> {
   return { gross_revenue: f.gross_revenue.version, net_revenue: f.net_revenue.version };
 }
 
