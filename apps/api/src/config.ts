@@ -100,6 +100,15 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Google Ads API host and version; TikTok for Business (Marketing API) hosts. Changed only in tests.
+  GOOGLE_ADS_URL: z.string().url().default('https://googleads.googleapis.com'),
+  GOOGLE_ADS_API_VERSION: z
+    .string()
+    .regex(/^v\d{2}$/)
+    .default('v26'),
+  TIKTOK_BUSINESS_URL: z.string().url().default('https://business-api.tiktok.com'),
+  // Minutes between automatic reads of Google Ads and TikTok Ads accounts; 0 reads only on request.
+  ADS_SYNC_MIN: z.coerce.number().int().min(0).max(1440).default(60),
   NODE_ENV: z.string().default('development'),
 });
 

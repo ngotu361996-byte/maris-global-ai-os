@@ -78,8 +78,33 @@ export function quotaRefusal(
 export type GoogleErrorKind =
   'quota' | 'rate' | 'upload_limit' | 'token' | 'permission' | 'transient' | 'other';
 
+/**
+ * The first error of a Google Ads failure (error.details[].errors[]): its code, such as
+ * "authorizationError: DEVELOPER_TOKEN_NOT_APPROVED", and its message. Null for other APIs.
+ */
+export function googleAdsFailure(body: unknown): { code: string; message: string } | null {
+  const details = (body as { error?: { details?: unknown } } | null)?.error?.details;
+  if (!Array.isArray(details)) return null;
+  for (const d of details as { '@type'?: string; errors?: { errorCode?: Record<string, unknown>; message?: string }[] }[]) {
+    if (!String(d?.['@type'] ?? '').includes('GoogleAdsFailure')) continue;
+    const e = d.errors?.[0];
+    if (!e) continue;
+    const [group, value] = Object.entries(e.errorCode ?? {})[0] ?? ['', ''];
+    return { code: `${group}: ${String(value)}`.slice(0, 80), message: String(e.message ?? '').slice(0, 300) };
+  }
+  return null;
+}
+
 /** Google API errors: {error: {code, message, errors: [{reason}]}} or OAuth's {error: "..."}. */
 export function googleErrorKind(status: number, body: unknown): GoogleErrorKind {
+  const ads = googleAdsFailure(body);
+  // Google Ads answers 401 also for accounts the person cannot use; only a bad token is a token error.
+  if (ads) {
+    if (/OAUTH_TOKEN|authenticationError: (OAUTH_TOKEN_EXPIRED|OAUTH_TOKEN_REVOKED|OAUTH_TOKEN_INVALID)/.test(ads.code))
+      return 'token';
+    if (/quotaError: (RESOURCE_EXHAUSTED|RESOURCE_TEMPORARILY_EXHAUSTED)/.test(ads.code)) return 'rate';
+    if (status === 401 || status === 403) return 'permission';
+  }
   const err = (body as { error?: unknown } | null)?.error;
   const reasons =
     err && typeof err === 'object'
@@ -114,6 +139,8 @@ export function googleErrorKind(status: number, body: unknown): GoogleErrorKind 
 
 /** Google's own message for an error, short and without anything after the first line. */
 export function googleErrorMessage(status: number, body: unknown): string {
+  const ads = googleAdsFailure(body);
+  if (ads) return `${ads.message || ads.code} (${ads.code})`.slice(0, 300);
   const err = (body as { error?: unknown; error_description?: unknown } | null) ?? null;
   const e = err?.error;
   const text =
@@ -125,6 +152,8 @@ export function googleErrorMessage(status: number, body: unknown): string {
 
 /** The first reason in a Google error, for the call log: "quotaExceeded". */
 export function googleErrorReason(body: unknown): string | null {
+  const ads = googleAdsFailure(body);
+  if (ads) return ads.code.replace(/^.*: /, '').slice(0, 50);
   const err = (body as { error?: unknown } | null)?.error;
   if (typeof err === 'string') return err.slice(0, 50);
   const r = (err as { errors?: { reason?: string }[] } | undefined)?.errors?.[0]?.reason;

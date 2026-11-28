@@ -10,6 +10,10 @@
   --muted: #5b6478;
   --accent: #b8862b;
   --danger: #c0392b;
+  /* Chart series (Meta, Google Ads, TikTok Ads), checked for colour blindness on --panel. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
 }
 [data-theme='dark'] {
   --bg: #0b0e15;
@@ -19,6 +23,9 @@
   --muted: #8a93a8;
   --accent: #d4a94a;
   --danger: #e5534b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
 }
 
 @theme inline {

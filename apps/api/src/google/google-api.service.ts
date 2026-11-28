@@ -40,12 +40,12 @@ export type GoogleAuth =
 
 export interface GoogleRequest {
   /** What the call is for; YouTube calls count against the YouTube quota. */
-  service: 'youtube' | 'oauth' | 'account' | 'analytics' | 'search_console';
+  service: 'youtube' | 'oauth' | 'account' | 'analytics' | 'search_console' | 'google_ads';
   /** The quota cost of a YouTube call, from Google's table. */
   call?: YoutubeCall;
   priority: ApiPriority;
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
-  host: 'api' | 'oauth' | 'analytics_data' | 'analytics_admin' | 'search_console';
+  host: 'api' | 'oauth' | 'analytics_data' | 'analytics_admin' | 'search_console' | 'google_ads';
   /** Starting with "/"; logged without the query string. */
   path: string;
   params?: Record<string, string | number | boolean>;
@@ -406,6 +406,8 @@ export class GoogleApiService {
         return this.config.GOOGLE_ANALYTICS_ADMIN_URL;
       case 'search_console':
         return this.config.GOOGLE_SEARCH_CONSOLE_URL;
+      case 'google_ads':
+        return this.config.GOOGLE_ADS_URL;
       default:
         return this.config.GOOGLE_API_URL;
     }
