@@ -289,7 +289,26 @@ luật tính và cảnh báo ở `rules.ts`.
 `CalendarService` (`GET /calendar?from&to`, tối đa 62 ngày) đọc `meta.posts`, `google.youtube_uploads`, `tiktok.posts`
 trong khoảng ngày của `META_TIMEZONE`, bỏ bài đã hủy; nền tảng nào người xem thiếu quyền đọc thì nằm trong `hidden`.
 
-- PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `maris_ctx` (hàm ngữ cảnh).
+## Doanh thu: MARIS Business Intelligence (Giai đoạn 9)
+
+`apps/api/src/finance` (Sprint 31). Doanh thu tính từ `commerce.orders`; Sprint 31 thêm vào đơn các số tiền cửa hàng gửi
+(`subtotal` là tiền hàng trước giảm giá, `discount`, `shipping`, `tax`, `refunded`, `financial_status`, `cancelled_at`).
+Đơn đọc trước đó có các cột này NULL: `varsOf` ước tính từ sản phẩm và tổng đơn và đánh dấu đơn là ước tính.
+`FinanceService` không lưu bảng tổng hợp: mỗi báo cáo đọc đơn của khoảng ngày (thêm một ngày mỗi đầu để bắt đơn trùng
+qua mép kỳ) theo `META_TIMEZONE`, rồi tính trong bộ nhớ:
+
+- Công thức (`finance.formulas`, chỉ INSERT, phiên bản mới nhất là đang dùng, không có dòng thì dùng công thức có sẵn,
+  phiên bản 0): `parseFormula` chỉ nhận số, sáu biến của đơn, `+ - * /` và ngoặc, không bao giờ chạy mã. Công thức
+  tính cho từng đơn rồi cộng, làm tròn đến xu.
+- Đơn trùng (`findDuplicates`): cùng liên hệ CRM, cùng loại tiền, tổng lệch không quá 1%, đặt cách nhau không quá 24 giờ,
+  ở hai cửa hàng khác nhau; giữ đơn ở cửa hàng kết nối trước. Người dùng nói “là hai đơn” thì lưu cặp vào
+  `finance.not_duplicates`. Cửa hàng không tính (`finance.store_settings.counted = false`) bị bỏ hẳn.
+- Mức dữ liệu (`dataStatusOf`): đã xác nhận khi ngày nằm trong kỳ đang hiệu lực của `finance.closes`; chưa đối soát khi
+  đơn đã thanh toán, hoàn tất hoặc hoàn trả; còn lại (và đơn thiếu số tiền) là ước tính. Kỳ xác nhận lưu tổng từng loại tiền
+  và phiên bản công thức; mỗi lần đọc, kỳ đang hiệu lực được tính lại để báo khi số liệu đã khác lúc xác nhận. Kỳ không
+  chồng nhau (khóa tư vấn theo tenant), mở lại thì giữ dòng và lý do.
+
+- PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `finance`, `maris_ctx` (hàm ngữ cảnh).
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.
 

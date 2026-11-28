@@ -29,3 +29,4 @@ export * from './tiktok';
 export * from './commerce';
 export * from './web';
 export * from './ads-multi';
+export * from './finance';

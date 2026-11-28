@@ -26,9 +26,16 @@ import {
   moneyText,
   poscakeMoney,
   poscakeOrderState,
+  poscakeAmounts,
+  poscakeFinancialStatus,
   poscakeTime,
+  shopifyAmounts,
+  shopifyFinancialStatus,
   shopifyOrderState,
   skuNorm,
+  type FinancialStatus,
+  type OrderAmounts,
+  type ShopifyOrderMoney,
 } from './rules';
 
 const {
@@ -81,6 +88,10 @@ interface OrderIn {
   phone: string | null;
   email: string | null;
   items: CommerceOrderItem[];
+  /** Null: the store did not send them (MARIS then estimates). */
+  amounts: OrderAmounts | null;
+  financial: FinancialStatus | null;
+  cancelledAt: Date | null;
   placedAt: Date;
   updatedAt: Date;
 }
@@ -114,6 +125,11 @@ const SHOPIFY_ORDERS = `query Orders($after: String, $q: String) {
       id name createdAt updatedAt cancelledAt email phone
       displayFinancialStatus displayFulfillmentStatus
       currentTotalPriceSet { shopMoney { amount currencyCode } }
+      subtotalPriceSet { shopMoney { amount } }
+      totalDiscountsSet { shopMoney { amount } }
+      totalShippingPriceSet { shopMoney { amount } }
+      totalTaxSet { shopMoney { amount } }
+      totalRefundedSet { shopMoney { amount } }
       customer { displayName }
       billingAddress { name phone }
       lineItems(first: 20) {
@@ -141,7 +157,7 @@ interface ShopifyVariantNode {
   } | null;
 }
 
-interface ShopifyOrderNode {
+interface ShopifyOrderNode extends ShopifyOrderMoney {
   id: string;
   name?: string;
   createdAt: string;
@@ -186,6 +202,9 @@ interface PoscakeOrder {
   bill_phone_number?: string | null;
   bill_email?: string | null;
   total_price?: number | null;
+  total_discount?: number | null;
+  shipping_fee?: number | null;
+  tax?: number | null;
   items?: {
     quantity?: number;
     variation_info?: { name?: string; display_id?: string | null; retail_price?: number | null } | null;
@@ -399,6 +418,9 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
             quantity: count(li.quantity) ?? 0,
             price: money(li.originalUnitPriceSet?.shopMoney?.amount),
           })),
+          amounts: shopifyAmounts(o),
+          financial: shopifyFinancialStatus(o.displayFinancialStatus),
+          cancelledAt: o.cancelledAt ? new Date(o.cancelledAt) : null,
           placedAt: new Date(o.createdAt),
           updatedAt: new Date(o.updatedAt),
         };
@@ -497,6 +519,12 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
         const updated = poscakeTime(o.updated_at) ?? placed;
         if (!placed || !updated) continue;
         const st = poscakeOrderState(o.status);
+        const items = (o.items ?? []).map((i) => ({
+          sku: clip(i.variation_info?.display_id, 200),
+          title: clip(i.variation_info?.name, 300) ?? '',
+          quantity: count(i.quantity) ?? 0,
+          price: poscakeMoney(i.variation_info?.retail_price, store.currency),
+        }));
         rows.push({
           externalId: String(o.id),
           number: String(o.display_id ?? o.id).slice(0, 100),
@@ -507,12 +535,10 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
           customerName: clip(o.bill_full_name, 200),
           phone: clip(o.bill_phone_number, 40),
           email: clip(o.bill_email, 200),
-          items: (o.items ?? []).map((i) => ({
-            sku: clip(i.variation_info?.display_id, 200),
-            title: clip(i.variation_info?.name, 300) ?? '',
-            quantity: count(i.quantity) ?? 0,
-            price: poscakeMoney(i.variation_info?.retail_price, store.currency),
-          })),
+          items,
+          amounts: poscakeAmounts(o, store.currency, items),
+          financial: poscakeFinancialStatus(o.status),
+          cancelledAt: st.state === 'cancelled' ? updated : null,
           placedAt: placed,
           updatedAt: updated,
         });
@@ -685,6 +711,13 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
           email: o.email,
           contactId,
           items: o.items.slice(0, 100),
+          subtotal: o.amounts?.subtotal.toFixed(2) ?? null,
+          discount: o.amounts?.discount.toFixed(2) ?? null,
+          shipping: o.amounts?.shipping.toFixed(2) ?? null,
+          tax: o.amounts?.tax.toFixed(2) ?? null,
+          refunded: o.amounts?.refunded.toFixed(2) ?? null,
+          financialStatus: o.financial,
+          cancelledAt: o.cancelledAt,
           placedAt: o.placedAt,
           updatedExt: o.updatedAt,
           syncedAt: new Date(),
