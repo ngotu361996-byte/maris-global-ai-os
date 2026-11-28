@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   FINANCE_DATA_STATUS_LABEL,
   FINANCE_FORMULA_LABEL,
+  FINANCE_REVENUE_KEYS,
   FINANCE_VARIABLE_LABEL,
   FINANCE_VARIABLES,
   ORDER_STATE_LABEL,
@@ -17,17 +18,13 @@ import {
   type FinanceRevenueResponse,
   type FinanceSettingsResponse,
 } from '@maris/contracts';
+import { money, num, PeriodPicker, rangeOf, shift, Tile, todayIn, vnDate, when, type PeriodKey } from '@/components/finance';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 
 const REFRESH_MS = 120_000;
-const num = (n: number, digits = 0) => n.toLocaleString('vi-VN', { maximumFractionDigits: digits });
-const money = (n: number, cur: string) => `${num(n, cur === 'VND' ? 0 : 2)}${cur === 'VND' ? ' ₫' : ` ${cur}`}`;
-const vnDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('vi-VN');
-const when = (iso: string) => new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** One color per kind of data, the same on the tiles, the bar and the chart. */
 const COLOR: Record<FinanceDataStatus, string> = {
@@ -41,39 +38,8 @@ const STATUS_HELP: Record<FinanceDataStatus, string> = {
   estimated: 'Chưa thanh toán, chưa giao, hoặc cửa hàng chưa gửi số tiền chi tiết',
 };
 
-const PERIODS = [
-  { key: 'month', label: 'Tháng này' },
-  { key: 'last_month', label: 'Tháng trước' },
-  { key: '7', label: '7 ngày' },
-  { key: '30', label: '30 ngày' },
-  { key: '90', label: '90 ngày' },
-  { key: 'custom', label: 'Tùy chọn' },
-] as const;
-type PeriodKey = (typeof PERIODS)[number]['key'];
-
-function rangeOf(p: PeriodKey, today: string, custom: { from: string; to: string }): { from: string; to: string } {
-  if (p === 'custom') return custom;
-  if (p === 'month') return { from: `${today.slice(0, 8)}01`, to: today };
-  if (p === 'last_month') {
-    const first = `${today.slice(0, 8)}01`;
-    const end = shift(first, -1);
-    return { from: `${end.slice(0, 8)}01`, to: end };
-  }
-  return { from: shift(today, -(Number(p) - 1)), to: today };
-}
-
 function Swatch({ s }: { s: FinanceDataStatus }) {
   return <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: COLOR[s] }} aria-hidden />;
-}
-
-function Tile({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-lg border border-line bg-panel p-3">
-      <div className="text-xs text-muted">{label}</div>
-      <div className="mt-1 whitespace-nowrap text-lg font-semibold tabular-nums">{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}
-    </div>
-  );
 }
 
 /** Net revenue per day, stacked by kind of data, with the day's figures on hover. */
@@ -153,7 +119,7 @@ export default function FinancePage() {
   const fail = useCallback((e: unknown) => setError(e instanceof Error ? e.message : 'Lỗi không xác định'), []);
 
   const tz = s?.timezone ?? 'Asia/Ho_Chi_Minh';
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+  const today = todayIn(tz);
   const range = rangeOf(period, today, custom.from && custom.to ? custom : { from: shift(today, -29), to: today });
   const q = `from=${range.from}&to=${range.to}`;
 
@@ -259,35 +225,16 @@ export default function FinancePage() {
           POSCake
         </Link>{' '}
         theo công thức ở cuối trang, theo ngày giờ {tz}. Đơn có ở hai cửa hàng chỉ tính một lần; các loại tiền không cộng
-        với nhau. AI không tham gia vào phép tính.
+        với nhau. AI không tham gia vào phép tính. Giá vốn, phí và lợi nhuận ở trang{' '}
+        <Link href="/finance/profit" className="text-accent underline">
+          Chi phí và lợi nhuận
+        </Link>
+        .
       </p>
       {error && <Notice kind="error">{error}</Notice>}
       {ok && <Notice kind="ok">{ok}</Notice>}
 
-      <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Khoảng thời gian">
-          {PERIODS.map((p) => (
-            <button
-              key={p.key}
-              role="tab"
-              aria-selected={period === p.key}
-              className={period === p.key ? btnCls : `${btnGhostCls} px-3 py-2 text-sm`}
-              onClick={() => {
-                if (p.key === 'custom' && !custom.from) setCustom(rangeOf('30', today, custom));
-                setPeriod(p.key);
-              }}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        {period === 'custom' && (
-          <span className="flex items-center gap-1">
-            <input type="date" className={`${inputCls} w-auto`} value={custom.from} max={custom.to || today} onChange={(e) => setCustom({ ...custom, from: e.target.value })} aria-label="Từ ngày" />
-            –
-            <input type="date" className={`${inputCls} w-auto`} value={custom.to} min={custom.from} max={today} onChange={(e) => setCustom({ ...custom, to: e.target.value })} aria-label="Đến ngày" />
-          </span>
-        )}
+      <PeriodPicker period={period} setPeriod={setPeriod} custom={custom} setCustom={setCustom} today={today} range={range}>
         {r && r.currencies.length > 1 && (
           <select className={`${inputCls} w-auto`} value={cur?.currency ?? ''} onChange={(e) => setCurrency(e.target.value)} aria-label="Loại tiền">
             {r.currencies.map((c) => (
@@ -297,10 +244,7 @@ export default function FinancePage() {
             ))}
           </select>
         )}
-        <span className="text-xs text-muted">
-          {vnDate(range.from)} – {vnDate(range.to)}
-        </span>
-      </div>
+      </PeriodPicker>
 
       {r && r.warnings.length > 0 && (
         <Notice kind="info">
@@ -551,7 +495,7 @@ export default function FinancePage() {
 
       <Panel title="Cách tính">
         <div className="space-y-3 text-sm">
-          {(s?.formulas ?? []).map((f) => (
+          {(s?.formulas ?? []).filter((f) => (FINANCE_REVENUE_KEYS as readonly string[]).includes(f.key)).map((f) => (
             <div key={f.key} className="border-t border-line pt-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{f.label}</span>

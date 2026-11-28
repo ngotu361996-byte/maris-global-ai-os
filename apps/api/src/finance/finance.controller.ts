@@ -1,8 +1,17 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import {
   financeCloseSchema,
+  financeCostsQuerySchema,
+  financeExpenseSchema,
+  financeUnitCostsSchema,
+  type FinanceCostsQuery,
+  type FinanceExpenseInput,
+  type FinanceExpenseRow,
+  type FinanceProfitResponse,
+  type FinanceUnitCostsInput,
+  type FinanceUnitCostsResponse,
   financeDuplicateSchema,
   financeFormulaSchema,
   financeOrdersQuerySchema,
@@ -17,6 +26,7 @@ import {
   type FinanceRange,
   type FinanceRevenueResponse,
   type FinanceSettingsResponse,
+  type FinanceSourceInput,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -24,6 +34,7 @@ import { clientIp, CurrentTenant, CurrentUser, type AuthUser, type TenantContext
 import { ZodPipe } from '../common/zod.pipe';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { FinanceService } from './finance.service';
+import { ProfitService } from './profit.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -32,13 +43,96 @@ const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
 });
 
 /**
- * Revenue in MARIS Business Intelligence (spec Part 21, M27). Reading needs finance.read;
- * formulas, revenue sources, duplicate decisions and confirming periods need finance.manage.
+ * Revenue, costs and profit in MARIS Business Intelligence (spec Part 21, M27). Reading needs
+ * finance.read; formulas, sources and their fees, unit costs, expenses, duplicate decisions and
+ * confirming periods need finance.manage.
  */
 @Controller('finance')
 @UseGuards(AuthGuard, TenantGuard)
 export class FinanceController {
-  constructor(private readonly finance: FinanceService) {}
+  constructor(
+    private readonly finance: FinanceService,
+    private readonly profits: ProfitService,
+  ) {}
+
+  @Get('profit')
+  @RequirePermission('finance.read')
+  profit(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeRangeSchema)) q: FinanceRange,
+  ): Promise<FinanceProfitResponse> {
+    return this.profits.profit(ctxOf(user, tenant, req), q);
+  }
+
+  @Get('costs')
+  @RequirePermission('finance.read')
+  costs(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeCostsQuerySchema)) q: FinanceCostsQuery,
+  ): Promise<FinanceUnitCostsResponse> {
+    return this.profits.costs(ctxOf(user, tenant, req), q);
+  }
+
+  @Put('costs')
+  @RequirePermission('finance.manage')
+  saveCosts(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Body(new ZodPipe(financeUnitCostsSchema)) body: FinanceUnitCostsInput,
+  ): Promise<{ saved: number }> {
+    return this.profits.saveCosts(ctxOf(user, tenant, req), body);
+  }
+
+  @Delete('costs/:id')
+  @HttpCode(204)
+  @RequirePermission('finance.manage')
+  async deleteCost(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.profits.deleteCost(ctxOf(user, tenant, req), id);
+  }
+
+  @Get('expenses')
+  @RequirePermission('finance.read')
+  expenses(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeRangeSchema)) q: FinanceRange,
+  ): Promise<FinanceExpenseRow[]> {
+    return this.profits.expenses(ctxOf(user, tenant, req), q);
+  }
+
+  @Post('expenses')
+  @RequirePermission('finance.manage')
+  addExpense(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Body(new ZodPipe(financeExpenseSchema)) body: FinanceExpenseInput,
+  ): Promise<{ id: string }> {
+    return this.profits.addExpense(ctxOf(user, tenant, req), body);
+  }
+
+  @Delete('expenses/:id')
+  @HttpCode(204)
+  @RequirePermission('finance.manage')
+  async deleteExpense(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.profits.deleteExpense(ctxOf(user, tenant, req), id);
+  }
 
   @Get('settings')
   @RequirePermission('finance.read')
@@ -75,9 +169,9 @@ export class FinanceController {
     @CurrentTenant() tenant: TenantContext,
     @Req() req: Request,
     @Param('storeId', ParseUUIDPipe) storeId: string,
-    @Body(new ZodPipe(financeSourceSchema)) body: z.infer<typeof financeSourceSchema>,
+    @Body(new ZodPipe(financeSourceSchema)) body: FinanceSourceInput,
   ): Promise<FinanceSettingsResponse> {
-    return this.finance.setSource(ctxOf(user, tenant, req), storeId, body.counted);
+    return this.finance.setSource(ctxOf(user, tenant, req), storeId, body);
   }
 
   @Post('formulas')

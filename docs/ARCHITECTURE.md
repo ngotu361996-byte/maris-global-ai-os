@@ -308,6 +308,14 @@ qua mép kỳ) theo `META_TIMEZONE`, rồi tính trong bộ nhớ:
   và phiên bản công thức; mỗi lần đọc, kỳ đang hiệu lực được tính lại để báo khi số liệu đã khác lúc xác nhận. Kỳ không
   chồng nhau (khóa tư vấn theo tenant), mở lại thì giữ dòng và lý do.
 
+Lợi nhuận (`ProfitService`, Sprint 32) dùng lại `FinanceService.compute` (cùng đơn được tính, cùng đơn trùng, cùng mức dữ
+liệu) rồi cộng theo loại tiền và ngày: giá vốn (`costBook` + `cogsOf`: giá vốn mới nhất của `finance.unit_costs` có
+`effective_from` không sau ngày đặt, nhân số lượng và phần giữ lại sau hoàn tiền), phí nền tảng và vận chuyển theo cửa hàng
+(`finance.store_settings`), chi phí quảng cáo (`meta.ad_insights` của đối tượng cấp chiến dịch và `ads.campaign_daily`),
+chi phí vận hành (`expensePerDay`: `finance.expenses` chưa xóa chia đều cho số ngày). Công thức `gross_profit`, `profit`
+tính trên tổng của kỳ (và của từng ngày), không trên từng đơn. Lợi nhuận thực dùng cùng công thức với tổng của đơn chưa
+đối soát và đã xác nhận.
+
 - PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `finance`, `maris_ctx` (hàm ngữ cảnh).
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.

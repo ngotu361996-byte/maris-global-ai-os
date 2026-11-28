@@ -1,5 +1,5 @@
-import { dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
-import { poscakeAmounts, shopifyAmounts, shopifyFinancialStatus } from '../commerce/rules';
+import { cogsOf, costBook, expensePerDay, keptShareOf, dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
+import { poscakeAmounts, skuNorm, shopifyAmounts, shopifyFinancialStatus } from '../commerce/rules';
 
 const V = { subtotal: 500_000, discount: 50_000, shipping: 30_000, tax: 0, refunded: 100_000, total: 380_000 };
 
@@ -87,5 +87,46 @@ describe('finance rules', () => {
     });
     expect(poscakeAmounts({ status: 5, total_price: 189_000, total_discount: 0 }, 'VND', items)!.refunded).toBe(189_000);
     expect(poscakeAmounts({ status: 3, total_price: 189_000 }, 'VND', items)).toBeNull();
+  });
+
+  it('reads profit formulas with the period totals only', () => {
+    const names = ['net_revenue', 'cogs', 'ad_spend'];
+    expect(evalFormula(parseFormula('net_revenue - cogs - ad_spend', names), { net_revenue: 1000, cogs: 400, ad_spend: 150 })).toBe(450);
+    expect(() => parseFormula('subtotal - cogs', names)).toThrow(/Không có biến "subtotal"/);
+  });
+
+  it('costs goods sold at the unit cost of the order day, keeping what was not refunded', () => {
+    const book = costBook([
+      { skuNorm: 'AO-01', currency: 'VND', from: '2026-11-01', cost: 80_000 },
+      { skuNorm: 'AO-01', currency: 'VND', from: '2026-11-20', cost: 90_000 },
+      { skuNorm: 'CAN', currency: 'USD', from: '2026-01-01', cost: 20 },
+    ]);
+    expect(book('AO-01', 'VND', '2026-10-31')).toBeNull();
+    expect(book('AO-01', 'VND', '2026-11-19')).toBe(80_000);
+    expect(book('AO-01', 'VND', '2026-11-20')).toBe(90_000);
+    expect(book('CAN', 'VND', '2026-11-20')).toBeNull();
+    const items = [
+      { sku: 'ao-01 ', quantity: 2 },
+      { sku: null, quantity: 1 },
+      { sku: 'MOI', quantity: 3 },
+    ];
+    expect(cogsOf(items, 1, (s) => book(s, 'VND', '2026-11-21'), skuNorm)).toEqual({
+      cogs: 180_000,
+      missing: [
+        { sku: '(không có SKU)', units: 1 },
+        { sku: 'MOI', units: 3 },
+      ],
+    });
+    expect(keptShareOf({ subtotal: 500_000, discount: 0, refunded: 100_000 })).toBe(0.8);
+    expect(keptShareOf({ subtotal: 500_000, discount: 0, refunded: 600_000 })).toBe(0);
+    expect(keptShareOf({ subtotal: 0, discount: 0, refunded: 10 })).toBe(1);
+  });
+
+  it('spreads an expense evenly over the days it covers', () => {
+    const per = expensePerDay({ amount: 3_000_000, from: '2026-11-01', to: '2026-11-30' }, ['2026-10-31', '2026-11-01', '2026-11-30']);
+    expect([...per]).toEqual([
+      ['2026-11-01', 100_000],
+      ['2026-11-30', 100_000],
+    ]);
   });
 });
