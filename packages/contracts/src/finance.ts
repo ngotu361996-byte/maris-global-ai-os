@@ -450,3 +450,61 @@ export interface FinanceExpenseRow {
   createdBy: string | null;
   createdAt: string;
 }
+
+// ------------------------------------------------------------------------- performance
+
+/** One line of a performance table: a product, a sales channel, a market or a staff member. */
+export interface FinancePerformanceRow {
+  key: string;
+  label: string;
+  /** A second line: the store and platform, the country, or how the staff member was found. */
+  sub: string | null;
+  orders: number;
+  units: number;
+  netRevenue: number;
+  cogs: number;
+  /** Net revenue less cost of goods. */
+  grossProfit: number;
+  /** Platform fees and shipping costs. */
+  fees: number;
+  /** Gross profit less fees: what the line leaves before ads and operating costs. */
+  contribution: number;
+  /** Contribution over net revenue, in percent; null without revenue. */
+  margin: number | null;
+  /** Share of the period's net revenue, in percent. */
+  share: number;
+  /** Net revenue per order; null without orders. */
+  aov: number | null;
+  cancelled: number;
+  /** Orders with money refunded, in part or in full. */
+  refundedOrders: number;
+  unitsWithoutCost: number;
+}
+
+export const FINANCE_STAFF_BASIS_LABEL = {
+  crm: 'Phụ trách khách trên CRM',
+  store: 'Người bán do cửa hàng ghi',
+  none: 'Chưa gán người phụ trách',
+} as const;
+export type FinanceStaffBasis = keyof typeof FINANCE_STAFF_BASIS_LABEL;
+
+export interface FinancePerformanceFigures {
+  currency: string;
+  totals: FinancePerformanceRow;
+  products: FinancePerformanceRow[];
+  channels: FinancePerformanceRow[];
+  markets: FinancePerformanceRow[];
+  staff: (FinancePerformanceRow & { basis: FinanceStaffBasis })[];
+  /** Ad spend of each platform against the period's net revenue (not attributed per order). */
+  ads: { platform: 'meta' | 'google_ads' | 'tiktok_ads'; spend: number; roas: number | null }[];
+}
+
+export interface FinancePerformanceResponse {
+  from: string;
+  to: string;
+  timezone: string;
+  currencies: FinancePerformanceFigures[];
+  /** Products beyond this many are left out of the product table (the totals keep them). */
+  productLimit: number;
+  notes: string[];
+}

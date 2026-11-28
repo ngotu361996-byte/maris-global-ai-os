@@ -1,5 +1,5 @@
-import { cogsOf, costBook, expensePerDay, keptShareOf, dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
-import { poscakeAmounts, skuNorm, shopifyAmounts, shopifyFinancialStatus } from '../commerce/rules';
+import { cogsOf, sourceLabel, splitByLines, costBook, expensePerDay, keptShareOf, dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
+import { poscakeAmounts, poscakeOrigin, shopifyOrigin, skuNorm, shopifyAmounts, shopifyFinancialStatus } from '../commerce/rules';
 
 const V = { subtotal: 500_000, discount: 50_000, shipping: 30_000, tax: 0, refunded: 100_000, total: 380_000 };
 
@@ -128,5 +128,46 @@ describe('finance rules', () => {
       ['2026-11-01', 100_000],
       ['2026-11-30', 100_000],
     ]);
+  });
+});
+
+describe('performance (Sprint 33)', () => {
+  it('splits an order over its lines by value, keeping the total', () => {
+    expect(splitByLines(300_000, [{ price: 25_000, quantity: 4 }, { price: 200_000, quantity: 1 }])).toEqual([100_000, 200_000]);
+    const odd = splitByLines(100, [{ price: 1, quantity: 1 }, { price: 1, quantity: 1 }, { price: 1, quantity: 1 }]);
+    expect(odd).toEqual([33.33, 33.33, 33.34]);
+    // No prices: by quantity; nothing at all: the first line takes it.
+    expect(splitByLines(90, [{ price: 0, quantity: 1 }, { price: 0, quantity: 2 }])).toEqual([30, 60]);
+    expect(splitByLines(50, [{ price: 0, quantity: 0 }])).toEqual([50]);
+    expect(splitByLines(50, [])).toEqual([]);
+  });
+
+  it('names Shopify sales channels and keeps other names', () => {
+    expect(sourceLabel('web')).toBe('Cửa hàng trực tuyến');
+    expect(sourceLabel('shopify_draft_order')).toBe('Đơn tạo tay');
+    expect(sourceLabel('Shopee')).toBe('Shopee');
+    expect(sourceLabel(null)).toBe('Không rõ nguồn');
+  });
+
+  it('reads where an order came from and goes to', () => {
+    expect(
+      shopifyOrigin({ sourceName: 'web', shippingAddress: { countryCodeV2: 'vn', province: ' Hà  Nội ' }, billingAddress: { countryCodeV2: 'US', province: 'CA' } }),
+    ).toEqual({ source: 'web', country: 'VN', region: 'Hà Nội', seller: null });
+    // Picked up in store: no shipping address, the billing one gives the market.
+    expect(shopifyOrigin({ sourceName: 'pos', shippingAddress: null, billingAddress: { countryCodeV2: 'US', province: null } })).toEqual({
+      source: 'pos',
+      country: 'US',
+      region: null,
+      seller: null,
+    });
+    expect(
+      poscakeOrigin({ order_sources_name: 'Facebook', shipping_address: { province_name: 'Đà Nẵng' }, assigning_seller: { name: 'Lan' }, creator: { name: 'Admin' } }),
+    ).toEqual({ source: 'Facebook', country: 'VN', region: 'Đà Nẵng', seller: 'Lan' });
+    expect(poscakeOrigin({ creator: { name: 'Admin' }, shipping_address: { country_code: 'xx1' } })).toEqual({
+      source: null,
+      country: null,
+      region: null,
+      seller: 'Admin',
+    });
   });
 });

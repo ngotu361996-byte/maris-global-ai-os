@@ -1650,6 +1650,11 @@ export const commerceOrders = commerce.table('orders', {
   refunded: numeric('refunded', { precision: 16, scale: 2 }),
   financialStatus: text('financial_status').$type<CommerceFinancialStatus>(),
   cancelledAt: ts('cancelled_at'),
+  // Sprint 33: the sales channel as the store names it, where it ships to, the seller recorded.
+  source: text('source'),
+  country: text('country'),
+  region: text('region'),
+  seller: text('seller'),
   placedAt: ts('placed_at').notNull(),
   updatedExt: ts('updated_ext').notNull(),
   syncedAt: ts('synced_at').notNull().defaultNow(),

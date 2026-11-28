@@ -21,7 +21,7 @@ import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
 import { skuNorm } from '../commerce/rules';
 import { DbService, type Tx } from '../db/db.service';
-import { FinanceService } from './finance.service';
+import { FinanceService, type Worked } from './finance.service';
 import { addMoney, cogsOf, costBook, evalFormula, expensePerDay, keptShareOf } from './rules';
 
 const {
@@ -36,7 +36,7 @@ const {
   users,
 } = schema;
 
-type AdPlatform = 'meta' | 'google_ads' | 'tiktok_ads';
+export type AdPlatform = 'meta' | 'google_ads' | 'tiktok_ads';
 type Vars = Record<FinanceProfitVariable, number>;
 const ZERO: Vars = {
   gross_revenue: 0,
@@ -80,6 +80,51 @@ export class ProfitService {
     private readonly finance: FinanceService,
   ) {}
 
+  /** The cost of each SKU sold in these orders, on any day. */
+  async costBookOf(tx: Tx, tenantId: string, rows: Worked[]): Promise<ReturnType<typeof costBook>> {
+    const skus = [...new Set(rows.flatMap((r) => r.items.map((i) => skuNorm(i.sku)).filter((x): x is string => !!x)))];
+    const costs = skus.length
+      ? await tx
+          .select()
+          .from(financeUnitCosts)
+          .where(and(eq(financeUnitCosts.tenantId, tenantId), inArray(financeUnitCosts.skuNorm, skus)))
+      : [];
+    return costBook(costs.map((x) => ({ skuNorm: x.skuNorm, currency: x.currency, from: x.effectiveFrom, cost: Number(x.cost) })));
+  }
+
+  /**
+   * Ad spend per day, currency and platform: Meta at campaign level only (ad sets and ads repeat
+   * their campaign's spend), Google Ads and TikTok Ads per campaign.
+   */
+  async adSpend(tx: Tx, tenantId: string, from: string, to: string): Promise<{ day: string; currency: string | null; platform: AdPlatform; spend: string }[]> {
+    const meta = await tx
+      .select({
+        day: metaAdInsights.day,
+        currency: metaAssets.currency,
+        spend: sql<string>`sum(${metaAdInsights.spend})`,
+      })
+      .from(metaAdInsights)
+      .innerJoin(metaAdObjects, and(eq(metaAdObjects.id, metaAdInsights.objectId), eq(metaAdObjects.level, 'campaign')))
+      .innerJoin(metaAssets, eq(metaAssets.id, metaAdInsights.assetId))
+      .where(and(eq(metaAdInsights.tenantId, tenantId), gte(metaAdInsights.day, from), lte(metaAdInsights.day, to)))
+      .groupBy(metaAdInsights.day, metaAssets.currency);
+    const other = await tx
+      .select({
+        day: adsCampaignDaily.day,
+        currency: adsAccounts.currency,
+        platform: adsAccounts.platform,
+        spend: sql<string>`sum(${adsCampaignDaily.spend})`,
+      })
+      .from(adsCampaignDaily)
+      .innerJoin(adsAccounts, eq(adsAccounts.id, adsCampaignDaily.accountId))
+      .where(and(eq(adsCampaignDaily.tenantId, tenantId), gte(adsCampaignDaily.day, from), lte(adsCampaignDaily.day, to)))
+      .groupBy(adsCampaignDaily.day, adsAccounts.currency, adsAccounts.platform);
+    return [
+      ...meta.map((m) => ({ ...m, platform: 'meta' as AdPlatform })),
+      ...other.map((o) => ({ ...o, platform: o.platform as AdPlatform })),
+    ];
+  }
+
   // ---------------------------------------------------------------------------------- report
 
   async profit(ctx: Ctx, q: FinanceRange): Promise<FinanceProfitResponse> {
@@ -94,14 +139,7 @@ export class ProfitService {
       const rows = c.rows.filter((r) => r.day >= q.from && r.day <= q.to && r.status !== null);
       const stores = new Map(c.stores.map((s) => [s.id, s]));
 
-      const skus = [...new Set(rows.flatMap((r) => r.items.map((i) => skuNorm(i.sku)).filter((x): x is string => !!x)))];
-      const costs = skus.length
-        ? await tx
-            .select()
-            .from(financeUnitCosts)
-            .where(and(eq(financeUnitCosts.tenantId, ctx.tenantId), inArray(financeUnitCosts.skuNorm, skus)))
-        : [];
-      const book = costBook(costs.map((x) => ({ skuNorm: x.skuNorm, currency: x.currency, from: x.effectiveFrom, cost: Number(x.cost) })));
+      const book = await this.costBookOf(tx, ctx.tenantId, rows);
 
       const accs = new Map<string, Acc>();
       const acc = (cur: string): Acc => {
@@ -164,32 +202,7 @@ export class ProfitService {
       }
 
       // Ad spend, on the days each ad account reports.
-      const meta = await tx
-        .select({
-          day: metaAdInsights.day,
-          currency: metaAssets.currency,
-          spend: sql<string>`sum(${metaAdInsights.spend})`,
-        })
-        .from(metaAdInsights)
-        .innerJoin(metaAdObjects, and(eq(metaAdObjects.id, metaAdInsights.objectId), eq(metaAdObjects.level, 'campaign')))
-        .innerJoin(metaAssets, eq(metaAssets.id, metaAdInsights.assetId))
-        .where(and(eq(metaAdInsights.tenantId, ctx.tenantId), gte(metaAdInsights.day, q.from), lte(metaAdInsights.day, q.to)))
-        .groupBy(metaAdInsights.day, metaAssets.currency);
-      const other = await tx
-        .select({
-          day: adsCampaignDaily.day,
-          currency: adsAccounts.currency,
-          platform: adsAccounts.platform,
-          spend: sql<string>`sum(${adsCampaignDaily.spend})`,
-        })
-        .from(adsCampaignDaily)
-        .innerJoin(adsAccounts, eq(adsAccounts.id, adsCampaignDaily.accountId))
-        .where(and(eq(adsCampaignDaily.tenantId, ctx.tenantId), gte(adsCampaignDaily.day, q.from), lte(adsCampaignDaily.day, q.to)))
-        .groupBy(adsCampaignDaily.day, adsAccounts.currency, adsAccounts.platform);
-      const spends = [
-        ...meta.map((m) => ({ ...m, platform: 'meta' as AdPlatform })),
-        ...other.map((o) => ({ ...o, platform: o.platform as AdPlatform })),
-      ];
+      const spends = await this.adSpend(tx, ctx.tenantId, q.from, q.to);
       for (const x of spends) {
         const n = Number(x.spend);
         if (!x.currency || !n) continue;

@@ -9,6 +9,7 @@ import {
   type FinanceCostsQuery,
   type FinanceExpenseInput,
   type FinanceExpenseRow,
+  type FinancePerformanceResponse,
   type FinanceProfitResponse,
   type FinanceUnitCostsInput,
   type FinanceUnitCostsResponse,
@@ -34,6 +35,7 @@ import { clientIp, CurrentTenant, CurrentUser, type AuthUser, type TenantContext
 import { ZodPipe } from '../common/zod.pipe';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { FinanceService } from './finance.service';
+import { PerformanceService } from './performance.service';
 import { ProfitService } from './profit.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
@@ -53,7 +55,19 @@ export class FinanceController {
   constructor(
     private readonly finance: FinanceService,
     private readonly profits: ProfitService,
+    private readonly perf: PerformanceService,
   ) {}
+
+  @Get('performance')
+  @RequirePermission('finance.read')
+  performance(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeRangeSchema)) q: FinanceRange,
+  ): Promise<FinancePerformanceResponse> {
+    return this.perf.performance(ctxOf(user, tenant, req), q);
+  }
 
   @Get('profit')
   @RequirePermission('finance.read')

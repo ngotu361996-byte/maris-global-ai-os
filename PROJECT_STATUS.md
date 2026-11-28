@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 32)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 33)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -12,7 +12,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
-| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Sprint 31 đã merge. Đang làm: Sprint 32 |
+| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Sprint 31, 32 đã merge. Đang làm: Sprint 33 |
 | 10–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -134,7 +134,15 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 32 – Chi phí và lợi nhuận (Giai đoạn 9)
+## Sprint 33 – Hiệu suất kinh doanh và bảng điều khiển chính (Giai đoạn 9)
+
+- Migration `0033`: đơn hàng thêm nguồn bán (`source`: Shopify `sourceName`, nguồn đơn POSCake), quốc gia và tỉnh giao hàng (`country`, `region`; Shopify `shippingAddress`, đơn mua tại quầy dùng địa chỉ thanh toán), người bán do cửa hàng ghi (`seller`, POSCake). Các cửa hàng đọc lại 60 ngày đơn để có các trường này. Tên trường của POSCake chưa kiểm được với tài liệu (trang tài liệu không mở được từ môi trường build): đọc khi có, thiếu thì để trống
+- Hiệu suất (Phần 21, M27): theo sản phẩm (SKU), kênh bán hàng (cửa hàng và nguồn bán), thị trường (tỉnh, quốc gia) và nhân viên (người phụ trách khách trên CRM, nếu chưa có thì người bán do cửa hàng ghi, còn lại “Chưa gán”). Mỗi dòng: số đơn, số sản phẩm, doanh thu thuần, tỷ trọng, giá vốn, phí nền tảng và vận chuyển, lợi nhuận sau phí, biên, giá trị đơn trung bình, đơn hủy, đơn hoàn tiền, sản phẩm chưa có giá vốn. Tiền của đơn chia cho dòng hàng theo giá trị dòng (`splitByLines`), tổng các dòng luôn bằng tổng kỳ. Cùng đơn được tính, đơn trùng, giá vốn và phí như doanh thu và lợi nhuận; không cộng các loại tiền; AI không tham gia. Quảng cáo theo nền tảng so với doanh thu thuần của kỳ
+- Bảng điều khiển chính (Phần 34): 16 ô đọc dữ liệu thật: doanh thu thuần, lợi nhuận tạm tính, chi phí quảng cáo tháng này (so với cùng kỳ tháng trước), đơn hàng, nội dung đã sản xuất và đã xuất bản, khách đang chờ trả lời, AI đang chạy, workflow đang chạy, việc chờ duyệt, gọi API nền tảng 24 giờ, chi phí AI tháng này, VPS, GPU Worker, cảnh báo (lỗi 24 giờ, nguồn dữ liệu không đọc được), kênh đã kết nối. Mỗi ô theo quyền của người xem; ô chưa có nguồn hiện “Chưa kết nối”, không có số mẫu. API `GET /dashboard`
+- Web: trang `/finance/performance` (bốn nhóm, sắp xếp, tìm), trang chủ `/` dùng bảng điều khiển mới; thanh bên thêm “Hiệu suất kinh doanh”
+- Giới hạn: Shopify chưa ghi nhân viên bán (cần quyền `read_users`); quảng cáo chưa gán doanh thu theo từng đơn; chưa so sánh hai kỳ trong bảng hiệu suất
+
+## Sprint 32 – Chi phí và lợi nhuận (Giai đoạn 9, đã merge)
 
 - Migration `0032`: `finance.store_settings` thêm phí nền tảng (phần trăm doanh thu thuần và số tiền mỗi đơn) và phí vận chuyển doanh nghiệp trả mỗi đơn; `finance.unit_costs` (giá vốn của một SKU theo loại tiền, có hiệu lực từ một ngày); `finance.expenses` (chi phí vận hành theo loại, chia đều cho các ngày nó trả cho, xóa là đánh dấu, giữ bản ghi); công thức thêm hai khóa `gross_profit`, `profit`
 - Giá vốn: SKU so khớp như `commerce.variants.sku_norm` (bỏ khoảng trắng, chữ hoa); mỗi sản phẩm của đơn dùng giá vốn mới nhất có hiệu lực vào ngày đặt, nên đổi giá vốn không đổi lợi nhuận đơn cũ; đơn hoàn tiền một phần chỉ tính giá vốn phần giữ lại. Nhập hàng loạt (dán từ bảng tính, tối đa 500 dòng), tìm, xóa; SKU đã bán chưa có giá vốn được liệt kê và báo

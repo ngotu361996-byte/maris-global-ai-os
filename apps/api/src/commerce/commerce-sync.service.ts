@@ -29,6 +29,9 @@ import {
   poscakeAmounts,
   poscakeFinancialStatus,
   poscakeTime,
+  poscakeOrigin,
+  shopifyOrigin,
+  type OrderOrigin,
   shopifyAmounts,
   shopifyFinancialStatus,
   shopifyOrderState,
@@ -92,6 +95,7 @@ interface OrderIn {
   amounts: OrderAmounts | null;
   financial: FinancialStatus | null;
   cancelledAt: Date | null;
+  origin: OrderOrigin;
   placedAt: Date;
   updatedAt: Date;
 }
@@ -130,8 +134,10 @@ const SHOPIFY_ORDERS = `query Orders($after: String, $q: String) {
       totalShippingPriceSet { shopMoney { amount } }
       totalTaxSet { shopMoney { amount } }
       totalRefundedSet { shopMoney { amount } }
+      sourceName
       customer { displayName }
-      billingAddress { name phone }
+      billingAddress { name phone countryCodeV2 province }
+      shippingAddress { countryCodeV2 province }
       lineItems(first: 20) {
         nodes { sku title quantity originalUnitPriceSet { shopMoney { amount } } }
       }
@@ -168,8 +174,10 @@ interface ShopifyOrderNode extends ShopifyOrderMoney {
   displayFinancialStatus?: string | null;
   displayFulfillmentStatus?: string | null;
   currentTotalPriceSet?: { shopMoney?: { amount?: string; currencyCode?: string } } | null;
+  sourceName?: string | null;
   customer?: { displayName?: string | null } | null;
-  billingAddress?: { name?: string | null; phone?: string | null } | null;
+  billingAddress?: { name?: string | null; phone?: string | null; countryCodeV2?: string | null; province?: string | null } | null;
+  shippingAddress?: { countryCodeV2?: string | null; province?: string | null } | null;
   lineItems?: {
     nodes?: {
       sku?: string | null;
@@ -205,6 +213,11 @@ interface PoscakeOrder {
   total_discount?: number | null;
   shipping_fee?: number | null;
   tax?: number | null;
+  // Not in a published schema we could check: read when present, otherwise left empty.
+  order_sources_name?: string | null;
+  shipping_address?: { province_name?: string | null; country_code?: string | null } | null;
+  assigning_seller?: { name?: string | null } | null;
+  creator?: { name?: string | null } | null;
   items?: {
     quantity?: number;
     variation_info?: { name?: string; display_id?: string | null; retail_price?: number | null } | null;
@@ -421,6 +434,7 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
           amounts: shopifyAmounts(o),
           financial: shopifyFinancialStatus(o.displayFinancialStatus),
           cancelledAt: o.cancelledAt ? new Date(o.cancelledAt) : null,
+          origin: shopifyOrigin(o),
           placedAt: new Date(o.createdAt),
           updatedAt: new Date(o.updatedAt),
         };
@@ -539,6 +553,7 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
           amounts: poscakeAmounts(o, store.currency, items),
           financial: poscakeFinancialStatus(o.status),
           cancelledAt: st.state === 'cancelled' ? updated : null,
+          origin: poscakeOrigin(o),
           placedAt: placed,
           updatedAt: updated,
         });
@@ -718,6 +733,10 @@ export class CommerceSyncService implements OnModuleInit, OnModuleDestroy {
           refunded: o.amounts?.refunded.toFixed(2) ?? null,
           financialStatus: o.financial,
           cancelledAt: o.cancelledAt,
+          source: o.origin.source,
+          country: o.origin.country,
+          region: o.origin.region,
+          seller: o.origin.seller,
           placedAt: o.placedAt,
           updatedExt: o.updatedAt,
           syncedAt: new Date(),
