@@ -369,7 +369,12 @@ export default function AdsPage() {
   return (
     <Shell me={me}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Trung tâm quảng cáo</h1>
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-xl font-semibold">Trung tâm quảng cáo</h1>
+          <Link href="/ads/all" className="text-sm text-accent underline">
+            Đa nền tảng (Google Ads, TikTok Ads)
+          </Link>
+        </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <select
             className={`${inputCls} w-auto`}

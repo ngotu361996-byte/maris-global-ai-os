@@ -1762,3 +1762,77 @@ export const webCheckIssues = web.table('check_issues', {
   url: text('url').notNull(),
   detail: text('detail').notNull().default(''),
 });
+
+// Phase 8 (Sprint 30): Google Ads and TikTok Ads in the Ads Command Center.
+export const adsSchema = pgSchema('ads');
+
+export type AdsPlatform = 'google_ads' | 'tiktok_ads';
+
+export const adsSettings = adsSchema.table('settings', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  googleDevTokenSecret: text('google_dev_token_secret'),
+  tiktokAppId: text('tiktok_app_id'),
+  tiktokSecretName: text('tiktok_secret_name'),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const adsTiktokAuths = adsSchema.table('tiktok_auths', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  tokenSealed: text('token_sealed'),
+  advertiserIds: text('advertiser_ids').array().notNull().default([]),
+  status: text('status').$type<'active' | 'invalid' | 'removed'>().notNull().default('active'),
+  error: text('error'),
+  connectedBy: uuid('connected_by').notNull(),
+  connectedAt: ts('connected_at').notNull().defaultNow(),
+});
+
+export const adsAccounts = adsSchema.table('accounts', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  platform: text('platform').$type<AdsPlatform>().notNull(),
+  externalId: text('external_id').notNull(),
+  name: text('name').notNull(),
+  currency: text('currency'),
+  timeZone: text('time_zone'),
+  platformStatus: text('platform_status'),
+  googleConnectionId: uuid('google_connection_id'),
+  loginCustomerId: text('login_customer_id'),
+  tiktokAuthId: uuid('tiktok_auth_id'),
+  enabled: boolean('enabled').notNull().default(true),
+  syncedAt: ts('synced_at'),
+  syncError: text('sync_error'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  removedAt: ts('removed_at'),
+});
+
+export const adsCampaigns = adsSchema.table('campaigns', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  accountId: uuid('account_id').notNull(),
+  externalId: text('external_id').notNull(),
+  name: text('name').notNull(),
+  status: text('status').notNull(),
+  channel: text('channel'),
+  dailyBudget: numeric('daily_budget', { precision: 18, scale: 2 }),
+  present: boolean('present').notNull().default(true),
+  syncedAt: ts('synced_at').notNull().defaultNow(),
+});
+
+export const adsCampaignDaily = adsSchema.table(
+  'campaign_daily',
+  {
+    campaignId: uuid('campaign_id').notNull(),
+    tenantId: uuid('tenant_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    spend: numeric('spend', { precision: 18, scale: 2 }).notNull().default('0'),
+    impressions: bigint('impressions', { mode: 'number' }).notNull().default(0),
+    clicks: bigint('clicks', { mode: 'number' }).notNull().default(0),
+    conversions: numeric('conversions', { precision: 14, scale: 2 }).notNull().default('0'),
+    conversionValue: numeric('conversion_value', { precision: 18, scale: 2 }).notNull().default('0'),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.day] })],
+);
