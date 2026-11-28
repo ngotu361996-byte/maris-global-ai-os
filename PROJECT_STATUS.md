@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (Sprint 30, sprint cuối)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 31)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -11,8 +11,9 @@ Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (S
 | 5. Hạ tầng | Xong: Sprint 13–15 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-5-infrastructure.md) |
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
-| 8. Multi-Platform | Sprint 26 (Google, YouTube), 27 (TikTok), 28 (Shopify, POSCake), 29 (Website, GA4, Search Console) đã merge. Đang làm: Sprint 30 (Google Ads, TikTok Ads, lịch xuất bản chung). [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
-| 9–14 | Chưa bắt đầu |
+| 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
+| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Đang làm: Sprint 31 |
+| 10–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
 
@@ -133,7 +134,17 @@ Cập nhật: 2026-11-28 · Giai đoạn hiện tại: **8 – Multi-Platform (S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 30 – Google Ads, TikTok Ads và lịch xuất bản chung (Giai đoạn 8)
+## Sprint 31 – Doanh thu (Giai đoạn 9)
+
+- Migration `0031`: đơn hàng thêm tiền hàng trước giảm giá, giảm giá, phí giao thu của khách, thuế, đã hoàn tiền, trạng thái thanh toán, thời điểm hủy (Shopify đọc thêm `subtotalPriceSet`, `totalDiscountsSet`, `totalShippingPriceSet`, `totalTaxSet`, `totalRefundedSet`; POSCake đọc `total_discount`, `shipping_fee`, `tax`); các cửa hàng đọc lại 60 ngày đơn để có số tiền này. Schema `finance` với `store_settings` (cửa hàng có tính vào doanh thu không), `formulas` (phiên bản công thức, chỉ thêm), `not_duplicates` (cặp đơn người dùng nói là hai đơn), `closes` (kỳ đã xác nhận cùng tổng lúc xác nhận). Quyền `finance.read` (chủ, quản trị, quản lý), `finance.manage` (chủ, quản trị)
+- Doanh thu (Phần 21, M27): doanh thu gộp, doanh thu thuần, doanh thu tạm tính (đơn chưa thanh toán, chưa giao), hoàn tiền, đơn hủy, giảm giá, phí giao, thuế; theo loại tiền (không cộng các loại tiền), theo ngày của thị trường, theo cửa hàng
+- Công thức cấu hình được và có phiên bản: mặc định gộp = `subtotal`, thuần = `subtotal - discount - refunded`; sửa là thêm phiên bản mới, giữ các bản cũ, ghi audit; chỉ dùng số, sáu biến của đơn, `+ - * /` và ngoặc. AI không tham gia phép tính
+- Tránh tính trùng: đơn cùng khách, cùng số tiền, cách nhau không quá 24 giờ ở hai cửa hàng chỉ tính một lần (giữ đơn của cửa hàng kết nối trước); người dùng có thể nói đó là hai đơn; có thể bỏ hẳn một cửa hàng khỏi doanh thu
+- Ba mức dữ liệu: ước tính, chưa đối soát, đã xác nhận. Xác nhận một kỳ đã qua sau khi đối chiếu; MARIS giữ tổng lúc xác nhận, báo khi số liệu của kỳ thay đổi sau đó, mở lại kỳ phải ghi lý do
+- Web: trang `/finance` (ô số liệu, thanh mức chắc chắn, biểu đồ theo ngày, theo cửa hàng, đơn trùng, danh sách đơn có lọc, kỳ đã xác nhận, cách tính, nguồn doanh thu); mục M27 trên thanh bên
+- Giới hạn: chưa có giá vốn, chi phí và lợi nhuận (Sprint 32); chưa quy đổi giữa các loại tiền; POSCake chưa cho biết số tiền hoàn của đơn hoàn một phần
+
+## Sprint 30 – Google Ads, TikTok Ads và lịch xuất bản chung (Giai đoạn 8, đã merge)
 
 - Migration `0030`: schema `ads` với `settings` (tên secret của developer token Google Ads, App ID và tên secret của ứng dụng TikTok for Business), `tiktok_auths` (lần đăng nhập TikTok for Business, mã truy cập niêm phong, nhà quảng cáo được cho phép), `accounts` (tài khoản Google Ads hoặc TikTok Ads), `campaigns`, `campaign_daily` (số liệu theo ngày). Dùng lại quyền `ads.read`, `ads.manage`
 - Google Ads (Phần 16): Trung tâm Google thêm dịch vụ Google Ads (scope `adwords`). MARIS gọi Google Ads API `v26` qua `GoogleApiService` với developer token từ Secret Vault, liệt kê tài khoản người đó xem được, kể cả tài khoản con của tài khoản người quản lý (MCC, gửi `login-customer-id`). Lỗi developer token hay quyền tài khoản là lỗi quyền, không làm mất kết nối Google

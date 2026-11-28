@@ -183,3 +183,116 @@ export function moneyText(n: number, currency: string): string {
     ? `${Math.round(n).toLocaleString('vi-VN')} ₫`
     : `${n.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
 }
+
+// ------------------------------------------------------------------ order money (Sprint 31)
+
+export type FinancialStatus =
+  | 'pending'
+  | 'paid'
+  | 'partially_paid'
+  | 'refunded'
+  | 'partially_refunded'
+  | 'voided'
+  | 'other';
+
+/** The money of an order: goods before discounts, discounts, shipping charged, tax, refunds. */
+export interface OrderAmounts {
+  subtotal: number;
+  discount: number;
+  shipping: number;
+  tax: number;
+  refunded: number;
+}
+
+/** Shopify's payment status (displayFinancialStatus) in MARIS's words. */
+export function shopifyFinancialStatus(v: string | null | undefined): FinancialStatus | null {
+  switch ((v ?? '').toUpperCase()) {
+    case '':
+      return null;
+    case 'PENDING':
+    case 'AUTHORIZED':
+      return 'pending';
+    case 'PAID':
+      return 'paid';
+    case 'PARTIALLY_PAID':
+      return 'partially_paid';
+    case 'REFUNDED':
+      return 'refunded';
+    case 'PARTIALLY_REFUNDED':
+      return 'partially_refunded';
+    case 'VOIDED':
+      return 'voided';
+    default:
+      return 'other';
+  }
+}
+
+type ShopMoney = { shopMoney?: { amount?: string | null } | null } | null | undefined;
+
+export interface ShopifyOrderMoney {
+  subtotalPriceSet?: ShopMoney;
+  totalDiscountsSet?: ShopMoney;
+  totalShippingPriceSet?: ShopMoney;
+  totalTaxSet?: ShopMoney;
+  totalRefundedSet?: ShopMoney;
+}
+
+/**
+ * A Shopify order's money. Shopify's subtotal is after discounts, so the discounts are added back
+ * to get the goods before discounts. Null when Shopify did not send the subtotal.
+ */
+export function shopifyAmounts(o: ShopifyOrderMoney): OrderAmounts | null {
+  const sub = o.subtotalPriceSet?.shopMoney?.amount;
+  if (sub === undefined || sub === null) return null;
+  const discount = money(o.totalDiscountsSet?.shopMoney?.amount);
+  return {
+    subtotal: Math.round((money(sub) + discount) * 100) / 100,
+    discount,
+    shipping: money(o.totalShippingPriceSet?.shopMoney?.amount),
+    tax: money(o.totalTaxSet?.shopMoney?.amount),
+    refunded: money(o.totalRefundedSet?.shopMoney?.amount),
+  };
+}
+
+/** POSCake's payment state, from its order status. */
+export function poscakeFinancialStatus(status: unknown): FinancialStatus {
+  const n = Number(status);
+  if (n === 3 || n === 16) return 'paid';
+  if (n === 5) return 'refunded';
+  if (n === 15) return 'partially_refunded';
+  if (n === 6 || n === 7) return 'voided';
+  return 'pending';
+}
+
+export interface PoscakeOrderMoney {
+  status?: number;
+  total_price?: number | null;
+  total_discount?: number | null;
+  shipping_fee?: number | null;
+  tax?: number | null;
+}
+
+/**
+ * A POSCake order's money: goods from its items (or its total), its discount and shipping fee.
+ * A fully returned order (status 5) is refunded in full; a partial return's amount is not in the
+ * order, so it stays 0. Null when POSCake sent neither discount nor shipping fee.
+ */
+export function poscakeAmounts(
+  o: PoscakeOrderMoney,
+  currency: string,
+  items: { quantity: number; price: number }[],
+): OrderAmounts | null {
+  if (o.total_discount === undefined && o.shipping_fee === undefined) return null;
+  const discount = poscakeMoney(o.total_discount, currency);
+  const shipping = poscakeMoney(o.shipping_fee, currency);
+  const total = poscakeMoney(o.total_price, currency);
+  const goods = items.reduce((a, i) => a + i.quantity * i.price, 0);
+  const subtotal = Math.round((goods > 0 ? goods : Math.max(0, total + discount - shipping)) * 100) / 100;
+  return {
+    subtotal,
+    discount,
+    shipping,
+    tax: poscakeMoney(o.tax, currency),
+    refunded: Number(o.status) === 5 ? Math.max(0, subtotal - discount) : 0,
+  };
+}

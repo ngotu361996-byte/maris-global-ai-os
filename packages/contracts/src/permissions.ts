@@ -44,6 +44,8 @@ export const PERMISSIONS = [
   'commerce.write',
   'web.read',
   'web.manage',
+  'finance.read',
+  'finance.manage',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -75,6 +77,7 @@ export const BUILTIN_ROLES: Record<string, readonly PermissionKey[]> = {
     'tiktok.publish',
     'commerce.read',
     'web.read',
+    'finance.read',
   ],
   member: [
     'tenant.read',

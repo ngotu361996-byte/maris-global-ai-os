@@ -1538,6 +1538,15 @@ export type CommerceOrderState =
   | 'returned'
   | 'cancelled';
 
+export type CommerceFinancialStatus =
+  | 'pending'
+  | 'paid'
+  | 'partially_paid'
+  | 'refunded'
+  | 'partially_refunded'
+  | 'voided'
+  | 'other';
+
 export const commerceStores = commerce.table('stores', {
   id: uuid('id').primaryKey(),
   tenantId: uuid('tenant_id').notNull(),
@@ -1633,6 +1642,14 @@ export const commerceOrders = commerce.table('orders', {
   email: text('email'),
   contactId: uuid('contact_id'),
   items: jsonb('items').$type<CommerceOrderItem[]>().notNull().default([]),
+  // Sprint 31: the order's money as the store reports it; null until read again.
+  subtotal: numeric('subtotal', { precision: 16, scale: 2 }),
+  discount: numeric('discount', { precision: 16, scale: 2 }),
+  shipping: numeric('shipping', { precision: 16, scale: 2 }),
+  tax: numeric('tax', { precision: 16, scale: 2 }),
+  refunded: numeric('refunded', { precision: 16, scale: 2 }),
+  financialStatus: text('financial_status').$type<CommerceFinancialStatus>(),
+  cancelledAt: ts('cancelled_at'),
   placedAt: ts('placed_at').notNull(),
   updatedExt: ts('updated_ext').notNull(),
   syncedAt: ts('synced_at').notNull().defaultNow(),
@@ -1836,3 +1853,62 @@ export const adsCampaignDaily = adsSchema.table(
   },
   (t) => [primaryKey({ columns: [t.campaignId, t.day] })],
 );
+
+// ------------------------------------------------------------------ finance (Sprint 31, Part 21)
+
+export const finance = pgSchema('finance');
+
+export type FinanceFormulaKey = 'gross_revenue' | 'net_revenue';
+
+export const financeStoreSettings = finance.table('store_settings', {
+  storeId: uuid('store_id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  counted: boolean('counted').notNull(),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const financeFormulas = finance.table('formulas', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  key: text('key').$type<FinanceFormulaKey>().notNull(),
+  version: integer('version').notNull(),
+  expression: text('expression').notNull(),
+  note: text('note'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const financeNotDuplicates = finance.table(
+  'not_duplicates',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    orderId: uuid('order_id').notNull(),
+    otherId: uuid('other_id').notNull(),
+    decidedBy: uuid('decided_by').notNull(),
+    decidedAt: ts('decided_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orderId, t.otherId] })],
+);
+
+export interface FinanceCloseTotal {
+  currency: string;
+  orders: number;
+  gross: number;
+  net: number;
+}
+
+export const financeCloses = finance.table('closes', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  dayFrom: date('day_from', { mode: 'string' }).notNull(),
+  dayTo: date('day_to', { mode: 'string' }).notNull(),
+  totals: jsonb('totals').$type<FinanceCloseTotal[]>().notNull(),
+  formulaVersions: jsonb('formula_versions').$type<Record<FinanceFormulaKey, number>>().notNull(),
+  note: text('note'),
+  confirmedBy: uuid('confirmed_by').notNull(),
+  confirmedAt: ts('confirmed_at').notNull().defaultNow(),
+  reopenedBy: uuid('reopened_by'),
+  reopenedAt: ts('reopened_at'),
+  reopenReason: text('reopen_reason'),
+});
