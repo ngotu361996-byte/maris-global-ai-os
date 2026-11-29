@@ -27,8 +27,12 @@ Start-Sleep 2
 try {
   # 1. MARIS Worker, paired during install, starting with Windows.
   $p = Start-Process (Join-Path $Dir "MARIS-Worker-Setup-$Version.exe") -ArgumentList '/S', '/SERVER=http://127.0.0.1:8787', '/PAIRING=maris1.thu-nghiem', '/AUTOSTART=1' -Wait -PassThru
-  Check ($p.ExitCode -eq 0) "Worker setup exit code 0 (got $($p.ExitCode))"
   $inst = Join-Path $env:LOCALAPPDATA 'Programs\MARIS Worker'
+  if ($p.ExitCode -ne 0) {
+    Write-Host 'Pairing by hand, to show why:'
+    & "$inst\node\node.exe" "$inst\app\dist\cli.js" pair maris1.thu-nghiem --server http://127.0.0.1:8787
+  }
+  Check ($p.ExitCode -eq 0) "Worker setup exit code 0 (got $($p.ExitCode))"
   Check (Test-Path "$inst\node\node.exe") 'bundled node.exe'
   Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\MARIS Worker.lnk") 'starts with Windows'
   Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\MARIS Worker\MARIS Worker.lnk") 'Start menu shortcut'
