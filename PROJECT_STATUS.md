@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 41, gói cài máy chủ và Docker)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 42, bộ cài Worker cho Windows)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -14,7 +14,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
-| 11. Đóng gói | Sprint 39 (License Engine), Sprint 40 (Release Server, cập nhật) đã merge; Sprint 41 (gói cài máy chủ, Docker) chờ merge; còn bộ cài Windows |
+| 11. Đóng gói | Sprint 39 (License Engine), Sprint 40 (Release Server, cập nhật) đã merge; Sprint 41 (gói cài máy chủ, Docker) đã merge; Sprint 42 (bộ cài Worker cho Windows) chờ merge; còn MARIS Desktop Pro và báo cáo giai đoạn |
 | 12–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -136,7 +136,15 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 41 – Gói cài máy chủ và Docker image (Giai đoạn 11)
+## Sprint 42 – Bộ cài Worker, GPU Worker, Code Runner cho Windows (Giai đoạn 11)
+
+- `installers/windows/build.sh` dựng trên Linux bằng NSIS ba bộ cài `MARIS-Worker-Setup`, `MARIS-GPU-Worker-Setup`, `MARIS-Code-Runner-Setup` (kèm `SHA256SUMS`). Mỗi bộ có Node.js cho Windows (kiểm SHA-256 ghim sẵn), Worker đã build và thư viện cho win32-x64 (sharp); không chứa khóa, token, mật khẩu hay địa chỉ máy chủ
+- Cài cho người dùng hiện tại, không cần quyền quản trị. Trang Ghép nối với MARIS: địa chỉ máy chủ và chuỗi ghép nối dùng một lần (xác thực thiết bị: máy nhận khóa riêng), hoặc để ghép nối sau. Cấu hình được cấp: `maris-worker.ini` cạnh Setup.exe điền sẵn địa chỉ. Cài không hỏi: `/S /SERVER= /PAIRING= /AUTOSTART=`, mã thoát 3 khi ghép nối lỗi
+- GPU Worker cảnh báo khi không thấy GPU NVIDIA; Code Runner cảnh báo khi chưa có Docker Desktop và chạy với `--allow-code`. Start menu: chạy, Ghép nối lại, Hướng dẫn, Gỡ cài đặt; tùy chọn chạy cùng Windows. Cài đè hỏi đóng Worker đang chạy. Gỡ cài đặt hỏi có xóa khóa thiết bị
+- CI: job dựng ba bộ cài trên Linux, job Windows cài thật không hỏi, ghép nối với máy chủ giả, chạy `help`, `status`, xử lý ảnh bằng sharp, thử ghép nối sai, gỡ cài đặt
+- Giới hạn: bộ cài chưa ký số (Windows SmartScreen cảnh báo); Worker chưa tự cập nhật (tải bộ cài mới từ Release Server và cài đè); chỉ Windows 64-bit; Worker chạy trong cửa sổ khi đăng nhập, chưa là Windows Service
+
+## Sprint 41 – Gói cài máy chủ và Docker image (Giai đoạn 11, đã merge)
 
 - `deploy/Dockerfile`: image `maris/api` (API, migration, git), `maris/web` (Next.js standalone, gọi API qua `/api/v1` cùng địa chỉ), `maris/worker` (Worker cho Linux, FFmpeg); chạy bằng người dùng không phải root; không chứa khóa, token hay mật khẩu (CI kiểm tra)
 - `deploy/compose.yaml`: Postgres 16, Redis (AOF), `migrate` chạy một lần trước API, API, Web, Caddy là cổng vào duy nhất (tên miền: HTTPS tự động; không có: http trong mạng nội bộ). Role `maris_app` tạo lúc khởi tạo database với mật khẩu từ `.env`

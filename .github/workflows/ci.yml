@@ -85,3 +85,43 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: "$RUNNER_TEMP/maris/maris.sh logs || true"
+
+  # Windows installers of the Worker (spec Part 36): built on Linux with NSIS, tested on Windows.
+  windows-installers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @maris/contracts --filter @maris/worker build
+      - run: installers/windows/build.sh dist/installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/installers/
+          retention-days: 14
+
+  windows-installers-test:
+    needs: windows-installers
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installers
+          path: installers-out
+      - name: Install, pair, run and uninstall
+        shell: pwsh
+        run: |
+          $v = (Get-Content apps/worker/package.json -Raw | ConvertFrom-Json).version
+          ./installers/windows/test-install.ps1 -Dir installers-out -Version $v
