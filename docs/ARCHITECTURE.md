@@ -421,6 +421,11 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 
 - `installers/windows/worker.nsi` (NSIS, một script, `VARIANT` = worker, gpu, code_runner) gói `node/node.exe`, `app/` (Worker `dist` + `node_modules` cài bằng `npm --os=win32 --cpu=x64`, `@maris/contracts` chép từ `dist`) và `maris-worker.cmd`. Cài vào `%LOCALAPPDATA%\Programs`, khóa HKCU; ghép nối gọi chính `cli.js pair` nên khóa thiết bị vẫn ở `~/.maris-worker` như khi chạy từ mã nguồn.
 
+## Kiểm thử bảo mật (Giai đoạn 12)
+
+- `apps/api/test/sprint44.e2e-spec.ts` đọc bảng route từ metadata của Nest (`ModulesContainer`, `PATH_METADATA`, `GUARDS_METADATA`, `maris:permission`) và bảng, chính sách từ `pg_catalog`, nên route và bảng mới tự vào bộ quét. Route công khai và ngữ cảnh hệ thống của RLS là danh sách được xem xét trong test. Chi tiết: `docs/SECURITY.md`.
+- `isPrivate` (`apps/api/src/ai/url-guard.ts`) đọc IPv6 thành 8 nhóm và kiểm IPv4 nằm bên trong; mọi kiểm tra SSRF (AI Provider, Connector, website, kho Git, giọng đọc) dùng chung hàm này.
+
 ## Quyết định
 
 Xem `docs/adr/`.
