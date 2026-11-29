@@ -110,3 +110,26 @@ export async function fileUrl(path: string): Promise<string> {
   if (!res.ok) throw new ApiRequestError(res.status, 'FILE', 'Không tải được tệp');
   return URL.createObjectURL(await res.blob());
 }
+
+/** GETs a file (a CSV report) and hands it to the browser as a download. */
+export async function apiDownload(path: string): Promise<string> {
+  const headers = new Headers({ 'X-MARIS-Session': 'cookie', 'X-MARIS-CSRF': '1' });
+  const tenant = session.tenant();
+  if (tenant) headers.set('X-Tenant-Id', tenant);
+  const res = await fetch(`${API_URL}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    const err = ((await res.json().catch(() => ({}))) as ApiError).error ?? { code: 'NETWORK', message: 'Không kết nối được API' };
+    throw new ApiRequestError(res.status, err.code, err.message);
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'maris.csv';
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return name;
+}

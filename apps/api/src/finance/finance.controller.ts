@@ -1,7 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  financeExportSchema,
+  type FinanceExportQuery,
+  type FinanceReconcileResponse,
+  type FinanceStatementResponse,
   financeCloseSchema,
   financeCostsQuerySchema,
   financeExpenseSchema,
@@ -37,6 +41,7 @@ import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { FinanceService } from './finance.service';
 import { PerformanceService } from './performance.service';
 import { ProfitService } from './profit.service';
+import { ReportService } from './report.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -56,7 +61,47 @@ export class FinanceController {
     private readonly finance: FinanceService,
     private readonly profits: ProfitService,
     private readonly perf: PerformanceService,
+    private readonly reports: ReportService,
   ) {}
+
+  @Get('statement')
+  @RequirePermission('finance.read')
+  statement(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeRangeSchema)) q: FinanceRange,
+  ): Promise<FinanceStatementResponse> {
+    return this.reports.statement(ctxOf(user, tenant, req), q);
+  }
+
+  @Get('reconciliation')
+  @RequirePermission('finance.read')
+  reconciliation(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Query(new ZodPipe(financeRangeSchema)) q: FinanceRange,
+  ): Promise<FinanceReconcileResponse> {
+    return this.reports.reconcile(ctxOf(user, tenant, req), q);
+  }
+
+  /** A CSV file of one report; every download is written to the audit log. */
+  @Get('export')
+  @RequirePermission('finance.read')
+  async export(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Res() res: Response,
+    @Query(new ZodPipe(financeExportSchema)) q: FinanceExportQuery,
+  ): Promise<void> {
+    const file = await this.reports.export(ctxOf(user, tenant, req), q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(file.body);
+  }
 
   @Get('performance')
   @RequirePermission('finance.read')

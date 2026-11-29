@@ -323,6 +323,15 @@ liên hệ CRM `crm.contacts.owner_id`, nếu không có thì `commerce.orders.s
 đơn hủy. Bảng điều khiển chính (`apps/api/src/dashboard`, `GET /dashboard`) đếm trực tiếp trong `withContext` (mỗi truy vấn
 lọc thêm `tenant_id`), tiền tháng này lấy từ `ProfitService.profit`; mỗi ô có quyền riêng (`NEEDS`).
 
+Báo cáo (`ReportService`, Sprint 34) không có bảng riêng. Báo cáo kết quả kinh doanh gọi `ProfitService.profit` cho cả kỳ,
+cho từng tháng lịch của kỳ (`monthsOf`, cắt theo kỳ) và cho kỳ trước cùng số ngày (`previousPeriod`); tỷ lệ đã xác nhận lấy
+từ `FinanceService.revenue`. Đối chiếu quảng cáo lấy đơn được tính từ `FinanceService.compute` và số nền tảng báo:
+`meta.ad_insights.purchases`, `purchase_value` (chỉ đối tượng cấp chiến dịch), `ads.campaign_daily.conversions`,
+`conversion_value` (TikTok Ads không gửi giá trị nên không tính giá trị), theo ngày và loại tiền; nhận xét bằng lời do
+`reconcileFindings` viết theo quy tắc. Tải CSV (`GET /finance/export`) dựng tệp bằng `toCsv` (BOM UTF-8, CRLF, chữ bắt đầu
+bằng `= + - @` thêm dấu nháy đơn để bảng tính không chạy như công thức), mỗi lần tải ghi audit `finance.exported`.
+CORS cho web đọc `Content-Disposition` để lấy tên tệp.
+
 - PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `finance`, `maris_ctx` (hàm ngữ cảnh).
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.

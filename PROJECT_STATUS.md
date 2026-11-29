@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 33)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 34, nghiệm thu)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -12,7 +12,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
-| 9. Business Intelligence | Kế hoạch: Sprint 31 doanh thu; 32 chi phí và lợi nhuận; 33 hiệu suất sản phẩm, kênh, thị trường, nhân viên và bảng điều khiển; 34 báo cáo, đối chiếu doanh thu với số nền tảng quảng cáo báo, báo cáo nghiệm thu. Sprint 31, 32 đã merge. Đang làm: Sprint 33 |
+| 9. Business Intelligence | Sprint 31–33 đã merge; Sprint 34 (báo cáo, đối chiếu quảng cáo) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -134,7 +134,15 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 33 – Hiệu suất kinh doanh và bảng điều khiển chính (Giai đoạn 9)
+## Sprint 34 – Báo cáo tài chính và đối chiếu quảng cáo (Giai đoạn 9)
+
+- Không có migration. Báo cáo kết quả kinh doanh (Phần 21, M27): số đơn, doanh thu gộp và thuần, giá vốn, lợi nhuận gộp, phí nền tảng, phí vận chuyển, quảng cáo, chi phí vận hành, lợi nhuận tạm tính và thực, biên; theo từng tháng của kỳ, cả kỳ, kỳ trước cùng số ngày và mức thay đổi; tỷ lệ doanh thu đã xác nhận. Cùng công thức với trang lợi nhuận
+- Đối chiếu với nền tảng quảng cáo: doanh thu thuần và số đơn thật (sau khi bỏ đơn trùng, đơn hủy) cạnh chi tiêu, chuyển đổi và giá trị chuyển đổi Meta (cấp chiến dịch), Google Ads, TikTok Ads tự báo; ROAS thật và ROAS nền tảng báo, phần trăm so với doanh thu thật, theo ngày; nhận xét theo quy tắc (nền tảng báo nhiều hơn doanh thu thật, nhiều chuyển đổi hơn số đơn, chi tiêu không có giá trị). TikTok Ads không gửi giá trị nên không so giá trị. AI không tham gia
+- Tải CSV: báo cáo kết quả kinh doanh, đơn hàng, hiệu suất sản phẩm, kênh, thị trường, nhân viên, đối chiếu quảng cáo; UTF-8 có BOM để Excel đọc đúng tiếng Việt, chống chèn công thức; mỗi lần tải ghi audit `finance.exported`. API `GET /finance/statement`, `/finance/reconciliation`, `/finance/export`, quyền `finance.read`
+- Web: trang `/finance/reports`; thanh bên thêm “Báo cáo tài chính”
+- Giới hạn: chưa gán doanh thu cho từng quảng cáo (không có mã theo dõi trên đơn); chưa xuất PDF hay Excel nhiều trang tính; chưa gửi báo cáo định kỳ qua email
+
+## Sprint 33 – Hiệu suất kinh doanh và bảng điều khiển chính (Giai đoạn 9, đã merge)
 
 - Migration `0033`: đơn hàng thêm nguồn bán (`source`: Shopify `sourceName`, nguồn đơn POSCake), quốc gia và tỉnh giao hàng (`country`, `region`; Shopify `shippingAddress`, đơn mua tại quầy dùng địa chỉ thanh toán), người bán do cửa hàng ghi (`seller`, POSCake). Các cửa hàng đọc lại 60 ngày đơn để có các trường này. Tên trường của POSCake chưa kiểm được với tài liệu (trang tài liệu không mở được từ môi trường build): đọc khi có, thiếu thì để trống
 - Hiệu suất (Phần 21, M27): theo sản phẩm (SKU), kênh bán hàng (cửa hàng và nguồn bán), thị trường (tỉnh, quốc gia) và nhân viên (người phụ trách khách trên CRM, nếu chưa có thì người bán do cửa hàng ghi, còn lại “Chưa gán”). Mỗi dòng: số đơn, số sản phẩm, doanh thu thuần, tỷ trọng, giá vốn, phí nền tảng và vận chuyển, lợi nhuận sau phí, biên, giá trị đơn trung bình, đơn hủy, đơn hoàn tiền, sản phẩm chưa có giá vốn. Tiền của đơn chia cho dòng hàng theo giá trị dòng (`splitByLines`), tổng các dòng luôn bằng tổng kỳ. Cùng đơn được tính, đơn trùng, giá vốn và phí như doanh thu và lợi nhuận; không cộng các loại tiền; AI không tham gia. Quảng cáo theo nền tảng so với doanh thu thuần của kỳ
