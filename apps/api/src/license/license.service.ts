@@ -390,8 +390,21 @@ export class LicenseService {
     return sign(null, Buffer.from(canonical(value)), createPrivateKey(pem)).toString('base64');
   }
 
+  /** Signs a value with the tenant's issuer key: the Release Server signs update packages with it. */
+  async signAsIssuer(tx: Tx, tenantId: string, value: unknown): Promise<{ signature: string; keyFingerprint: string }> {
+    this.assertIssuer();
+    const k = await this.key(tx, tenantId);
+    return { signature: this.sign(k, value), keyFingerprint: k.fingerprint };
+  }
+
+  /** The license this install runs on, if any (the update client asks its issuer). */
+  async activeLicense(tx: Tx, tenantId: string): Promise<{ payload: LicensePayload; revoked: boolean } | null> {
+    const a = await this.active(tx, tenantId);
+    return a ? { payload: a.payload as unknown as LicensePayload, revoked: !!a.revokedAt } : null;
+  }
+
   /** Only the system owner's install (one that trusts no key) issues licenses. */
-  private assertIssuer(): void {
+  assertIssuer(): void {
     if (this.trustedKeys().length)
       throw new ForbiddenException({ code: 'LICENSE_ISSUER_ONLY', message: 'Chỉ bản cài của chủ hệ thống mới cấp được bản quyền' });
   }

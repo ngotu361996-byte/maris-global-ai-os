@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 39, License Engine)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 40, Release Server và cập nhật)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -14,7 +14,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
-| 11. Đóng gói | Sprint 39 (License Engine) chờ merge; còn Update Server, gói máy chủ, bộ cài Windows |
+| 11. Đóng gói | Sprint 39 (License Engine) đã merge; Sprint 40 (Release Server, cập nhật) chờ merge; còn gói máy chủ, bộ cài Windows |
 | 12–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -136,7 +136,20 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 39 – License Engine: cấp, kích hoạt, thu hồi bản quyền (Giai đoạn 11)
+## Sprint 40 – Release Server và cập nhật phần mềm (Giai đoạn 11)
+
+- Migration `0039`, schema `updates`: `packages` (gói cập nhật của Release Server), `installations` (bản cài đã hỏi và phiên bản chúng chạy), `client` (kênh và danh sách đã ký nhận lần cuối của bản cài này), `downloads` (gói đã tải và xác minh); quyền `updates.read`, `updates.manage` (Owner, Administrator), `updates.publish` (chỉ Owner); RLS theo tenant
+- Release Server (Phần 37) chỉ trên bản cài của chủ hệ thống. Mỗi gói có phiên bản theo Semantic Versioning, kênh Stable, Beta hoặc DEMO, thành phần (máy chủ, Desktop, Worker, Code Runner, Plugin, Skill), nhật ký thay đổi, checksum SHA-256, chữ ký Ed25519, tương thích (phiên bản máy chủ tối thiểu, nâng từ phiên bản), phương án migration, phương án hoàn tác, báo cáo kiểm thử, SBOM. Thiếu mục nào thì không phát hành được
+- Gói máy chủ tạo thẳng từ một bản phát hành trong Release Manager: mã nguồn đúng commit đó (tar.gz), ghi chú phát hành, kết quả kiểm tra và SBOM lập từ các package.json. Gói khác tải tệp lên
+- Ký bằng khóa bản quyền của chủ hệ thống, nên bản cài của khách tin được bằng đúng khóa đã khai báo trong `MARIS_LICENSE_PUBLIC_KEYS`; máy chủ cập nhật suy ra từ bản quyền (`MARIS_UPDATE_URL` để đổi). Khóa không đi qua AI lập trình
+- Canary và triển khai theo đợt: bản cài canary nhận trước, rồi một tỉ lệ phần trăm ổn định của các bản cài còn lại (theo mã bản cài); tạm dừng được. Rút một bản: bản cài đang dùng được mời quay về bản trước (hoàn tác)
+- Bản cài khách: kiểm tra cập nhật (`POST /updates/feed`, công khai, xác thực bằng bản quyền còn hiệu lực), chỉ tin danh sách và bản kê có chữ ký hợp lệ, tải gói (`GET /updates/download/:id`, chỉ gói đã cấp cho bản cài đó) và giữ lại khi SHA-256 khớp; tùy chọn tự tải (không tự cài). “Chuẩn bị cài” kiểm lại tệp và từ chối khi đang có việc AI, workflow, việc của Worker hay việc lập trình chạy. Phiên bản máy chủ đọc từ mã đang chạy (`MARIS_VERSION`); thành phần khác do người cài xác nhận
+- Audit: `updates.package_created`, `updates.file_uploaded`, `updates.package_deleted`, `updates.published`, `updates.rollout_changed`, `updates.withdrawn`, `updates.settings_changed`, `updates.downloaded`, `updates.download_failed`, `updates.ready`, `updates.verify_failed`, `updates.installed`
+- API: `GET /updates`, `PUT /updates/settings`, `POST /updates/check`, `POST /updates/offers/:id/download`, `POST /updates/downloads/:id/ready|installed`, `GET /updates/downloads/:id/file`, `GET|POST /updates/packages`, `GET|DELETE /updates/packages/:id`, `POST /updates/packages/:id/file|publish|rollout|withdraw`, `GET /updates/installations`, `POST /updates/feed`, `GET /updates/download/:id`
+- Web: Cập nhật phần mềm (`/updates`), Release Server (`/updates/publish`)
+- Giới hạn: chưa tự cài gói vào bản đang chạy (bộ cài và trình cập nhật ở Sprint 41–42); người quản trị tải tệp đã xác minh và cài; Worker chưa tự hỏi cập nhật; SBOM ghi phiên bản như khai báo trong package.json, chưa đọc lockfile
+
+## Sprint 39 – License Engine: cấp, kích hoạt, thu hồi bản quyền (Giai đoạn 11, đã merge)
 
 - Migration `0038`: schema `license`, quyền `license.manage` (Owner, Administrator) và `license.issue` (chỉ Owner); bảng `issuer_keys` (khóa ký Ed25519 của bên cấp, khóa riêng niêm phong trong Secret Vault), `issued` (bản quyền đã cấp), `activations` (bản quyền đang dùng của bản cài, mỗi tenant một bản), RLS theo tenant
 - Bản quyền là văn bản `MARIS-LICENSE-1.…` chứa nội dung đã ký: khách hàng, gói, ngày bắt đầu, ngày hết hạn, mã bản cài (tùy chọn), giới hạn (người dùng, thiết bị, chi phí AI mỗi tháng, dung lượng tệp), module. Gói mẫu Starter, Business, Enterprise; sửa được từng giới hạn

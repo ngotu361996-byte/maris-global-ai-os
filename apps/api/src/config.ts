@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SEMVER } from '@maris/contracts';
 
 const envSchema = z.object({
   DATABASE_URL: z.string().url(),
@@ -120,6 +121,11 @@ const envSchema = z.object({
   // License Engine (spec Part 35): public keys (base64 SPKI, Ed25519) whose licenses this install
   // accepts, separated by commas. Empty: licensing is off (the system owner's own install).
   MARIS_LICENSE_PUBLIC_KEYS: z.string().default(''),
+  // Updates (spec Part 37): the version this server runs (default: apps/api/package.json) and the
+  // Release Server to ask (default: the issuer named in the license).
+  MARIS_VERSION: z.string().regex(SEMVER).optional(),
+  MARIS_UPDATE_URL: z.string().url().optional(),
+  UPDATE_MAX_MB: z.coerce.number().int().min(1).max(10_000).default(2048),
   NODE_ENV: z.string().default('development'),
 });
 

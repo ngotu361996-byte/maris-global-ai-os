@@ -52,6 +52,9 @@ export const PERMISSIONS = [
   'dev.approve',
   'license.manage',
   'license.issue',
+  'updates.read',
+  'updates.manage',
+  'updates.publish',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -59,8 +62,8 @@ export type PermissionKey = (typeof PERMISSIONS)[number];
 /** Built-in roles created for every new tenant. */
 export const BUILTIN_ROLES: Record<string, readonly PermissionKey[]> = {
   owner: PERMISSIONS,
-  // Issuing licenses for other installs is the system owner's alone.
-  administrator: PERMISSIONS.filter((p) => p !== 'license.issue'),
+  // Issuing licenses and publishing updates for other installs is the system owner's alone.
+  administrator: PERMISSIONS.filter((p) => p !== 'license.issue' && p !== 'updates.publish'),
   manager: [
     'tenant.read',
     'members.read',

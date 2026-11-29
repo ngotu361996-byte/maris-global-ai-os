@@ -22,6 +22,8 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { code: 'SYS-S', name: 'Secret Vault', href: '/secrets' },
       { code: 'SYS-L', name: 'Bản quyền', href: '/license' },
       { code: 'SYS-LI', name: 'Cấp bản quyền', href: '/license/issue' },
+      { code: 'SYS-U', name: 'Cập nhật phần mềm', href: '/updates' },
+      { code: 'SYS-RS', name: 'Release Server', href: '/updates/publish' },
     ],
   },
 ];
