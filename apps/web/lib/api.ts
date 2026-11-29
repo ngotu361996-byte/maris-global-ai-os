@@ -1,6 +1,11 @@
 import type { ApiError } from '@maris/contracts';
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+/**
+ * The API address. A packaged server builds the web app with "/api/v1" (one site behind the
+ * reverse proxy), made absolute here so pages can show full addresses (webhooks, Worker pairing).
+ */
+export const API_URL = API_BASE.startsWith('/') && typeof window !== 'undefined' ? `${window.location.origin}${API_BASE}` : API_BASE;
 
 // The session lives in an httpOnly cookie set by the API, so page scripts never see the token.
 // Only the chosen tenant id (not a secret) is kept in sessionStorage.

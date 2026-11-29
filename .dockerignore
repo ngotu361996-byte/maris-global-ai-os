@@ -1,0 +1,14 @@
+# Docker build context (deploy/Dockerfile). Never send secrets, data or build output.
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/*.tsbuildinfo
+**/*.log
+.git
+.github
+.env
+.env.*
+data
+deploy

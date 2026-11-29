@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# MARIS Server: install, update, roll back and back up a server that runs with Docker (spec Part 36).
+#
+#   ./deploy/maris.sh install [--dir /opt/maris] [--domain maris.example.com] [--license-key KEY]
+#   /opt/maris/maris.sh status | start | stop | logs [service]
+#   /opt/maris/maris.sh update                         # the server update an administrator made ready in MARIS
+#   /opt/maris/maris.sh update FILE --sha256 HASH      # a server package file you got another way
+#   /opt/maris/maris.sh rollback                       # back to the version before the last update
+#   /opt/maris/maris.sh backup | restore DIR
+#
+# Layout of an install:  .env (secrets, made here, mode 600), releases/<version>/ (source of each
+# version), backups/, maris.sh. Nothing secret is in the package or in an image.
+set -euo pipefail
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'Lỗi: %s\n' "$*" >&2; exit 1; }
+semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+
+need_docker() {
+  command -v docker >/dev/null || die "cần Docker (https://docs.docker.com/engine/install/)"
+  docker compose version >/dev/null 2>&1 || die "cần Docker Compose v2 (lệnh: docker compose)"
+  docker info >/dev/null 2>&1 || die "Docker chưa chạy, hoặc người dùng này chưa được dùng Docker"
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+rand_b64() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
+rand_hex() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+
+env_get() { sed -n "s/^$1=//p" "$HOME_DIR/.env" | tail -n1; }
+env_set() {
+  local tmp="$HOME_DIR/.env.tmp"
+  if grep -q "^$1=" "$HOME_DIR/.env"; then
+    awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' "$HOME_DIR/.env" >"$tmp"
+  else
+    cat "$HOME_DIR/.env" >"$tmp"; printf '%s=%s\n' "$1" "$2" >>"$tmp"
+  fi
+  chmod 600 "$tmp"; mv "$tmp" "$HOME_DIR/.env"
+}
+
+# Windows (Git Bash, through maris.ps1): docker.exe needs Windows paths, and container paths such
+# as api:/data must not be rewritten by the shell.
+winpath() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+if command -v cygpath >/dev/null; then export MSYS_NO_PATHCONV=1; fi
+
+# docker compose for a version (default: the one in .env)
+dc() {
+  local v="${DC_VERSION:-$(env_get MARIS_VERSION)}"
+  MARIS_VERSION="$v" docker compose -p maris --env-file "$(winpath "$HOME_DIR/.env")" \
+    -f "$(winpath "$HOME_DIR/releases/$v/deploy/compose.yaml")" "$@"
+}
+
+psql_q() { dc exec -T postgres psql -U maris -d maris -tAq -v ON_ERROR_STOP=1 -c "$1"; }
+
+wait_healthy() {
+  local url; url="http://127.0.0.1:$(env_get MARIS_HTTP_PORT)/api/v1/health"
+  say "Chờ MARIS sẵn sàng..."
+  for _ in $(seq 1 90); do
+    if dc exec -T api wget -q -O - http://127.0.0.1:4000/api/v1/health 2>/dev/null | grep -q '"status":"ok"'; then
+      say "MARIS đã chạy (kiểm tra: $url)"; return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+build_version() {
+  local v="$1"
+  if [ "${MARIS_REBUILD:-0}" != 1 ] && docker image inspect "maris/api:$v" "maris/web:$v" >/dev/null 2>&1; then
+    say "Đã có image phiên bản $v."; return 0
+  fi
+  say "Tạo image phiên bản $v (lần đầu có thể mất 5–10 phút)..."
+  DC_VERSION="$v" dc build api web
+}
+
+backup_to() {
+  local dir="$1"
+  mkdir -p "$dir"; chmod 700 "$dir"
+  say "Sao lưu vào $dir ..."
+  dc exec -T postgres pg_dump -U maris -d maris -Fc >"$dir/database.dump"
+  dc exec -T api tar -C /data -czf - . >"$dir/data.tar.gz"
+  cp "$HOME_DIR/.env" "$dir/env"; chmod 600 "$dir/env"
+  env_get MARIS_VERSION >"$dir/version"
+  say "Đã sao lưu: cơ sở dữ liệu, tệp tải lên và kho mã nguồn, cấu hình (.env có khóa bí mật: giữ thư mục này an toàn)."
+}
+
+restore_from() {
+  local dir="$1"
+  [ -f "$dir/database.dump" ] && [ -f "$dir/data.tar.gz" ] || die "không thấy bản sao lưu trong $dir"
+  say "Khôi phục từ $dir ..."
+  dc stop api >/dev/null
+  dc exec -T postgres psql -U maris -d postgres -q -v ON_ERROR_STOP=1 \
+    -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='maris' AND pid<>pg_backend_pid()" \
+    -c "DROP DATABASE maris" -c "CREATE DATABASE maris OWNER maris" -c "GRANT CONNECT ON DATABASE maris TO maris_app" >/dev/null
+  dc exec -T postgres pg_restore -U maris -d maris --no-owner --role=maris <"$dir/database.dump"
+  dc run --rm --no-deps -T --entrypoint sh api -c 'find /data -mindepth 1 -delete && tar -C /data -xzf -' <"$dir/data.tar.gz"
+}
+
+# ---------------------------------------------------------------- install
+
+cmd_install() {
+  local dir=/opt/maris domain="" license="" url="" version="" http_port=80 https_port=443
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dir) dir="$2"; shift 2 ;;
+      --domain) domain="$2"; shift 2 ;;
+      --license-key) license="$2"; shift 2 ;;
+      --url) url="$2"; shift 2 ;;
+      --version) version="$2"; shift 2 ;;
+      --http-port) http_port="$2"; shift 2 ;;
+      --https-port) https_port="$2"; shift 2 ;;
+      *) die "không hiểu tùy chọn $1" ;;
+    esac
+  done
+  need_docker
+  local src; src="$(cd "$(dirname "$0")/.." && pwd)"
+  [ -f "$src/deploy/compose.yaml" ] || die "chạy lệnh này trong thư mục đã giải nén gói máy chủ MARIS"
+  [ -n "$version" ] || version="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$src/apps/api/package.json" | head -n1)"
+  [[ "$version" =~ $semver_re ]] || die "phiên bản không hợp lệ: $version (dùng --version 1.2.3)"
+  mkdir -p "$dir"; HOME_DIR="$(cd "$dir" && pwd)"
+  [ -f "$HOME_DIR/.env" ] && die "$HOME_DIR đã có bản cài. Dùng $HOME_DIR/maris.sh update để cập nhật"
+  mkdir -p "$HOME_DIR/releases" "$HOME_DIR/backups"
+
+  if [ "$src" != "$HOME_DIR/releases/$version" ]; then
+    rm -rf "$HOME_DIR/releases/$version"; mkdir -p "$HOME_DIR/releases/$version"
+    tar -C "$src" --exclude=./node_modules --exclude='./*/*/node_modules' --exclude=./.git --exclude=./data --exclude=./.env -cf - . |
+      tar -C "$HOME_DIR/releases/$version" -xf -
+  fi
+  cp "$HOME_DIR/releases/$version/deploy/maris.sh" "$HOME_DIR/maris.sh"; chmod +x "$HOME_DIR/maris.sh"
+
+  local site
+  if [ -n "$domain" ]; then
+    site="$domain"; [ -n "$url" ] || url="https://$domain"
+    [ "$https_port" = 443 ] || url="$url:$https_port"
+  else
+    site=":80"
+    if [ -z "$url" ]; then
+      local ip; ip="$(hostname -I 2>/dev/null | awk '{print $1}')"; [ -n "$ip" ] || ip=localhost
+      url="http://$ip"; [ "$http_port" = 80 ] || url="$url:$http_port"
+    fi
+  fi
+
+  umask 077
+  cat >"$HOME_DIR/.env" <<ENV
+# MARIS server settings, made by maris.sh install on $(date -u +%Y-%m-%d). Keep this file secret
+# and in your backups: without VAULT_MASTER_KEY the stored secrets cannot be read again.
+MARIS_VERSION=$version
+MARIS_PREVIOUS_VERSION=
+MARIS_PUBLIC_URL=$url
+MARIS_SITE_ADDRESS=$site
+MARIS_HTTP_PORT=$http_port
+MARIS_HTTPS_PORT=$https_port
+POSTGRES_PASSWORD=$(rand_hex)
+MARIS_APP_DB_PASSWORD=$(rand_hex)
+MFA_ENCRYPTION_KEY=$(rand_b64)
+VAULT_MASTER_KEY=$(rand_b64)
+# The license issuer's public key (from whoever gave you the license). Empty: the system owner's install.
+MARIS_LICENSE_PUBLIC_KEYS=$license
+MARIS_UPDATE_URL=
+AI_ALLOW_PRIVATE_URLS=false
+CONNECTOR_ALLOW_PRIVATE_URLS=false
+FILE_MAX_MB=25
+ENV
+  umask 022
+  build_version "$version"
+  dc up -d
+  wait_healthy || die "MARIS chưa chạy được. Xem: $HOME_DIR/maris.sh logs"
+  say ""
+  say "Đã cài MARIS $version vào $HOME_DIR"
+  say "Mở $url, chọn “Khởi tạo chủ hệ thống” để tạo tài khoản Owner đầu tiên."
+  [ -n "$license" ] || say "Chưa khai báo khóa bản quyền: đây là bản cài của chủ hệ thống."
+}
+
+# ---------------------------------------------------------------- update
+
+running_work() {
+  psql_q "SELECT (SELECT count(*) FROM ai.tasks WHERE status='running')
+    + (SELECT count(*) FROM work.workflow_runs WHERE status='running')
+    + (SELECT count(*) FROM infra.worker_jobs WHERE status='running')
+    + (SELECT count(*) FROM dev.tasks WHERE status='running')"
+}
+
+cmd_update() {
+  local file="" sha="" version="" force=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --sha256) sha="$2"; shift 2 ;;
+      --version) version="$2"; shift 2 ;;
+      --force) force=1; shift ;;
+      -*) die "không hiểu tùy chọn $1" ;;
+      *) file="$1"; shift ;;
+    esac
+  done
+  need_docker
+  local current; current="$(env_get MARIS_VERSION)"
+  WORK_DIR="$(mktemp -d)"; trap 'rm -rf "$WORK_DIR"' EXIT
+  local work="$WORK_DIR"
+
+  if [ -z "$file" ]; then
+    # The package an administrator downloaded, verified (signature and SHA-256) and made ready in MARIS.
+    local row; row="$(psql_q "SELECT manifest->>'version', manifest->>'sha256', storage_key FROM updates.downloads
+      WHERE status='ready' AND manifest->>'component'='server' ORDER BY ready_at DESC LIMIT 1" | tr '|' ' ')"
+    [ -n "$row" ] || die "chưa có bản máy chủ nào được “Chuẩn bị cài” trong MARIS (Cập nhật phần mềm)"
+    read -r version sha key <<<"$row"
+    dc cp "api:/data/uploads/$key" "$(winpath "$work/package.tar.gz")" >/dev/null
+    file="$work/package.tar.gz"
+  else
+    [ -f "$file" ] || die "không thấy tệp $file"
+    [ -n "$sha" ] || die "cần --sha256 (checksum trong bản kê của gói, trang Cập nhật phần mềm)"
+    if [ -z "$version" ]; then
+      version="$(basename "$file" | sed -n 's/^maris-server-\(.*\)\.tar\.gz$/\1/p')"
+    fi
+  fi
+  [[ "$version" =~ $semver_re ]] || die "không biết phiên bản của gói (dùng --version 1.2.3)"
+  [ "$version" != "$current" ] || die "máy chủ đang chạy $version rồi"
+  local got; got="$(sha256_of "$file")"
+  [ "$got" = "$(printf '%s' "$sha" | tr 'A-F' 'a-f')" ] || die "checksum không khớp: tệp có $got. Không cài."
+  say "Checksum khớp: $got"
+
+  if [ "$force" != 1 ]; then
+    local n; n="$(running_work)"
+    [ "${n:-0}" = 0 ] || die "đang có $n công việc quan trọng chạy (AI, workflow, Worker, lập trình). Chờ xong rồi cài, hoặc thêm --force"
+  fi
+
+  local rel="$HOME_DIR/releases/$version"
+  rm -rf "$rel.tmp"; mkdir -p "$rel.tmp"
+  tar -C "$rel.tmp" -xzf "$file"
+  [ -f "$rel.tmp/deploy/compose.yaml" ] || { rm -rf "$rel.tmp"; die "gói không có deploy/compose.yaml: không phải gói máy chủ MARIS chạy bằng Docker"; }
+  rm -rf "$rel"; mv "$rel.tmp" "$rel"
+
+  build_version "$version"
+  local bdir; bdir="$HOME_DIR/backups/$(date +%Y%m%d-%H%M%S)-before-$version"
+  backup_to "$bdir"
+
+  say "Chuyển sang $version ..."
+  dc down --remove-orphans >/dev/null 2>&1 || true
+  env_set MARIS_PREVIOUS_VERSION "$current"
+  env_set MARIS_LAST_BACKUP "$bdir"
+  env_set MARIS_VERSION "$version"
+  if dc up -d && wait_healthy; then
+    cp "$rel/deploy/maris.sh" "$HOME_DIR/maris.sh.new" && chmod +x "$HOME_DIR/maris.sh.new" && mv "$HOME_DIR/maris.sh.new" "$HOME_DIR/maris.sh"
+    say "Đã cập nhật $current → $version. MARIS tự ghi nhận bản đã cài."
+    return 0
+  fi
+  say "Bản $version không chạy được: quay về $current và khôi phục dữ liệu lúc trước khi cập nhật."
+  dc logs --tail 40 migrate api || true
+  rollback_to "$current" "$bdir"
+  die "cập nhật thất bại, đã quay về $current"
+}
+
+rollback_to() {
+  local to="$1" bdir="$2" from; from="$(env_get MARIS_VERSION)"
+  [ -d "$HOME_DIR/releases/$to" ] || die "không còn mã nguồn bản $to trong releases/"
+  dc down --remove-orphans >/dev/null 2>&1 || true
+  env_set MARIS_VERSION "$to"
+  env_set MARIS_PREVIOUS_VERSION ""
+  docker image inspect "maris/api:$to" >/dev/null 2>&1 || build_version "$to"
+  dc up -d --wait postgres redis >/dev/null
+  restore_from "$bdir"
+  dc up -d
+  wait_healthy || die "bản $to cũng chưa chạy được. Xem: $HOME_DIR/maris.sh logs"
+  say "Đã quay về $to (từ $from), dữ liệu như lúc sao lưu $bdir."
+}
+
+cmd_rollback() {
+  local yes=0; [ "${1:-}" = "--yes" ] && yes=1
+  need_docker
+  local prev bdir; prev="$(env_get MARIS_PREVIOUS_VERSION)"; bdir="$(env_get MARIS_LAST_BACKUP)"
+  [ -n "$prev" ] || die "không có bản trước để quay về"
+  [ -n "$bdir" ] && [ -d "$bdir" ] || die "không thấy bản sao lưu trước khi cập nhật"
+  if [ "$yes" != 1 ]; then
+    say "Quay về $prev và khôi phục dữ liệu lúc trước khi cập nhật ($bdir)."
+    say "Mọi thay đổi sau lúc đó sẽ mất. Gõ YES để tiếp tục:"
+    read -r answer; [ "$answer" = YES ] || die "đã hủy"
+  fi
+  rollback_to "$prev" "$bdir"
+}
+
+# ---------------------------------------------------------------- the rest
+
+cmd_restore() {
+  local dir="${1:-}" yes="${2:-}"
+  [ -n "$dir" ] || die "cần thư mục sao lưu: maris.sh restore backups/<tên>"
+  need_docker
+  if [ "$yes" != "--yes" ]; then
+    say "Khôi phục cơ sở dữ liệu và tệp từ $dir; dữ liệu hiện tại sẽ bị thay. Gõ YES để tiếp tục:"
+    read -r answer; [ "$answer" = YES ] || die "đã hủy"
+  fi
+  [ "$(cat "$dir/version" 2>/dev/null)" = "$(env_get MARIS_VERSION)" ] || say "Lưu ý: bản sao lưu là của phiên bản $(cat "$dir/version" 2>/dev/null)."
+  restore_from "$dir"
+  dc up -d
+  wait_healthy || die "MARIS chưa chạy được sau khi khôi phục. Xem: maris.sh logs"
+}
+
+main() {
+  local cmd="${1:-help}"; shift || true
+  if [ "$cmd" = install ]; then cmd_install "$@"; return; fi
+  HOME_DIR="$(cd "$(dirname "$0")" && pwd)"
+  case "$cmd" in
+    help|-h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; return ;;
+  esac
+  [ -f "$HOME_DIR/.env" ] || die "chưa cài ở $HOME_DIR. Chạy: ./deploy/maris.sh install"
+  case "$cmd" in
+    status) need_docker; say "MARIS $(env_get MARIS_VERSION) tại $(env_get MARIS_PUBLIC_URL)"; dc ps ;;
+    start) need_docker; dc up -d && wait_healthy ;;
+    stop) need_docker; dc stop ;;
+    logs) need_docker; dc logs --tail 200 "$@" ;;
+    update) cmd_update "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    backup) need_docker; backup_to "$HOME_DIR/backups/$(date +%Y%m%d-%H%M%S)" ;;
+    restore) cmd_restore "$@" ;;
+    *) die "không có lệnh $cmd (xem: maris.sh help)" ;;
+  esac
+}
+
+main "$@"

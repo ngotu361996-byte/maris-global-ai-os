@@ -57,3 +57,31 @@ jobs:
           pnpm test
       - name: Dependency audit (high and critical)
         run: pnpm audit --audit-level high
+
+  # Server Deployment Package and Docker images (spec Part 36): build the images, install the whole
+  # server with maris.sh as a customer would, and check it answers through the reverse proxy.
+  server-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install with maris.sh (builds the API and Web images)
+        run: ./deploy/maris.sh install --dir "$RUNNER_TEMP/maris" --http-port 8080 --url http://localhost:8080
+      - name: API and Web answer through Caddy
+        run: |
+          curl -fsS http://localhost:8080/api/v1/health | grep '"status":"ok"'
+          curl -fsS -o /dev/null http://localhost:8080/login
+      - name: No secret in the images
+        run: |
+          for i in api web; do
+            ! docker run --rm --entrypoint env "maris/$i:$(sed -n 's/^MARIS_VERSION=//p' "$RUNNER_TEMP/maris/.env")" | grep -E '^(VAULT_MASTER_KEY|MFA_ENCRYPTION_KEY|DATABASE_URL|POSTGRES_PASSWORD)='
+          done
+      - name: Backup
+        run: |
+          "$RUNNER_TEMP/maris/maris.sh" backup
+          test -s "$(ls -d "$RUNNER_TEMP"/maris/backups/*/ | head -n1)database.dump"
+      - name: Worker image
+        run: docker build -f deploy/Dockerfile --target worker -t maris/worker:ci . && docker run --rm maris/worker:ci help
+      - name: Logs on failure
+        if: failure()
+        run: "$RUNNER_TEMP/maris/maris.sh logs || true"

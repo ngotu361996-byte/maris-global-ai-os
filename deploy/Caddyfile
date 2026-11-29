@@ -1,0 +1,14 @@
+# One address for the whole site: the API under /api, the web app for everything else.
+# MARIS_SITE_ADDRESS is ":80" (plain http on the office network) or a domain (automatic HTTPS).
+{$MARIS_SITE_ADDRESS}
+
+encode gzip
+header -Server
+
+handle /api/* {
+	reverse_proxy api:4000
+}
+
+handle {
+	reverse_proxy web:3000
+}

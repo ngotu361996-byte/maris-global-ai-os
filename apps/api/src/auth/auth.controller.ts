@@ -16,7 +16,7 @@ import { clientIp, CurrentUser, type AuthUser } from '../common/request-context'
 import { RateLimit } from '../ratelimit/rate-limit.guard';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
-import { clearSessionCookie, setSessionCookie, wantsCookie } from './session-cookie';
+import { clearSessionCookie, secureCookies, setSessionCookie, wantsCookie } from './session-cookie';
 
 const LOGIN_LIMIT = { name: 'login', limit: 20, windowSec: 900, by: 'ip+email' } as const;
 
@@ -77,7 +77,7 @@ export class AuthController {
   }
 
   private get secureCookies(): boolean {
-    return this.config.NODE_ENV === 'production';
+    return secureCookies(this.config);
   }
 
   /** Browsers get an httpOnly cookie and no token in the body; API clients get the token. */

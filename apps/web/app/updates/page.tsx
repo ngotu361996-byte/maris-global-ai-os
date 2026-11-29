@@ -62,7 +62,9 @@ function DownloadRow({ d, onChanged }: { d: UpdateDownload; onChanged: () => voi
         </div>
       )}
       {d.status === 'ready' && m.component === 'server' && (
-        <p className="text-xs text-muted">Cài bản máy chủ này rồi khởi động lại; MARIS tự nhận ra khi máy chủ chạy {m.version}.</p>
+        <p className="text-xs text-muted">
+          Trên máy chủ cài bằng gói Docker, chạy <code>maris.sh update</code>: lệnh kiểm lại checksum, sao lưu, cài bản này và tự quay về bản cũ nếu lỗi. MARIS tự nhận ra khi máy chủ chạy {m.version}.
+        </p>
       )}
       {error && <Notice kind="error">{error}</Notice>}
     </li>
@@ -120,7 +122,7 @@ export default function UpdatesPage() {
               </ul>
               {s.mode === 'unmanaged' && (
                 <p className="text-muted">
-                  Đây là bản cài của chủ hệ thống: nơi phát hành cập nhật cho các bản cài khác. Bản cài này cập nhật bằng mã nguồn (git pull).{' '}
+                  Đây là bản cài của chủ hệ thống: nơi phát hành cập nhật cho các bản cài khác. Bản cài này cập nhật bằng mã nguồn (git pull), hoặc <code>maris.sh update</code> nếu cài bằng gói Docker.{' '}
                   <Link href="/updates/publish" className="text-accent underline">
                     Mở Release Server
                   </Link>

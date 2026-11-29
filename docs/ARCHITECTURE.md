@@ -403,6 +403,12 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Chọn gói (`update-rules.ts`): theo kênh (beta nhận cả stable), tương thích, canary rồi `sha256(installationId:packageId) % 100 < rolloutPercent`; phiên bản đang chạy bị rút thì mời bản thấp hơn gần nhất (rollback).
 - Tải gói stream thẳng vào kho, tính SHA-256 khi ghi; không khớp bản kê thì bỏ tệp. “Chuẩn bị cài” băm lại tệp và kiểm việc đang chạy (`ai.tasks`, `work.workflow_runs`, `infra.worker_jobs`, `dev.tasks` ở trạng thái running).
 
+## Gói cài máy chủ (Giai đoạn 11)
+
+- Gói máy chủ là mã nguồn một phiên bản (`git archive` của bản phát hành). `deploy/maris.sh` dựng image từ đó (`deploy/Dockerfile`, tag theo phiên bản) và chạy `deploy/compose.yaml` của chính phiên bản đó: `releases/<phiên bản>/`, `.env` và `backups/` nằm trong thư mục cài; volume Docker (`pgdata`, `redisdata`, `appdata`, `caddydata`) giữ nguyên qua các phiên bản.
+- Một địa chỉ cho cả hệ thống: Caddy chuyển `/api/*` tới API, phần còn lại tới Web; web dựng với `NEXT_PUBLIC_API_URL=/api/v1` (đổi thành địa chỉ đầy đủ trong trình duyệt). API đặt `TRUST_PROXY=1`, `WEB_ORIGIN` và `PUBLIC_API_URL` là địa chỉ công khai.
+- Cập nhật: `maris.sh update` đọc bản ghi `updates.downloads` ở trạng thái `ready` (bản kê đã kiểm chữ ký), sao tệp ra từ volume, so SHA-256, kiểm việc đang chạy như “Chuẩn bị cài”, sao lưu (`pg_dump -Fc`, tar `/data`, `.env`) rồi đổi `MARIS_VERSION`. Dịch vụ `migrate` phải xong trước khi API chạy; API không lên được thì dựng lại bản cũ và khôi phục bản sao lưu.
+
 ## Quyết định
 
 Xem `docs/adr/`.

@@ -1,0 +1,5 @@
+# Scripts and files that run inside Linux containers keep LF line endings, also in a Windows checkout.
+*.sh text eol=lf
+deploy/Caddyfile text eol=lf
+deploy/Dockerfile text eol=lf
+deploy/compose.yaml text eol=lf
