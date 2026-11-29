@@ -352,6 +352,19 @@ tiến trình) vì worktree dùng chung chỉ mục và ref của kho. Đường
 ghi đè thay đổi xen giữa. Diff dùng `git add --intent-to-add` để thấy file mới mà không commit gì. Tải kho chạy nền sau khi trả lời
 (trạng thái `cloning` → `ready`/`failed`).
 
+Universal Coding Engine (`coding.service.ts`, `coding-rules.ts`, Sprint 36): hàng đợi BullMQ `maris-dev-tasks`; worker nhận việc
+bằng cập nhật có điều kiện `queued → running`. Adapter của AI Gateway chỉ trả chữ, nên engine dùng giao thức JSON riêng: mỗi lượt AI
+trả đúng một hành động (`tree`, `read`, `search`, `write`, `edit`, `delete`, `finish`), Zod kiểm tra, rồi engine gọi `DevService`
+(cùng `cleanPath`/`realpath`, cùng khóa `serial`) với `AiActor {taskId}`. Mỗi lượt ghi một dòng `dev.task_steps` (câu trả lời đã cắt
+nội dung file, kết quả) và cộng chi phí trong cùng transaction có `FOR UPDATE` trên việc; việc không còn `running` thì dừng. Hội thoại
+dựng lại từ nhật ký mỗi lượt (`coderMessages`: 10 kết quả gần nhất đầy đủ, cũ hơn rút gọn), nên đổi AI giữa chừng không mất ngữ cảnh;
+việc “làm tiếp” (`continue_from`) nhận danh sách bước của việc trước. Tài liệu dự án, nội dung file, nhận xét của AI kiểm tra nằm trong
+thẻ (`project_doc`, `review`, `diff`…) và được nói rõ là dữ liệu. Ghi đè file đã có cần băm SHA-256 từ lần đọc trong cùng lượt chạy.
+AI kiểm tra (chế độ `dual`) không có thao tác nào, chỉ trả `{verdict, notes}`; ứng viên trùng AI lập trình bị loại kể cả khi dự phòng.
+Khóa nhánh: chỉ mục duy nhất `dev_tasks_one_active` và `DevService.assertIdle` chặn thay đổi của người khi có việc `queued/running`.
+Chi phí ghi `ai.provider_calls.dev_task_id`; `CostGovernorService.filter/afterSpend` và `ControlService.watch` (cờ hủy + Dừng khẩn cấp)
+như Hội đồng AI.
+
 ## Quyết định
 
 Xem `docs/adr/`.

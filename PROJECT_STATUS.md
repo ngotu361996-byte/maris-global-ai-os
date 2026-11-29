@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 35)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 36)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -13,7 +13,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
-| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Đang làm: Sprint 35 |
+| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Sprint 35 đã merge. Đang làm: Sprint 36 |
 | 11–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -135,7 +135,19 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 35 – Kho mã nguồn và Git Manager (Giai đoạn 10)
+## Sprint 36 – Universal Coding Engine: AI lập trình trong nhánh riêng (Giai đoạn 10)
+
+- Migration `0035`: `dev.tasks` (việc giao cho AI: chế độ, AI lập trình, AI kiểm tra, giới hạn lượt và chi phí, kết quả, nhận xét kiểm tra), `dev.task_steps` (nhật ký từng bước, chỉ thêm), cột `ai.provider_calls.dev_task_id`. Chỉ một việc đang chạy trong một nhánh làm việc (chỉ mục duy nhất): AI làm song song phải ở nhánh làm việc riêng
+- Universal Coding Engine (Phần 29, 31): AI trả lời từng lượt bằng một đối tượng JSON với các thao tác đọc thư mục, đọc file (theo dòng), tìm trong mã, tạo/ghi đè file, sửa đúng một đoạn, xóa file, xong. Mọi thao tác đi qua Git Manager của Sprint 35 (kiểm tra đường dẫn, chỉ trong worktree của nhánh `maris/...`). AI không commit, không đẩy, không chạy lệnh; phải đọc file trước khi ghi đè. Lỗi AI tự sửa được (đường dẫn sai, đoạn sửa không khớp) trả lại cho AI làm kết quả
+- Trước khi làm, AI đọc tài liệu dự án có trong kho (`AGENTS.md`, `CLAUDE.md`, `PROJECT_STATE.md`, `PROJECT_STATUS.md`, `ROADMAP.md`, `README.md`), các việc AI đã làm trước trong nhánh và danh sách file đã đổi. Hội thoại được dựng lại từ nhật ký mỗi lượt, nên khi chuyển AI (dự phòng) hay giao “Làm tiếp” cho AI khác, ngữ cảnh và tiến độ được giữ
+- Chế độ Một AI hoặc Hai AI: AI kiểm tra chéo (khác AI lập trình) đọc việc, tóm tắt và diff, trả “đồng ý” hoặc “cần sửa”; AI lập trình nhận nhận xét và sửa, tối đa 2 lần gửi lại. Tùy chọn dự phòng chuyển sang AI khác đang bật khi AI lỗi
+- Giới hạn mỗi việc: số lượt (mặc định 30, tối đa 100), chi phí (mặc định 2 USD, tối đa 50), 3 lần trả lời sai định dạng liền thì dừng; ngân sách tháng của Cost Governor và Dừng khẩn cấp áp dụng. Việc dừng giữa chừng vẫn giữ thay đổi trong nhánh
+- Trong lúc AI làm, người dùng không sửa file, commit, đẩy, bỏ nhánh hay gỡ kho được (409 `DEV_TASK_RUNNING`). Audit: `dev.task_created`, `dev.task_cancelled`, `dev.task_finished`; file AI sửa ghi `dev.file_saved`/`dev.file_deleted` kèm `taskId`
+- API: `GET /dev/ai`, `GET|POST /dev/workspaces/:id/tasks`, `GET /dev/tasks/:id`, `POST /dev/tasks/:id/cancel` (đọc `dev.read`, giao việc `dev.write`, dừng việc của người khác cần `dev.manage`)
+- Web: tab “AI lập trình” trong nhánh làm việc: giao việc, chọn AI và model, theo dõi từng bước, dừng, làm tiếp với AI khác
+- Giới hạn: AI chưa chạy kiểm thử hay build (Sprint 37); AI chỉ dùng AI Provider có trong MARIS qua API (chưa gọi Claude Code, Codex, Aider dạng CLI); việc đang chạy khi API khởi động lại được đánh dấu lỗi sau 15 phút khi giao việc mới trong nhánh đó
+
+## Sprint 35 – Kho mã nguồn và Git Manager (Giai đoạn 10, đã merge)
 
 - Migration `0034`: schema `dev` với `repositories` (kho tải từ https hoặc tạo mới trong MARIS; token là tên trong Secret Vault) và `workspaces` (nhánh làm việc); quyền `dev.read`, `dev.write`, `dev.manage` (mặc định chỉ chủ và quản trị)
 - Kho nằm trong thư mục làm việc riêng `DEV_WORKSPACE_DIR` (mặc định `./data/dev`), không bao giờ là thư mục MARIS đang chạy. Mỗi việc là một Git worktree trên nhánh riêng `maris/<tên việc>-<mã>`, nên người và AI không ghi đè lên nhau và nhánh chính không bao giờ bị sửa trực tiếp

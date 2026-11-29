@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   DEV_LIMITS,
@@ -32,11 +32,16 @@ import { SecretVaultService } from '../secrets/secret-vault.service';
 import { Git, GitError, scrub } from './git';
 import { cleanPath, DevPathError, LOG_FORMAT, looksBinary, parseDiff, parseGrep, parseLog, parseStatus, safeRemote, workspaceBranch } from './rules';
 
-const { devRepositories, devWorkspaces, users } = schema;
+const { devRepositories, devTasks, devWorkspaces, users } = schema;
 type RepoRow = typeof devRepositories.$inferSelect;
 type WsRow = typeof devWorkspaces.$inferSelect;
 
-const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+export const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+/** A change made by the coding engine for one of its tasks. */
+export interface AiActor {
+  taskId: string;
+}
 
 /**
  * Repositories and the Git Manager of the AI Development Studio (spec Part 28, 31, M36).
@@ -180,6 +185,30 @@ export class DevService {
       const r = await this.repoRow(tx, ctx.tenantId, w.repoId);
       return { w, r, dir: this.wsDir(w) };
     });
+  }
+
+  /**
+   * Refuses changes by people while an AI works in the workspace, so neither writes over the
+   * other. The coding engine passes its own task id and is let through.
+   */
+  private async assertIdle(ctx: Ctx, where: { workspaceId: string } | { repoId: string }, by?: AiActor): Promise<void> {
+    if (by) return;
+    const active = await this.db.withContext(ctx, (tx) =>
+      'workspaceId' in where
+        ? tx
+            .select({ id: devTasks.id })
+            .from(devTasks)
+            .where(and(eq(devTasks.workspaceId, where.workspaceId), inArray(devTasks.status, ['queued', 'running'])))
+            .limit(1)
+        : tx
+            .select({ id: devTasks.id })
+            .from(devTasks)
+            .innerJoin(devWorkspaces, eq(devWorkspaces.id, devTasks.workspaceId))
+            .where(and(eq(devWorkspaces.repoId, where.repoId), inArray(devTasks.status, ['queued', 'running'])))
+            .limit(1),
+    );
+    if (active.length)
+      throw new ConflictException({ code: 'DEV_TASK_RUNNING', message: 'AI đang làm việc ở đây. Chờ AI làm xong hoặc dừng AI trước.' });
   }
 
   private async token(ctx: Ctx, r: RepoRow): Promise<string | undefined> {
@@ -376,6 +405,7 @@ export class DevService {
   }
 
   async removeRepo(ctx: Ctx, id: string): Promise<void> {
+    await this.assertIdle(ctx, { repoId: id });
     const r = await this.db.withContext(ctx, async (tx) => {
       const r = await this.repoRow(tx, ctx.tenantId, id);
       if (r.status === 'cloning') throw new ConflictException({ code: 'DEV_REPO_BUSY', message: 'Kho đang tải về, chờ xong rồi gỡ' });
@@ -447,6 +477,7 @@ export class DevService {
 
   async discard(ctx: Ctx, id: string): Promise<void> {
     const { w, r, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id });
     await this.serial(w.repoId, async () => {
       await this.git.run({ cwd: this.repoDir(r), args: ['worktree', 'remove', '--force', dir] }).catch(async () => {
         await rm(dir, { recursive: true, force: true });
@@ -498,8 +529,9 @@ export class DevService {
     return { path: clean, content: binary ? null : buf.toString('utf8'), hash: sha256(buf), size: buf.length, binary, tooLarge: false };
   }
 
-  async writeFile(ctx: Ctx, id: string, input: DevFileWriteInput): Promise<DevFile> {
+  async writeFile(ctx: Ctx, id: string, input: DevFileWriteInput, by?: AiActor): Promise<DevFile> {
     const { w, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id }, by);
     const { path, rel } = await this.inside(dir, input.path);
     if (!rel) throw new BadRequestException({ code: 'DEV_PATH_INVALID', message: 'Thiếu tên file' });
     const buf = Buffer.from(input.content, 'utf8');
@@ -516,19 +548,20 @@ export class DevService {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, buf);
     });
-    await this.audit1(ctx, 'dev.file_saved', 'dev_workspace', id, { path: rel, bytes: buf.length });
+    await this.audit1(ctx, 'dev.file_saved', 'dev_workspace', id, { path: rel, bytes: buf.length, ...(by ? { taskId: by.taskId } : {}) });
     return { path: rel, content: input.content, hash: sha256(buf), size: buf.length, binary: false, tooLarge: false };
   }
 
-  async deleteFile(ctx: Ctx, id: string, rel: string): Promise<void> {
+  async deleteFile(ctx: Ctx, id: string, rel: string, by?: AiActor): Promise<void> {
     const { w, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id }, by);
     const { path, rel: clean } = await this.inside(dir, rel);
     await this.serial(w.repoId, async () => {
       const st = await lstat(path).catch(() => null);
       if (!st || !st.isFile()) throw new NotFoundException({ code: 'DEV_PATH_NOT_FOUND', message: 'Không có file này' });
       await rm(path);
     });
-    await this.audit1(ctx, 'dev.file_deleted', 'dev_workspace', id, { path: clean });
+    await this.audit1(ctx, 'dev.file_deleted', 'dev_workspace', id, { path: clean, ...(by ? { taskId: by.taskId } : {}) });
   }
 
   async search(ctx: Ctx, id: string, q: string): Promise<DevSearchResponse> {
@@ -564,6 +597,7 @@ export class DevService {
 
   async commit(ctx: Ctx, id: string, input: DevCommitInput): Promise<DevCommit> {
     const { w, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id });
     const author = await this.author(ctx);
     const c = await this.serial(w.repoId, async () => {
       await this.git.run({ cwd: dir, args: ['add', '--all'] });
@@ -579,6 +613,7 @@ export class DevService {
 
   async push(ctx: Ctx, id: string): Promise<DevPushResponse> {
     const { w, r, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id });
     if (!r.remoteUrl) throw new BadRequestException({ code: 'DEV_NO_REMOTE', message: 'Kho này không có kho từ xa để đẩy lên' });
     // Workspace branches are always maris/...; the default branch is never pushed to from here.
     if (!w.branch.startsWith('maris/')) throw new BadRequestException({ code: 'DEV_PUSH_REFUSED', message: 'Chỉ đẩy nhánh làm việc của MARIS' });
