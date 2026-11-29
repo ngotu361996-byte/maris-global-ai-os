@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { DevCommit, DevDiffResponse, DevFile, DevPushResponse, DevSearchResponse, DevTreeEntry, DevTreeResponse, DevWorkspaceDetail } from '@maris/contracts';
 import { when } from '@/components/finance';
 import { DevCoding } from '@/components/DevCoding';
+import { DevSubmit } from '@/components/DevUpgrades';
 import { DevTests } from '@/components/DevTests';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice } from '@/components/ui';
@@ -105,7 +106,7 @@ export default function WorkspacePage() {
   const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [ws, setWs] = useState<DevWorkspaceDetail | null>(null);
-  const [tab, setTab] = useState<'ai' | 'code' | 'test' | 'diff' | 'log'>('code');
+  const [tab, setTab] = useState<'ai' | 'code' | 'test' | 'submit' | 'diff' | 'log'>('code');
   const [prefill, setPrefill] = useState<{ text: string; at: number } | null>(null);
   const [file, setFile] = useState<DevFile | null>(null);
   const [text, setText] = useState('');
@@ -122,7 +123,8 @@ export default function WorkspacePage() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setId(q.get('id'));
-    if (q.get('tab') === 'test') setTab('test');
+    const t = q.get('tab');
+    if (t === 'test' || t === 'submit') setTab(t);
   }, []);
   const load = useCallback(() => {
     if (!id) return;
@@ -290,6 +292,7 @@ export default function WorkspacePage() {
                 ['test', 'Kiểm thử'],
                 ['diff', `Thay đổi${changes ? ` (${changes} chưa commit)` : ''}`],
                 ['log', `Lịch sử (${ws.commits.length})`],
+                ['submit', 'Trình duyệt'],
               ] as const
             ).map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? btnCls : `${btnGhostCls} px-3 py-2 text-sm`} onClick={() => setTab(k)}>
@@ -319,6 +322,8 @@ export default function WorkspacePage() {
               }}
             />
           )}
+
+          {tab === 'submit' && id && <DevSubmit wsId={id} uncommitted={changes} />}
 
           {tab === 'code' && (
             <div className="grid gap-2 md:grid-cols-[15rem_minmax(0,1fr)] [&>*]:min-w-0">

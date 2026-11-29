@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 37)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 38, nghiệm thu)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -13,7 +13,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
-| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Sprint 35, 36 đã merge. Đang làm: Sprint 37 |
+| 10. AI Development Studio | Sprint 35–37 đã merge; Sprint 38 (tự nâng cấp có phê duyệt, Release Manager) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -135,7 +135,20 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 37 – Test Center và Error Center: chạy kiểm thử trong sandbox (Giai đoạn 10)
+## Sprint 38 – Tự nâng cấp có phê duyệt, Approval Center, Release Manager (Giai đoạn 10)
+
+- Migration `0037`: quyền `dev.approve` (chỉ Owner và Administrator), `dev.upgrades` (bản nâng cấp trình duyệt), `dev.signing_keys` (khóa ký Ed25519 của doanh nghiệp), `dev.releases` (phiên bản đã phát hành), RLS theo tenant
+- Trình duyệt (Phần 30): nhánh làm việc đã commit được trình thành một bản nâng cấp; MARIS chốt đúng commit đó. Cấp tự xếp theo file thay đổi: cấp 1 tài liệu, prompt, workflow, agent, cấu hình; cấp 2 mã ứng dụng, plugin, skill, connector; cấp 3 database, migration, xác thực, bảo mật, phân quyền, hạ tầng, CI, thư viện phụ thuộc, backend, Desktop, Worker và chính cơ chế phê duyệt, phát hành. Người trình nâng được cấp, không hạ được. Mỗi nhánh chỉ một bản đang chờ
+- Kiểm tra mỗi bản: ảnh hưởng (số file, dòng, theo cấp), chạm cơ chế phê duyệt, quét bí mật trong phần thêm vào (khóa riêng, AWS, GitHub, OpenAI/Anthropic, Slack, Google, Stripe, mật khẩu ghi thẳng, file `.env`, `.pem`, `.key`…), kiểm thử trên đúng bản đó (tree Git trùng), kiểm tra chéo của AI thứ hai, chi phí AI, điểm quay lại
+- Quy tắc phát hành: có bí mật hoặc kiểm thử lỗi thì không cấp nào phát hành được (bản có bí mật cũng không duyệt được). Cấp 1–2: người có `dev.approve` phát hành ngay, bấm phát hành là duyệt. Cấp 3: phải duyệt trước và kiểm thử đạt trên đúng bản đó. Từ chối phải có lý do
+- Release Manager: phát hành là một commit gộp (2 cha) vào nhánh chính, không đổi lịch sử; xung đột thì từ chối. Thẻ `vX.Y.Z` (cấp 3 tăng số giữa, cấp khác tăng số cuối, đặt tay được nhưng phải sau bản trước), ghi chú phát hành, đẩy nhánh và thẻ cùng lúc (`--atomic`, không ép). Bản kê (manifest) ký Ed25519; khóa riêng niêm phong trong Secret Vault, mỗi lần đọc MARIS kiểm lại chữ ký. Hoàn tác thêm một commit đảo ngược và thẻ `vX.Y.Z-rollback`
+- AI lập trình không có thao tác nào để duyệt, phát hành hay đổi cấp; mọi bước cần phiên đăng nhập của người có quyền
+- Audit: `dev.upgrade_submitted`, `dev.upgrade_approved`, `dev.upgrade_rejected`, `dev.upgrade_withdrawn`, `dev.released`, `dev.rolled_back`
+- API: `GET /dev/upgrades`, `GET /dev/upgrades/:id`, `GET|POST /dev/workspaces/:id/upgrades`, `POST /dev/upgrades/:id/recheck|withdraw|decision|release`, `GET /dev/releases`, `POST /dev/releases/:id/rollback`, `GET /dev/signing-key`
+- Web: tab “Trình duyệt” trong nhánh làm việc, Approval Center (`/dev/approvals`), Release Manager (`/dev/releases`)
+- Giới hạn: chưa Build DEMO và bản xem trước chạy thử (Phần 30 bước 14–15), chưa phân phối cập nhật tự động tới máy đang chạy MARIS hay giám sát sau phát hành (Giai đoạn 11 Update Server); phát hành gộp vào nhánh trong kho, người vận hành vẫn tự cập nhật bản đang chạy. Nếu đẩy lên kho thành công mà ghi database lỗi, thẻ đã có trên kho và phải xử lý tay
+
+## Sprint 37 – Test Center và Error Center: chạy kiểm thử trong sandbox (Giai đoạn 10, đã merge)
 
 - Migration `0036`: `dev.repositories.test_profile` (cách kiểm thử một kho), `dev.tasks.can_test`, `dev.test_runs` (lần chạy: bản chụp, trạng thái, từng bước, lỗi đọc được), thêm thao tác `test` vào `dev.task_steps`
 - Cấu hình kiểm thử của kho (Phần 28): ảnh Docker (`node:22`, `node:22-alpine`, `python:3.12`, `python:3.12-slim`), lệnh cài đặt (có thể dùng Internet), tối đa 10 bước build/kiểm thử, biến môi trường (không phải secret), dịch vụ đi kèm PostgreSQL 16 và Redis 7, giới hạn phút mỗi bước. Có mẫu Node.js (pnpm) và Python (pytest). Sửa cấu hình cần `dev.manage`

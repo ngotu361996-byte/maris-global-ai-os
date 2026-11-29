@@ -377,6 +377,17 @@ tiến trình, mạng `none` hoặc mạng nội bộ; chỉ bước cài đặt
 chia ngân sách 48 KB (bước lỗi đầu tiên được nhiều nhất) để vừa giới hạn kết quả 64 KB. Thao tác `test` của AI gọi `TestsService.start`
 rồi `wait` (cập nhật stage để việc không bị coi là mất), kết quả là `testSummary`.
 
+Tự nâng cấp và phát hành (`releases.service.ts`, `release-rules.ts`, Sprint 38): `DevService.freeze` chốt commit đầu của nhánh
+(phải sạch, không có việc AI đang chạy) cùng tree và `git diff base..head`; `classifyPath` xếp cấp từng file theo bảng quy tắc
+(quy tắc đầu khớp thắng, cơ chế phê duyệt luôn cấp 3), `scanSecrets` đọc dòng `+` của diff. Kiểm thử chỉ tính lần chạy có
+`tree_sha` trùng tree đã chốt (`TestsService.latestOnTree`, đồng bộ với việc Worker). `releaseBlockers` là nơi duy nhất quyết định
+có phát hành được không. Phát hành trong `serial(repo)`: đọc lại nhánh từ kho xa, `git merge-tree --write-tree` (mã 1 là xung đột)
+rồi `commit-tree -p <nhánh> -p <commit đã chốt>`, thẻ có chú thích, `push --atomic` không ép nhánh và thẻ, rồi `update-ref` (kho
+chỉ có trong MARIS dùng so sánh-và-đổi). Hoàn tác: `merge-tree --merge-base=<merge> <nhánh> <merge>^1` ra tree đảo ngược. Bản kê
+JSON chuẩn hóa (`canonical`, khóa sắp xếp) được ký Ed25519 bằng khóa của tenant (`dev.signing_keys`, khóa riêng niêm phong bằng
+`SecretVaultService.sealFor('dev.signing_key', …)`, quyền DB chỉ SELECT/INSERT). Quyền `dev.approve` tách khỏi `dev.write`; AI
+lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAction`, không có thao tác nào gọi `ReleasesService`.
+
 ## Quyết định
 
 Xem `docs/adr/`.

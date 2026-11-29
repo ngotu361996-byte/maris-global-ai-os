@@ -11,6 +11,7 @@ import {
   DEV_LIMITS,
   type DevCommit,
   type DevCommitInput,
+  type DevDiffFile,
   type DevDiffResponse,
   type DevFile,
   type DevFileWriteInput,
@@ -670,5 +671,119 @@ export class DevService {
       });
     });
     return { branch: w.branch, commit: head };
+  }
+
+  // ------------------------------------------------------------------------- upgrades, releases
+
+  /**
+   * What a workspace would be submitted as: its committed head (the work must be committed, and no
+   * AI may be working in it), the tree, and the diff from its base.
+   */
+  async freeze(ctx: Ctx, id: string): Promise<{ w: WsRow; r: RepoRow; head: string; tree: string; files: DevDiffFile[]; patch: string }> {
+    const { w, r, dir } = await this.openWs(ctx, id);
+    await this.assertIdle(ctx, { workspaceId: id });
+    return this.serial(w.repoId, async () => {
+      const status = await this.git.run({ cwd: dir, args: ['status', '--porcelain=v1', '-z', '--untracked-files=all'] });
+      if (status) throw new ConflictException({ code: 'DEV_UPGRADE_UNCOMMITTED', message: 'Nhánh còn thay đổi chưa commit. Commit hoặc bỏ chúng rồi trình duyệt.' });
+      const head = (await this.git.run({ cwd: dir, args: ['rev-parse', 'HEAD'] })).trim();
+      if (head === w.baseCommit) throw new ConflictException({ code: 'DEV_NOTHING_TO_SUBMIT', message: 'Nhánh chưa có commit nào để trình duyệt' });
+      const tree = (await this.git.run({ cwd: dir, args: ['rev-parse', 'HEAD^{tree}'] })).trim();
+      const patch = await this.git.run({ cwd: dir, args: ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', w.baseCommit, head, '--'] });
+      return { w, r, head, tree, files: parseDiff(patch), patch };
+    }).catch((e) => this.gitFailed(e));
+  }
+
+  /** The base branch's head as MARIS knows it (after reading the remote again when there is one). */
+  private async branchHead(r: RepoRow, branch: string, token: string | undefined): Promise<{ ref: string; head: string }> {
+    const dir = this.repoDir(r);
+    if (r.remoteUrl)
+      await this.git.run({ cwd: dir, args: ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], token, timeoutMs: DEV_LIMITS.cloneMinutes * 60_000 });
+    const ref = r.remoteUrl ? `refs/remotes/origin/${branch}` : `refs/heads/${branch}`;
+    const head = (await this.git.run({ cwd: dir, args: ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`] }).catch(() => '')).trim();
+    if (!head) throw new BadRequestException({ code: 'DEV_BRANCH_NOT_FOUND', message: `Kho không có nhánh ${branch}` });
+    return { ref, head };
+  }
+
+  /**
+   * Writes `tree` as a commit on top of the branch, tags it, and moves the branch (pushing both to
+   * the remote when there is one; the push is not forced, so a branch that moved meanwhile refuses).
+   */
+  private async land(
+    ctx: Ctx,
+    r: RepoRow,
+    p: { branch: string; ref: string; previous: string; tree: string; parents: string[]; message: string; tag: string; tagMessage: string; token?: string },
+  ): Promise<{ commit: string; pushed: boolean }> {
+    const dir = this.repoDir(r);
+    const author = await this.author(ctx);
+    const exists = (await this.git.run({ cwd: dir, args: ['rev-parse', '--verify', '--quiet', `refs/tags/${p.tag}`] }).catch(() => '')).trim();
+    if (exists) throw new ConflictException({ code: 'DEV_TAG_EXISTS', message: `Đã có thẻ ${p.tag} trong kho` });
+    const commit = (
+      await this.git.run({ cwd: dir, args: ['commit-tree', p.tree, ...p.parents.flatMap((x) => ['-p', x]), '-m', p.message], config: author })
+    ).trim();
+    await this.git.run({ cwd: dir, args: ['tag', '-a', p.tag, '-m', p.tagMessage, commit], config: author });
+    try {
+      if (r.remoteUrl)
+        await this.git.run({
+          cwd: dir,
+          args: ['push', '--quiet', '--no-verify', '--atomic', 'origin', `${commit}:refs/heads/${p.branch}`, `refs/tags/${p.tag}:refs/tags/${p.tag}`],
+          token: p.token,
+          timeoutMs: DEV_LIMITS.cloneMinutes * 60_000,
+        });
+      // A local branch moves by compare-and-swap (it must still be where it was read). With a
+      // remote the non-forced push was that check; git has moved the remote-tracking ref already.
+      await this.git.run({ cwd: dir, args: ['update-ref', p.ref, commit, ...(r.remoteUrl ? [] : [p.previous])] });
+    } catch (e) {
+      await this.git.run({ cwd: dir, args: ['tag', '-d', p.tag] }).catch(() => undefined);
+      throw e;
+    }
+    return { commit, pushed: !!r.remoteUrl };
+  }
+
+  /**
+   * Releases a frozen commit: merges it into the base branch with a merge commit (so the release
+   * can be reverted as one), tags it, and pushes the branch and the tag. Refuses on a conflict.
+   */
+  async releaseMerge(
+    ctx: Ctx,
+    repoId: string,
+    p: { branch: string; commit: string; message: string; tag: string; tagMessage: string },
+  ): Promise<{ commit: string; previous: string; tree: string; pushed: boolean }> {
+    const r = await this.readyRepo(ctx, repoId);
+    await this.assertIdle(ctx, { repoId });
+    const token = await this.token(ctx, r);
+    return this.serial(repoId, async () => {
+      const { ref, head: previous } = await this.branchHead(r, p.branch, token);
+      const tree = await this.mergeTree(r, ['--write-tree', '--no-messages', previous, p.commit]);
+      const out = await this.land(ctx, r, { ...p, ref, previous, tree, parents: [previous, p.commit], token });
+      return { ...out, previous, tree };
+    }).catch((e) => this.gitFailed(e, 'DEV_RELEASE_FAILED'));
+  }
+
+  /** Undoes a release on its branch with a new commit that reverts its merge commit. */
+  async revertMerge(
+    ctx: Ctx,
+    repoId: string,
+    p: { branch: string; merge: string; message: string; tag: string; tagMessage: string },
+  ): Promise<{ commit: string; pushed: boolean }> {
+    const r = await this.readyRepo(ctx, repoId);
+    await this.assertIdle(ctx, { repoId });
+    const token = await this.token(ctx, r);
+    return this.serial(repoId, async () => {
+      const { ref, head: previous } = await this.branchHead(r, p.branch, token);
+      // Three-way merge of the branch with the merge's first parent, based on the merge itself.
+      const tree = await this.mergeTree(r, ['--write-tree', '--no-messages', `--merge-base=${p.merge}`, previous, `${p.merge}^1`]);
+      return this.land(ctx, r, { ...p, ref, previous, tree, parents: [previous], token });
+    }).catch((e) => this.gitFailed(e, 'DEV_ROLLBACK_FAILED'));
+  }
+
+  private async mergeTree(r: RepoRow, args: string[]): Promise<string> {
+    try {
+      return (await this.git.run({ cwd: this.repoDir(r), args: ['merge-tree', ...args] })).trim().split('\n')[0]!;
+    } catch (e) {
+      // Exit code 1: the merge has conflicts.
+      if (e instanceof GitError && e.code === 1)
+        throw new ConflictException({ code: 'DEV_RELEASE_CONFLICT', message: 'Thay đổi xung đột với nhánh chính hiện tại. Cần cập nhật nhánh làm việc rồi trình duyệt lại.' });
+      throw e;
+    }
   }
 }
