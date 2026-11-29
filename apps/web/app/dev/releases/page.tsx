@@ -89,7 +89,8 @@ export default function ReleaseManagerPage() {
       .then(setList)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Lỗi'));
     api<DevSigningKey | null>('/dev/signing-key')
-      .then(setKey)
+      // An empty answer (no key yet) arrives as {}.
+      .then((k) => setKey(k?.fingerprint ? k : null))
       .catch(() => setKey(null));
   }, []);
   useEffect(() => {
