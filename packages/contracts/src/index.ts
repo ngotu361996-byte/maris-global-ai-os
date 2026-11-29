@@ -30,3 +30,4 @@ export * from './commerce';
 export * from './web';
 export * from './ads-multi';
 export * from './finance';
+export * from './dashboard';

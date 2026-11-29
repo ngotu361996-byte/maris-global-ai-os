@@ -314,3 +314,38 @@ export function expensePerDay(e: { amount: number; from: string; to: string }, d
   for (const d of days) if (d >= e.from && d <= e.to) out.set(d, e.amount / n);
   return out;
 }
+
+// -------------------------------------------------------------------------- performance (Sprint 33)
+
+/**
+ * Splits an amount of an order over its lines by the value of each line (price × quantity), or by
+ * quantity when no line has a price. Rounded to cents; the last line takes the rounding, so the
+ * parts always add up to the amount.
+ */
+export function splitByLines(amount: number, items: { price: number; quantity: number }[]): number[] {
+  if (!items.length) return [];
+  const value = items.map((i) => Math.max(0, i.price) * Math.max(0, i.quantity));
+  let weights = value;
+  if (!value.some((v) => v > 0)) weights = items.map((i) => Math.max(0, i.quantity));
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (total <= 0) return items.map((_, i) => (i === 0 ? amount : 0));
+  const out = weights.map((w) => Math.round(((amount * w) / total) * 100) / 100);
+  const drift = Math.round((amount - out.reduce((a, b) => a + b, 0)) * 100) / 100;
+  out[out.length - 1] = Math.round((out[out.length - 1]! + drift) * 100) / 100;
+  return out;
+}
+
+/** Names Shopify gives its own sales channels; other stores' names are shown as they are. */
+const SOURCE_LABEL: Record<string, string> = {
+  web: 'Cửa hàng trực tuyến',
+  pos: 'Shopify POS',
+  shopify_draft_order: 'Đơn tạo tay',
+  iphone: 'Ứng dụng di động',
+  android: 'Ứng dụng di động',
+  mobile_app: 'Ứng dụng di động',
+  checkout_one: 'Cửa hàng trực tuyến',
+};
+export function sourceLabel(source: string | null): string {
+  if (!source) return 'Không rõ nguồn';
+  return SOURCE_LABEL[source.toLowerCase()] ?? source;
+}

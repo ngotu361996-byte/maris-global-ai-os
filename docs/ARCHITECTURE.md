@@ -316,6 +316,13 @@ chi phí vận hành (`expensePerDay`: `finance.expenses` chưa xóa chia đều
 tính trên tổng của kỳ (và của từng ngày), không trên từng đơn. Lợi nhuận thực dùng cùng công thức với tổng của đơn chưa
 đối soát và đã xác nhận.
 
+Hiệu suất (`PerformanceService`, Sprint 33) dùng lại `FinanceService.compute` và sổ giá vốn, phí, chi phí quảng cáo của
+`ProfitService` (`costBookOf`, `adSpend`). Mỗi đơn được tính góp vào bốn bảng: sản phẩm (tiền và phí chia theo giá trị dòng
+hàng, `splitByLines`), kênh (cửa hàng + `commerce.orders.source`), thị trường (`country`, `region`), nhân viên (chủ sở hữu
+liên hệ CRM `crm.contacts.owner_id`, nếu không có thì `commerce.orders.seller`). Đơn hủy của cửa hàng được tính chỉ đếm số
+đơn hủy. Bảng điều khiển chính (`apps/api/src/dashboard`, `GET /dashboard`) đếm trực tiếp trong `withContext` (mỗi truy vấn
+lọc thêm `tenant_id`), tiền tháng này lấy từ `ProfitService.profit`; mỗi ô có quyền riêng (`NEEDS`).
+
 - PostgreSQL 16, mỗi module một schema. Hiện có `identity`, `security`, `work`, `ai`, `integration`, `ext`, `infra`, `content`, `meta`, `crm`, `google`, `tiktok`, `commerce`, `web`, `ads`, `finance`, `maris_ctx` (hàm ngữ cảnh).
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.

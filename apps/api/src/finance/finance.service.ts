@@ -83,7 +83,13 @@ export interface Worked {
   shipping: number;
   tax: number;
   subtotal: number;
-  items: { sku: string | null; quantity: number }[];
+  items: { sku: string | null; title: string; quantity: number; price: number }[];
+  contactId: string | null;
+  /** Sprint 33: sales channel, market and seller as the store reported them. */
+  source: string | null;
+  country: string | null;
+  region: string | null;
+  seller: string | null;
   known: boolean;
   duplicateOf: string | null;
   /** null: not revenue (cancelled, duplicate, or its store is left out). */
@@ -517,6 +523,10 @@ export class FinanceService {
         currency: commerceOrders.currency,
         customerName: commerceOrders.customerName,
         contactId: commerceOrders.contactId,
+        source: commerceOrders.source,
+        country: commerceOrders.country,
+        region: commerceOrders.region,
+        seller: commerceOrders.seller,
         placedAt: commerceOrders.placedAt,
       })
       .from(commerceOrders)
@@ -584,7 +594,12 @@ export class FinanceService {
         net: evalFormula(formulas.net_revenue.node, m.vars),
         refunded: m.vars.refunded,
         subtotal: m.vars.subtotal,
-        items: (o.items ?? []).map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        items: (o.items ?? []).map((i) => ({ sku: i.sku, title: i.title, quantity: i.quantity, price: i.price })),
+        contactId: o.contactId,
+        source: o.source,
+        country: o.country,
+        region: o.region,
+        seller: o.seller,
         discount: m.vars.discount,
         shipping: m.vars.shipping,
         tax: m.vars.tax,

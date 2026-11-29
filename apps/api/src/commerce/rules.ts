@@ -296,3 +296,58 @@ export function poscakeAmounts(
     refunded: Number(o.status) === 5 ? Math.max(0, subtotal - discount) : 0,
   };
 }
+
+// ------------------------------------------------------------------ order origin (Sprint 33)
+
+/** Where an order came from and where it goes: null when the store did not say. */
+export interface OrderOrigin {
+  /** The sales channel as the store names it (Shopify `sourceName`, POSCake's order source). */
+  source: string | null;
+  /** ISO 3166-1 alpha-2. */
+  country: string | null;
+  /** Province or state. */
+  region: string | null;
+  /** The seller the store recorded (POSCake). */
+  seller: string | null;
+}
+
+const text = (v: unknown, max: number): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = v.trim().replace(/\s+/g, ' ');
+  return t ? t.slice(0, max) : null;
+};
+const countryOf = (v: unknown): string | null => {
+  const t = typeof v === 'string' ? v.trim().toUpperCase() : '';
+  return /^[A-Z]{2}$/.test(t) ? t : null;
+};
+
+export function shopifyOrigin(o: {
+  sourceName?: string | null;
+  shippingAddress?: { countryCodeV2?: string | null; province?: string | null } | null;
+  billingAddress?: { countryCodeV2?: string | null; province?: string | null } | null;
+}): OrderOrigin {
+  // Orders picked up or sold in person have no shipping address: the billing one says the market.
+  const a = o.shippingAddress?.countryCodeV2 ? o.shippingAddress : o.billingAddress;
+  return {
+    source: text(o.sourceName, 100),
+    country: countryOf(a?.countryCodeV2),
+    region: text(a?.province, 200),
+    seller: null,
+  };
+}
+
+export function poscakeOrigin(o: {
+  order_sources_name?: unknown;
+  shipping_address?: { province_name?: unknown; country_code?: unknown } | null;
+  assigning_seller?: { name?: unknown } | null;
+  creator?: { name?: unknown } | null;
+}): OrderOrigin {
+  const region = text(o.shipping_address?.province_name, 200);
+  return {
+    source: text(o.order_sources_name, 100),
+    // POSCake sells in Vietnam; a province without a country is a Vietnamese one.
+    country: countryOf(o.shipping_address?.country_code) ?? (region ? 'VN' : null),
+    region,
+    seller: text(o.assigning_seller?.name, 200) ?? text(o.creator?.name, 200),
+  };
+}
