@@ -417,6 +417,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Cập nhật: `DesktopUpdatesService.offer` chọn bản `updates.downloads` ở trạng thái `ready`/`installed`, thành phần `desktop`, chữ ký hợp lệ, phiên bản cao nhất lớn hơn bản đang chạy, và trả bản kê đúng văn bản đã ký (`canonical`). Desktop kiểm chữ ký trên chính văn bản đó rồi mới đọc phiên bản, tên tệp, SHA-256.
 - Web dùng địa chỉ tương đối khi chạy sau Caddy; khi chạy riêng, `next.config.ts` chuyển `/api/v1/*` tới `NEXT_PUBLIC_API_URL` để Desktop chỉ cần một địa chỉ.
 
+## Bộ cài Windows của Worker (Giai đoạn 11)
+
+- `installers/windows/worker.nsi` (NSIS, một script, `VARIANT` = worker, gpu, code_runner) gói `node/node.exe`, `app/` (Worker `dist` + `node_modules` cài bằng `npm --os=win32 --cpu=x64`, `@maris/contracts` chép từ `dist`) và `maris-worker.cmd`. Cài vào `%LOCALAPPDATA%\Programs`, khóa HKCU; ghép nối gọi chính `cli.js pair` nên khóa thiết bị vẫn ở `~/.maris-worker` như khi chạy từ mã nguồn.
+
 ## Quyết định
 
 Xem `docs/adr/`.

@@ -15,6 +15,7 @@ packages/contracts  Schema Zod + kiểu dữ liệu dùng chung cho API và web
 packages/db       Migration SQL (nguồn chuẩn cho DDL + RLS), schema Drizzle, UUIDv7
 infra/            Script khởi tạo Postgres cho Development
 deploy/           Docker image, gói cài và cập nhật máy chủ (maris.sh)
+installers/       Bộ cài Windows của Worker, GPU Worker, Code Runner (NSIS)
 docs/             Kiến trúc, ADR
 ```
 

@@ -6,7 +6,36 @@ Worker là chương trình nhỏ chạy trên VPS, máy quản trị hay máy GP
 - Bộ cài không chứa tài khoản quản trị. Mỗi máy có một khóa thiết bị riêng. MARIS chỉ giữ bản băm của khóa.
 - GPU NVIDIA được đọc qua `nvidia-smi` (có sẵn khi cài driver NVIDIA). Máy không có GPU NVIDIA vẫn báo CPU, RAM và ổ đĩa.
 
-## Ghép nối
+## Cài trên Windows bằng bộ cài
+
+Có ba bộ cài, cùng một chương trình Worker, kèm sẵn Node.js (không cần cài Node hay mã nguồn MARIS):
+
+| Bộ cài | Dùng cho | Chạy với |
+| --- | --- | --- |
+| `MARIS-Worker-Setup-<phiên bản>.exe` | Máy thường: báo tài nguyên, AI cục bộ, xử lý ảnh và video | `run` |
+| `MARIS-GPU-Worker-Setup-<phiên bản>.exe` | Máy có GPU NVIDIA (bộ cài cảnh báo khi không thấy `nvidia-smi`) | `run` |
+| `MARIS-Code-Runner-Setup-<phiên bản>.exe` | Chỉ máy được cấp quyền phát triển, cần Docker Desktop (bộ cài cảnh báo khi chưa có) | `run --allow-code` |
+
+1. Trên MARIS, **Hạ tầng → Thêm thiết bị**, chọn đúng loại (Code Runner cho bộ cài Code Runner), lấy chuỗi ghép nối.
+2. Chạy bộ cài (không cần quyền quản trị; cài vào `%LOCALAPPDATA%\Programs`). Ở bước **Ghép nối với MARIS**, nhập địa chỉ MARIS và chuỗi ghép nối. Để trống để ghép nối sau bằng **Ghép nối lại** trong Start menu.
+3. Bỏ chọn **Chạy cùng Windows** nếu không muốn Worker tự chạy khi đăng nhập.
+
+Bộ cài không chứa khóa, token hay mật khẩu nào. Khóa thiết bị chỉ có sau khi ghép nối, nằm trong `C:\Users\<tên>\.maris-worker`. Gỡ cài đặt ở **Cài đặt → Ứng dụng** hoặc Start menu; bộ gỡ hỏi có xóa luôn khóa thiết bị không.
+
+**Cấu hình được cấp:** đặt tệp `maris-worker.ini` cạnh Setup.exe để điền sẵn địa chỉ máy chủ:
+
+```
+[MARIS]
+server=https://maris.congty.vn
+```
+
+**Cài hàng loạt (không hỏi):** `MARIS-Worker-Setup-0.37.0.exe /S /SERVER=https://maris.congty.vn /PAIRING=maris1.… /AUTOSTART=1`. Mã thoát 3 nghĩa là đã cài nhưng ghép nối không được.
+
+Windows có thể hiện cảnh báo SmartScreen vì bộ cài chưa ký số: bấm **Thêm thông tin → Vẫn chạy**. Kiểm tra tệp bằng `Get-FileHash <tệp>` so với `SHA256SUMS-<phiên bản>.txt`.
+
+Người làm phát hành dựng bộ cài trên Linux: `pnpm build && installers/windows/build.sh` (cần `nsis`). Bộ cài đưa lên Release Server như gói Worker hoặc Code Runner.
+
+## Ghép nối (chạy từ mã nguồn)
 
 1. Trên MARIS, vào **Hạ tầng → Thêm thiết bị**, đặt tên, chọn loại, bấm **Tạo và lấy chuỗi ghép nối**. Chuỗi hiện một lần, dùng được một lần, hết hạn sau 30 phút.
 2. Trên máy cần ghép nối (đã có Node.js 22 và thư mục mã MARIS đã `pnpm build`), mở terminal ở thư mục MARIS và chạy:

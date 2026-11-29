@@ -1,6 +1,6 @@
 # Báo cáo nghiệm thu Giai đoạn 11 – Đóng gói
 
-Ngày: 2026-11-29 · Sprint 39–43 · PR #51, #52, #53 (đã merge), PR #54 (Sprint 42) và PR Sprint 43
+Ngày: 2026-11-29 · Sprint 39–43 · PR #51 đến #54 (đã merge) và PR #55
 
 Mẫu theo đặc tả Phần 41: Mục tiêu, Phạm vi, Danh sách nhiệm vụ, Mã nguồn, Kiểm thử, Tiêu chí nghiệm thu, Báo cáo, Rủi ro, Điều kiện còn thiếu, Phương án rollback.
 
@@ -55,7 +55,7 @@ Không có trong giai đoạn này:
 | 40 | Release Server, cập nhật có chữ ký, triển khai theo đợt, SBOM, hoàn tác | #52 |
 | 41 | Gói cài máy chủ, Docker image, `maris.sh` | #53 |
 | 42 | Bộ cài Windows cho Worker, GPU Worker, Code Runner | #54 |
-| 43 | MARIS Desktop Pro, cập nhật Desktop, nghiệm thu giai đoạn | Sprint 43 |
+| 43 | MARIS Desktop Pro, cập nhật Desktop, nghiệm thu giai đoạn | #55 |
 
 ## 4. Mã nguồn
 
