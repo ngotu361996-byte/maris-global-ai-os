@@ -409,6 +409,14 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Một địa chỉ cho cả hệ thống: Caddy chuyển `/api/*` tới API, phần còn lại tới Web; web dựng với `NEXT_PUBLIC_API_URL=/api/v1` (đổi thành địa chỉ đầy đủ trong trình duyệt). API đặt `TRUST_PROXY=1`, `WEB_ORIGIN` và `PUBLIC_API_URL` là địa chỉ công khai.
 - Cập nhật: `maris.sh update` đọc bản ghi `updates.downloads` ở trạng thái `ready` (bản kê đã kiểm chữ ký), sao tệp ra từ volume, so SHA-256, kiểm việc đang chạy như “Chuẩn bị cài”, sao lưu (`pg_dump -Fc`, tar `/data`, `.env`) rồi đổi `MARIS_VERSION`. Dịch vụ `migrate` phải xong trước khi API chạy; API không lên được thì dựng lại bản cũ và khôi phục bản sao lưu.
 
+## MARIS Desktop Pro (Giai đoạn 11)
+
+- `apps/desktop` là workspace Cargo: `core` (logic thuần: địa chỉ máy chủ, `GET /about`, ghim khóa bên cấp, ghép nối, nhịp tim, kiểm chữ ký và tải cập nhật) và `src-tauri` (cửa sổ, menu, lệnh cho giao diện `ui/`, kho khóa của hệ điều hành qua `keyring`). Lời gọi mạng là reqwest blocking, chạy ngoài runtime async (`spawn_blocking`, luồng nền).
+- Desktop là một thiết bị (`infra.devices`, ghép nối bằng `/agent/pair`, capabilities rỗng) nên dùng lại thu hồi, nhịp tim và trang Hạ tầng. Khóa thiết bị lưu theo máy chủ trong Credential Manager; bị thu hồi (401) thì xóa khóa.
+- Ghim khóa: `settings.json` trong thư mục cấu hình ứng dụng giữ địa chỉ và khóa bên cấp từ `/about` (`LicenseService.trustedKeys`). Lần kết nối sau, danh sách mới phải chứa ít nhất một khóa đã ghim.
+- Cập nhật: `DesktopUpdatesService.offer` chọn bản `updates.downloads` ở trạng thái `ready`/`installed`, thành phần `desktop`, chữ ký hợp lệ, phiên bản cao nhất lớn hơn bản đang chạy, và trả bản kê đúng văn bản đã ký (`canonical`). Desktop kiểm chữ ký trên chính văn bản đó rồi mới đọc phiên bản, tên tệp, SHA-256.
+- Web dùng địa chỉ tương đối khi chạy sau Caddy; khi chạy riêng, `next.config.ts` chuyển `/api/v1/*` tới `NEXT_PUBLIC_API_URL` để Desktop chỉ cần một địa chỉ.
+
 ## Bộ cài Windows của Worker (Giai đoạn 11)
 
 - `installers/windows/worker.nsi` (NSIS, một script, `VARIANT` = worker, gpu, code_runner) gói `node/node.exe`, `app/` (Worker `dist` + `node_modules` cài bằng `npm --os=win32 --cpu=x64`, `@maris/contracts` chép từ `dist`) và `maris-worker.cmd`. Cài vào `%LOCALAPPDATA%\Programs`, khóa HKCU; ghép nối gọi chính `cli.js pair` nên khóa thiết bị vẫn ở `~/.maris-worker` như khi chạy từ mã nguồn.

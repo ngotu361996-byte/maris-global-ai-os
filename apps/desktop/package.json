@@ -1,0 +1,14 @@
+{
+  "name": "@maris/desktop",
+  "version": "0.43.0",
+  "private": true,
+  "description": "MARIS Desktop Pro (Tauri): build on Windows with `pnpm --filter @maris/desktop bundle`.",
+  "scripts": {
+    "tauri": "tauri",
+    "bundle": "tauri build --bundles nsis",
+    "test": "cargo test -p maris-desktop-core"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

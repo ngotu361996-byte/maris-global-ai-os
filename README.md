@@ -10,6 +10,7 @@ Trạng thái hiện tại: xem [PROJECT_STATUS.md](PROJECT_STATUS.md).
 ```
 apps/api          NestJS API (/api/v1): auth, MFA, tenant, RBAC, thành viên, Secret Vault, audit, outbox, AI Gateway, AI Chat
 apps/web          Next.js: giao diện Command Center 5 vùng
+apps/desktop      MARIS Desktop Pro (Tauri, Windows): xem docs/DESKTOP.md
 packages/contracts  Schema Zod + kiểu dữ liệu dùng chung cho API và web
 packages/db       Migration SQL (nguồn chuẩn cho DDL + RLS), schema Drizzle, UUIDv7
 infra/            Script khởi tạo Postgres cho Development

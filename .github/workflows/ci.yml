@@ -125,3 +125,39 @@ jobs:
         run: |
           $v = (Get-Content apps/worker/package.json -Raw | ConvertFrom-Json).version
           ./installers/windows/test-install.ps1 -Dir installers-out -Version $v
+
+  # MARIS Desktop Pro (spec Part 36): build the Tauri NSIS setup on Windows, install it silently,
+  # check the installed app (version, Windows Credential Manager, hardware report), uninstall.
+  desktop-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/target
+          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/Cargo.lock') }}
+      - run: pnpm install --frozen-lockfile --filter @maris/desktop
+      - name: Core tests
+        run: cargo test -p maris-desktop-core
+        working-directory: apps/desktop
+      - name: Build the setup
+        run: pnpm --filter @maris/desktop bundle
+      - name: Install, check and uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./apps/desktop/test-install.ps1 -Setup $setup.FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maris-desktop-setup
+          path: apps/desktop/target/release/bundle/nsis/*-setup.exe
+          retention-days: 7

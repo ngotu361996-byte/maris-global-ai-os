@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MARIS Desktop Pro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <header>
+      <span class="logo">MARIS</span>
+      <span class="muted" id="version"></span>
+    </header>
+    <h1>MARIS Desktop Pro</h1>
+    <p class="muted">Kết nối máy chủ MARIS của công ty, xác thực máy này, kiểm tra phần cứng, rồi dùng MARIS như trên trình duyệt. Ứng dụng không chứa khóa hay mật khẩu nào.</p>
+
+    <section id="step-server">
+      <h2><span class="n">1</span> Máy chủ MARIS</h2>
+      <form id="server-form">
+        <input id="server" type="url" required placeholder="https://maris.congty.vn" autocomplete="url" />
+        <button type="submit">Kết nối</button>
+      </form>
+      <p id="server-status" class="status"></p>
+    </section>
+
+    <section id="step-device">
+      <h2><span class="n">2</span> Xác thực thiết bị</h2>
+      <p class="muted">Trên MARIS vào Hạ tầng, Thêm thiết bị (loại Máy tính quản trị hoặc Máy tính nhân viên), lấy chuỗi ghép nối. Chuỗi dùng được một lần. Khóa thiết bị lưu trong kho khóa của Windows.</p>
+      <form id="pair-form">
+        <input id="pairing" required placeholder="maris1.…" autocomplete="off" spellcheck="false" />
+        <button type="submit">Xác thực</button>
+      </form>
+      <p id="pair-status" class="status"></p>
+    </section>
+
+    <section id="step-hardware">
+      <h2><span class="n">3</span> Kiểm tra phần cứng</h2>
+      <dl id="hardware"><dt>Đang đọc…</dt></dl>
+    </section>
+
+    <section id="step-update" hidden>
+      <h2>Cập nhật</h2>
+      <p id="update-text"></p>
+      <button id="update-btn" type="button">Cập nhật</button>
+      <p id="update-status" class="status"></p>
+    </section>
+
+    <div class="actions">
+      <button id="open" type="button" disabled>Mở MARIS</button>
+      <span class="muted">Đăng nhập, bản quyền và ứng dụng được cấp quyền đồng bộ theo tài khoản trên máy chủ.</span>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

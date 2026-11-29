@@ -491,7 +491,7 @@ export class UpdatesService {
     return keys.some((k) => verifySigned(k, feed, c.feedSignature!)) ? feed : null;
   }
 
-  private manifestTrusted(m: UpdateManifest, signature: string): boolean {
+  manifestTrusted(m: UpdateManifest, signature: string): boolean {
     return m.format === 'maris-update/1' && this.license.trustedKeys().some((k) => verifySigned(k, m, signature));
   }
 
@@ -765,6 +765,11 @@ export class UpdatesService {
     if (!d.storageKey || d.status === 'failed') throw new NotFoundException({ code: 'UPDATE_NO_FILE', message: 'Không có tệp đã xác minh' });
     const { stream, size } = await this.storage.open(d.storageKey);
     return { stream, size, fileName: (d.manifest as unknown as UpdateManifest).fileName };
+  }
+
+  /** A stored, verified package file (used for Desktop updates). */
+  openStored(storageKey: string) {
+    return this.storage.open(storageKey);
   }
 
   // ---------------------------------------------------------------- helpers
