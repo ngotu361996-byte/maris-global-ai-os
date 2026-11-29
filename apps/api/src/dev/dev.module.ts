@@ -21,6 +21,6 @@ import { TestsService } from './tests.service';
   imports: [SecretsModule, AiModule, DevicesModule],
   controllers: [DevController, CodingController, TestsController, TestsAgentController, ReleasesController],
   providers: [DevService, CodingService, TestsService, ReleasesService],
-  exports: [DevService],
+  exports: [DevService, ReleasesService],
 })
 export class DevModule {}

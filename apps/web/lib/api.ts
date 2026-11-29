@@ -111,7 +111,7 @@ export async function fileUrl(path: string): Promise<string> {
   return URL.createObjectURL(await res.blob());
 }
 
-/** GETs a file (a CSV report) and hands it to the browser as a download. */
+/** GETs a file (a CSV report, an update package) and hands it to the browser as a download. */
 export async function apiDownload(path: string): Promise<string> {
   const headers = new Headers({ 'X-MARIS-Session': 'cookie', 'X-MARIS-CSRF': '1' });
   const tenant = session.tenant();
@@ -122,7 +122,8 @@ export async function apiDownload(path: string): Promise<string> {
     throw new ApiRequestError(res.status, err.code, err.message);
   }
   const disposition = res.headers.get('Content-Disposition') ?? '';
-  const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'maris.csv';
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(disposition)?.[1];
+  const name = (encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/.exec(disposition)?.[1]) ?? 'maris.csv';
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement('a');
   a.href = url;

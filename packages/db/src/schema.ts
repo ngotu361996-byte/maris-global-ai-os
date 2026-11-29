@@ -2205,3 +2205,91 @@ export const licenseActivations = license.table('activations', {
   activatedAt: ts('activated_at').notNull().defaultNow(),
   removedAt: ts('removed_at'),
 });
+
+// Sprint 40: Release Server and updates (migration 0039).
+export const updates = pgSchema('updates');
+
+export interface UpdateSbomEntry {
+  name: string;
+  version: string;
+  license: string | null;
+}
+
+export const updatePackages = updates.table('packages', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  component: text('component').notNull(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  channel: text('channel').notNull(),
+  status: text('status').$type<'draft' | 'published' | 'withdrawn'>().notNull(),
+  changelog: text('changelog').notNull().default(''),
+  compatibility: jsonb('compatibility').$type<{ minServerVersion: string | null; fromVersion: string | null; notes: string }>().notNull(),
+  migrationPlan: text('migration_plan').notNull().default(''),
+  rollbackPlan: text('rollback_plan').notNull().default(''),
+  testReport: text('test_report').notNull().default(''),
+  sbom: jsonb('sbom').$type<UpdateSbomEntry[]>().notNull().default([]),
+  fileName: text('file_name'),
+  fileSize: bigint('file_size', { mode: 'number' }),
+  fileSha256: text('file_sha256'),
+  storageKey: text('storage_key'),
+  releaseId: uuid('release_id'),
+  manifest: jsonb('manifest').$type<Record<string, unknown> | null>(),
+  signature: text('signature'),
+  keyFingerprint: text('key_fingerprint'),
+  rolloutPercent: integer('rollout_percent').notNull().default(0),
+  canary: jsonb('canary').$type<string[]>().notNull().default([]),
+  paused: boolean('paused').notNull().default(false),
+  withdrawnAt: ts('withdrawn_at'),
+  withdrawnBy: uuid('withdrawn_by'),
+  withdrawReason: text('withdraw_reason'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  publishedAt: ts('published_at'),
+  publishedBy: uuid('published_by'),
+});
+
+export const updateInstallations = updates.table(
+  'installations',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    installationId: uuid('installation_id').notNull(),
+    licenseId: uuid('license_id').notNull(),
+    channel: text('channel').notNull(),
+    versions: jsonb('versions').$type<Record<string, string>>().notNull().default({}),
+    offered: jsonb('offered').$type<string[]>().notNull().default([]),
+    firstSeen: ts('first_seen').notNull().defaultNow(),
+    lastSeen: ts('last_seen').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.installationId] })],
+);
+
+export const updateClient = updates.table('client', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  channel: text('channel').notNull().default('stable'),
+  autoDownload: boolean('auto_download').notNull().default(false),
+  feed: jsonb('feed').$type<Record<string, unknown> | null>(),
+  feedSignature: text('feed_signature'),
+  checkedAt: ts('checked_at'),
+  checkOk: boolean('check_ok'),
+  checkMessage: text('check_message'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const updateDownloads = updates.table('downloads', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  packageId: uuid('package_id').notNull(),
+  manifest: jsonb('manifest').$type<Record<string, unknown>>().notNull(),
+  signature: text('signature').notNull(),
+  storageKey: text('storage_key'),
+  status: text('status').$type<'verified' | 'failed' | 'ready' | 'installed'>().notNull(),
+  error: text('error'),
+  rollback: boolean('rollback').notNull().default(false),
+  previousVersion: text('previous_version'),
+  downloadedBy: uuid('downloaded_by'),
+  downloadedAt: ts('downloaded_at').notNull().defaultNow(),
+  readyAt: ts('ready_at'),
+  readyBy: uuid('ready_by'),
+  installedAt: ts('installed_at'),
+});

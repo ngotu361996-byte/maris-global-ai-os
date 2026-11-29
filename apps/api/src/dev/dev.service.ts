@@ -612,6 +612,22 @@ export class DevService {
     return child.stdout;
   }
 
+  /** The package.json files of a commit (outside node_modules), for a software bill of materials. */
+  async packageFiles(ctx: Ctx, repoId: string, commit: string): Promise<{ path: string; text: string }[]> {
+    if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new BadRequestException({ code: 'DEV_TREE_INVALID', message: 'Ảnh chụp không hợp lệ' });
+    const r = await this.db.withContext(ctx, (tx) => this.repoRow(tx, ctx.tenantId, repoId));
+    const cwd = this.repoDir(r);
+    return this.serial(repoId, async () => {
+      const files = (await this.git.run({ cwd, args: ['ls-tree', '-r', '--name-only', '-z', commit] }))
+        .split('\0')
+        .filter((f) => /(^|\/)package\.json$/.test(f) && !f.split('/').includes('node_modules'))
+        .slice(0, 200);
+      const out: { path: string; text: string }[] = [];
+      for (const path of files) out.push({ path, text: await this.git.run({ cwd, args: ['cat-file', 'blob', `${commit}:${path}`] }) });
+      return out;
+    }).catch((e) => this.gitFailed(e));
+  }
+
   async diff(ctx: Ctx, id: string): Promise<DevDiffResponse> {
     const { w, dir } = await this.openWs(ctx, id);
     const out = await this.serial(w.repoId, async () => {

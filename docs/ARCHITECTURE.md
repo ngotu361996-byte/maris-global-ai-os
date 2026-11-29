@@ -396,6 +396,13 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Giới hạn kiểm ở nơi tạo dữ liệu: `assertUsers` (mời, nhận lời mời), `assertDevices`, `assertAi` (Cost Governor), `assertStorage` (tải tệp AI, tài sản nội dung).
 - Kiểm tra trực tuyến: bản cài gọi `checkUrl` của bản quyền (hết giờ 10 giây, không theo chuyển hướng), bên cấp trả `maris-license-check/1` đã ký; câu trả lời không đúng chữ ký bị bỏ qua.
 
+## Release Server và cập nhật (Giai đoạn 11)
+
+- Bản cài của chủ hệ thống (không có khóa tin cậy) là Release Server. `UpdatesService` tạo gói (từ bản phát hành: `DevService.archive` + `packageFiles` cho SBOM; hoặc tệp tải lên vào `FILE_STORAGE_DIR/updates`), ký bản kê `maris-update/1` bằng `LicenseService.signAsIssuer` (khóa cấp bản quyền), và trả danh sách `maris-update-feed/1` đã ký cho bản cài hỏi.
+- Bản cài khách lấy địa chỉ Release Server từ `checkUrl` của bản quyền (`/license/check` → `/updates/feed`), chỉ giữ danh sách và bản kê có chữ ký của khóa trong `MARIS_LICENSE_PUBLIC_KEYS`, và đọc lại chữ ký mỗi lần hiển thị (danh sách sửa trong database bị bỏ qua).
+- Chọn gói (`update-rules.ts`): theo kênh (beta nhận cả stable), tương thích, canary rồi `sha256(installationId:packageId) % 100 < rolloutPercent`; phiên bản đang chạy bị rút thì mời bản thấp hơn gần nhất (rollback).
+- Tải gói stream thẳng vào kho, tính SHA-256 khi ghi; không khớp bản kê thì bỏ tệp. “Chuẩn bị cài” băm lại tệp và kiểm việc đang chạy (`ai.tasks`, `work.workflow_runs`, `infra.worker_jobs`, `dev.tasks` ở trạng thái running).
+
 ## Quyết định
 
 Xem `docs/adr/`.
