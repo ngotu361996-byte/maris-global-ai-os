@@ -365,6 +365,18 @@ Khóa nhánh: chỉ mục duy nhất `dev_tasks_one_active` và `DevService.asse
 Chi phí ghi `ai.provider_calls.dev_task_id`; `CostGovernorService.filter/afterSpend` và `ControlService.watch` (cờ hủy + Dừng khẩn cấp)
 như Hội đồng AI.
 
+Test Center (`tests.service.ts`, `test-rules.ts`, Sprint 37): bản chụp nhánh làm việc là một tree Git ghi qua chỉ mục tạm
+(`GIT_INDEX_FILE=<root>/.maris/index-<uuid>`: `read-tree HEAD`, `add --all`, `write-tree`), nên có thay đổi chưa commit, bỏ file bị
+ignore, và không đụng chỉ mục của worktree. Lần chạy (`dev.test_runs`) tạo việc Worker `dev.test` (loại nội bộ, là loại chạy mã:
+`target_kinds = {code_runner}`, cần `infra.code`); Worker tải `GET /agent/jobs/:id/workspace` (`git archive --format=tar.gz` của
+tree, chỉ khi thiết bị đang chạy đúng việc đó). Trạng thái lần chạy đồng bộ từ việc Worker mỗi khi đọc (`sync`); kết thúc thì đọc lỗi
+(`parseErrors`) và ghi audit `dev.test_finished`. Phía Worker (`apps/worker/src/devtest.ts`): ổ đĩa Docker `/work` và HOME riêng
+cho lần chạy (container giải nén chạy root với `CHOWN/DAC_OVERRIDE/FOWNER` rồi giao file cho `65534`), mạng `--internal` cho
+postgres/redis, mỗi bước một `docker run` (`--read-only`, `--cap-drop ALL`, `no-new-privileges`, `--user 65534`, giới hạn bộ nhớ, CPU,
+tiến trình, mạng `none` hoặc mạng nội bộ; chỉ bước cài đặt có thể ra Internet qua `bridge`). Phần in ra bỏ mã màu, giữ phần cuối,
+chia ngân sách 48 KB (bước lỗi đầu tiên được nhiều nhất) để vừa giới hạn kết quả 64 KB. Thao tác `test` của AI gọi `TestsService.start`
+rồi `wait` (cập nhật stage để việc không bị coi là mất), kết quả là `testSummary`.
+
 ## Quyết định
 
 Xem `docs/adr/`.

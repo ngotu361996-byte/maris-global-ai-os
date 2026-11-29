@@ -199,7 +199,7 @@ export const DEV_TASK_LIMITS = {
 
 export type DevTaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 export type DevTaskMode = 'single' | 'dual';
-export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'finish' | 'review' | 'invalid' | 'error';
+export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'test' | 'finish' | 'review' | 'invalid' | 'error';
 
 export const DEV_TASK_STATUS_LABEL: Record<DevTaskStatus, string> = {
   queued: 'Đang chờ',
@@ -256,6 +256,8 @@ export interface DevTask {
   coder: DevTaskAi;
   reviewer: DevTaskAi | null;
   failover: boolean;
+  /** The AI may run the tests of the repository. */
+  canTest: boolean;
   continueFrom: string | null;
   status: DevTaskStatus;
   stage: string;
@@ -299,4 +301,152 @@ export interface DevAiOption {
   defaultModel: string;
   /** Enabled models from the Model Registry for this provider. */
   models: string[];
+}
+
+// ------------------------------------------------------------------------------------------
+// Sprint 37: Test Center and Error Center. Tests run on a Code Runner worker, in Docker.
+
+export const DEV_TEST_IMAGES = ['node:22', 'node:22-alpine', 'python:3.12', 'python:3.12-slim'] as const;
+export type DevTestImage = (typeof DEV_TEST_IMAGES)[number];
+export const DEV_TEST_SERVICES = ['postgres', 'redis'] as const;
+export type DevTestService = (typeof DEV_TEST_SERVICES)[number];
+/** Service containers a test can reach by host name, with fixed test-only credentials. */
+export const DEV_TEST_SERVICE_INFO: Record<DevTestService, { image: string; label: string; hint: string; env: Record<string, string> }> = {
+  postgres: {
+    image: 'postgres:16-alpine',
+    label: 'PostgreSQL 16',
+    hint: 'Máy chủ postgres, cổng 5432, người dùng test, mật khẩu test, CSDL test',
+    env: { POSTGRES_USER: 'test', POSTGRES_PASSWORD: 'test', POSTGRES_DB: 'test' },
+  },
+  redis: { image: 'redis:7-alpine', label: 'Redis 7', hint: 'Máy chủ redis, cổng 6379', env: {} },
+};
+
+export const DEV_TEST_LIMITS = {
+  maxSteps: 10,
+  maxStepMinutes: 60,
+  defaultStepMinutes: 15,
+  memoryMb: 4096,
+  cpus: 2,
+  pids: 2048,
+  tmpMb: 1024,
+  /** Output kept for all steps together (the end of each step's output). */
+  outputTotalBytes: 48 * 1024,
+  snapshotMaxBytes: 300 * 1024 * 1024,
+  maxErrors: 100,
+} as const;
+
+const envKey = z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/, 'Tên biến: chữ in hoa, số, _');
+
+export const devTestProfileSchema = z
+  .object({
+    image: z.enum(DEV_TEST_IMAGES).default('node:22'),
+    /** Runs first, with Internet access when setupNetwork is on (to install dependencies). */
+    setup: z.string().trim().max(2000).nullable().default(null),
+    setupNetwork: z.boolean().default(true),
+    steps: z
+      .array(z.object({ name: z.string().trim().min(1).max(60), command: z.string().trim().min(1).max(2000) }))
+      .min(1, 'Cần ít nhất một bước')
+      .max(DEV_TEST_LIMITS.maxSteps),
+    /** Not secret: shown to everyone who can read the studio and stored in plain text. */
+    env: z.record(envKey, z.string().max(500)).default({}).refine((e) => Object.keys(e).length <= 30, 'Tối đa 30 biến'),
+    services: z
+      .array(z.enum(DEV_TEST_SERVICES))
+      .max(DEV_TEST_SERVICES.length)
+      .default([])
+      .transform((s) => [...new Set(s)]),
+    stepMinutes: z.number().int().min(1).max(DEV_TEST_LIMITS.maxStepMinutes).default(DEV_TEST_LIMITS.defaultStepMinutes),
+  })
+  .strict();
+export type DevTestProfile = z.infer<typeof devTestProfileSchema>;
+export type DevTestProfileInput = z.input<typeof devTestProfileSchema>;
+
+/** PUT /dev/repos/:id/test-profile: null removes the profile. */
+export const devTestProfileSaveSchema = z.object({ profile: devTestProfileSchema.nullable() });
+export type DevTestProfileSave = z.input<typeof devTestProfileSaveSchema>;
+
+/** A starting point for a Node.js repository using pnpm. */
+export const DEV_TEST_PROFILE_NODE: DevTestProfile = {
+  image: 'node:22',
+  setup: 'corepack pnpm install --frozen-lockfile',
+  setupNetwork: true,
+  steps: [
+    { name: 'Build', command: 'corepack pnpm build' },
+    { name: 'Kiểm thử', command: 'corepack pnpm test' },
+  ],
+  env: { CI: 'true' },
+  services: [],
+  stepMinutes: DEV_TEST_LIMITS.defaultStepMinutes,
+};
+
+export type DevTestPhase = 'services' | 'setup' | 'step';
+export interface DevTestStepResult {
+  name: string;
+  phase: DevTestPhase;
+  /** null: did not end by itself (timed out, cancelled) or was skipped. */
+  exitCode: number | null;
+  timedOut: boolean;
+  skipped: boolean;
+  durationMs: number;
+  /** The end of what the step printed (stdout and stderr together). */
+  output: string;
+  truncated: boolean;
+}
+
+export type DevTestErrorKind = 'compile' | 'lint' | 'test' | 'runtime' | 'other';
+export interface DevTestError {
+  step: string;
+  kind: DevTestErrorKind;
+  file: string | null;
+  line: number | null;
+  column: number | null;
+  code: string | null;
+  message: string;
+}
+
+export type DevTestStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled';
+export const DEV_TEST_STATUS_LABEL: Record<DevTestStatus, string> = {
+  queued: 'Chờ máy chạy',
+  running: 'Đang chạy',
+  passed: 'Đạt',
+  failed: 'Lỗi kiểm thử',
+  error: 'Không chạy được',
+  cancelled: 'Đã dừng',
+};
+
+export interface DevTestRun {
+  id: string;
+  workspaceId: string;
+  taskId: string | null;
+  headCommit: string;
+  treeSha: string;
+  profile: DevTestProfile;
+  status: DevTestStatus;
+  steps: DevTestStepResult[];
+  errors: DevTestError[];
+  errorCount: number;
+  /** Why it could not run, or what the worker is doing now. */
+  note: string | null;
+  workerJobId: string | null;
+  device: string | null;
+  durationMs: number | null;
+  createdBy: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+/** One workspace in the Error Center: its last finished test run that did not pass. */
+export interface DevErrorEntry {
+  run: DevTestRun;
+  workspaceTitle: string;
+  branch: string;
+  repoId: string;
+  repoName: string;
+}
+
+/** Instructions for a coding AI to fix the errors of a run. */
+export function fixInstruction(errors: DevTestError[]): string {
+  const lines = errors
+    .slice(0, 30)
+    .map((e) => `- [${e.step}] ${e.file ? `${e.file}${e.line ? `:${e.line}` : ''} ` : ''}${e.code ? `${e.code} ` : ''}${e.message}`);
+  return [`Sửa các lỗi kiểm thử sau, rồi chạy lại kiểm thử cho tới khi đạt:`, ...lines].join('\n').slice(0, 8000);
 }

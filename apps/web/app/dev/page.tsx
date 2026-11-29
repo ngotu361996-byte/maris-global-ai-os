@@ -74,7 +74,11 @@ export default function DevPage() {
       <h1 className="mb-1 text-xl font-semibold">AI Development Studio</h1>
       <p className="mb-4 text-sm text-muted">
         Kho mã nguồn MARIS làm việc cùng. Mỗi thay đổi nằm trong một nhánh làm việc riêng (tên bắt đầu bằng <code>maris/</code>), không
-        bao giờ sửa thẳng nhánh chính hay bản MARIS đang chạy. Bạn xem lại thay đổi, commit rồi mới đẩy nhánh lên kho từ xa.
+        bao giờ sửa thẳng nhánh chính hay bản MARIS đang chạy. Bạn xem lại thay đổi, commit rồi mới đẩy nhánh lên kho từ xa.{' '}
+        <Link href="/dev/errors" className="text-accent underline">
+          Error Center
+        </Link>{' '}
+        gom các lỗi kiểm thử của mọi nhánh.
       </p>
       {error && <Notice kind="error">{error}</Notice>}
 

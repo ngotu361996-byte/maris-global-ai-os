@@ -25,6 +25,7 @@ import {
 } from './client';
 import { loadSharp, renderImage } from './image';
 import { AGENT_VERSION, parseNvidiaSmi } from './metrics';
+import { DevTestCancelled, runDevTest } from './devtest';
 import { dockerAvailable, runSandbox } from './sandbox';
 import { coverArgs, cutRange, findFfmpeg, probeVideo, runFfmpeg, videoArgs } from './video';
 
@@ -49,7 +50,7 @@ export interface JobContext {
   upload(preset: ImagePreset, fileName: string, data: Buffer): Promise<{ itemId: string }>;
   /** Saves a library file, or the voice-over item, of this job to disk. */
   downloadTo(
-    what: { assetId: string } | { itemId: string },
+    what: { assetId: string } | { itemId: string } | { workspace: true },
     dest: string,
     maxBytes: number,
   ): Promise<number>;
@@ -232,6 +233,20 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       );
     ctx.report(100, `Mã thoát ${out.exitCode}`);
     return result;
+  },
+
+  async 'dev.test'(raw, ctx) {
+    const input = workerJobInputSchemas['dev.test'].parse(raw);
+    try {
+      return await runDevTest(input, {
+        signal: ctx.signal,
+        report: ctx.report,
+        downloadWorkspace: (dest, maxBytes) => ctx.downloadTo({ workspace: true }, dest, maxBytes),
+      });
+    } catch (e) {
+      if (e instanceof DevTestCancelled || ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+      throw e;
+    }
   },
 
   async 'media.image'(raw, ctx) {
@@ -461,7 +476,8 @@ export async function capabilities(opts: { allowCode: boolean }): Promise<Worker
   const kinds: WorkerJobKind[] = ['diagnostics', 'test.wait'];
   const models = await ollamaModels();
   if (models && models.length > 0) kinds.push('ollama.generate');
-  if (opts.allowCode && (await dockerAvailable())) kinds.push('code.run');
+  // Test runs of the Development Studio also run code (a repository's), in Docker.
+  if (opts.allowCode && (await dockerAvailable())) kinds.push('code.run', 'dev.test');
   if (await loadSharp()) kinds.push('media.image');
   if (await findFfmpeg()) kinds.push('media.video');
   return kinds;

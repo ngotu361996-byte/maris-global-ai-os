@@ -1969,6 +1969,8 @@ export const devRepositories = dev.table('repositories', {
   createdBy: uuid('created_by').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
   removedAt: ts('removed_at'),
+  /** How to test the repository (DevTestProfile in @maris/contracts); null until set up. */
+  testProfile: jsonb('test_profile').$type<Record<string, unknown>>(),
 });
 
 export const devWorkspaces = dev.table('workspaces', {
@@ -2022,9 +2024,10 @@ export const devTasks = dev.table('tasks', {
   startedAt: ts('started_at'),
   finishedAt: ts('finished_at'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
+  canTest: boolean('can_test').notNull().default(false),
 });
 
-export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'finish' | 'review' | 'invalid' | 'error';
+export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'test' | 'finish' | 'review' | 'invalid' | 'error';
 
 export const devTaskSteps = dev.table('task_steps', {
   id: uuid('id').primaryKey(),
@@ -2042,4 +2045,27 @@ export const devTaskSteps = dev.table('task_steps', {
   ok: boolean('ok').notNull(),
   costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
   createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export type DevTestRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'cancelled';
+
+export const devTestRuns = dev.table('test_runs', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  workspaceId: uuid('workspace_id').notNull(),
+  taskId: uuid('task_id'),
+  headCommit: text('head_commit').notNull(),
+  treeSha: text('tree_sha').notNull(),
+  profile: jsonb('profile').$type<Record<string, unknown>>().notNull(),
+  workerJobId: uuid('worker_job_id'),
+  status: text('status').$type<DevTestRunStatus>().notNull(),
+  steps: jsonb('steps').$type<unknown[]>().notNull().default([]),
+  errors: jsonb('errors').$type<unknown[]>().notNull().default([]),
+  errorCount: integer('error_count').notNull().default(0),
+  note: text('note'),
+  durationMs: integer('duration_ms'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  finishedAt: ts('finished_at'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
 });

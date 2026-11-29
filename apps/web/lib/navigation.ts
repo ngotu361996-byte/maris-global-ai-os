@@ -13,7 +13,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Bán hàng', items: [{ code: 'M24', name: 'Hộp thư khách hàng', href: '/inbox' }, { code: 'M25', name: 'CRM và bán hàng', href: '/crm' }, { code: 'M23', name: 'Trung tâm quảng cáo', href: '/ads' }, { code: 'M23-DN', name: 'Quảng cáo đa nền tảng', href: '/ads/all' }, { code: 'M22', name: 'Shopify', href: '/shopify' }, { code: 'M26', name: 'POSCake', href: '/poscake' }] },
   { title: 'Tài chính', items: [{ code: 'M27', name: 'Doanh thu', href: '/finance' }, { code: 'M27-LN', name: 'Chi phí và lợi nhuận', href: '/finance/profit' }, { code: 'M27-HS', name: 'Hiệu suất kinh doanh', href: '/finance/performance' }, { code: 'M27-BC', name: 'Báo cáo tài chính', href: '/finance/reports' }] },
   { title: 'Dữ liệu', items: [{ code: 'M08', name: 'Workflow (dây chuyền)', href: '/workflows' }, { code: 'M35', name: 'Connector', href: '/connectors' }] },
-  { title: 'Phát triển', items: [{ code: 'M36', name: 'AI Development Studio', href: '/dev' }] },
+  { title: 'Phát triển', items: [{ code: 'M36', name: 'AI Development Studio', href: '/dev' }, { code: 'M36-EC', name: 'Error Center', href: '/dev/errors' }] },
   { title: 'Hạ tầng', items: [{ code: 'M31', name: 'VPS, Worker, GPU', href: '/infra' }, { code: 'M32', name: 'Việc của Worker', href: '/infra/jobs' }, { code: 'M37', name: 'Giám sát hệ thống', href: '/system' }] },
   {
     title: 'Hệ thống',

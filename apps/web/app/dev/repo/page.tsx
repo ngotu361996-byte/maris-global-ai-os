@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DEV_REPO_STATUS_LABEL, type DevRepoDetail, type DevWorkspace } from '@maris/contracts';
 import { when } from '@/components/finance';
+import { DevTestProfileForm } from '@/components/DevTestProfileForm';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -134,6 +135,12 @@ export default function RepoPage() {
           </details>
         )}
       </Panel>
+
+      {r?.status === 'ready' && (
+        <Panel title="Kiểm thử">
+          <DevTestProfileForm repoId={r.id} />
+        </Panel>
+      )}
 
       {r && (
         <Panel title="Kho">
