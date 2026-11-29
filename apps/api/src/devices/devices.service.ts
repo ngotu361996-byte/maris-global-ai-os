@@ -9,6 +9,7 @@ import { statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
+import { LicenseService } from '../license/license.service';
 import {
   HEARTBEAT_INTERVAL_SEC,
   isCodeJobKind,
@@ -84,6 +85,7 @@ export class DevicesService {
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly license: LicenseService,
   ) {}
 
   list(ctx: Ctx): Promise<DeviceResponse[]> {
@@ -145,6 +147,7 @@ export class DevicesService {
 
   create(ctx: Ctx, body: CreateDevice): Promise<DevicePairingResponse> {
     return this.db.withContext(ctx, async (tx) => {
+      await this.license.assertDevices(tx, ctx.tenantId);
       const secret = randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + PAIRING_TTL_MIN * 60_000);
       const id = uuidv7();

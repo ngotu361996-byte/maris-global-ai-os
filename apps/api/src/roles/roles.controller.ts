@@ -53,7 +53,7 @@ export class RolesController {
     }
     const wanted = [...new Set(body.permissions)] as PermissionKey[];
     // Nobody can grant a permission they do not hold themselves.
-    const escalation = wanted.filter((p) => !tenant.permissions.has(p));
+    const escalation = wanted.filter((p) => !tenant.rolePermissions.has(p));
     if (escalation.length) {
       throw new ForbiddenException({ code: 'PERMISSION_ESCALATION', message: 'Không thể cấp quyền bạn không có', details: escalation });
     }

@@ -2144,3 +2144,64 @@ export const devReleases = dev.table('releases', {
   createdBy: uuid('created_by').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Sprint 39: License Engine (spec Part 35)
+
+export const license = pgSchema('license');
+
+export interface LicenseUsageData {
+  users: number;
+  devices: number;
+  aiUsdThisMonth: number;
+  storageGb: number;
+}
+
+export const licenseIssuerKeys = license.table('issuer_keys', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  algorithm: text('algorithm').$type<'ed25519'>().notNull(),
+  publicKey: text('public_key').notNull(),
+  fingerprint: text('fingerprint').notNull(),
+  privateSealed: text('private_sealed').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const licenseIssued = license.table('issued', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  customer: text('customer').notNull(),
+  plan: text('plan').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  signature: text('signature').notNull(),
+  keyId: uuid('key_id').notNull(),
+  note: text('note').notNull().default(''),
+  status: text('status').$type<'issued' | 'revoked'>().notNull(),
+  revokedAt: ts('revoked_at'),
+  revokedBy: uuid('revoked_by'),
+  revokeReason: text('revoke_reason'),
+  lastCheckAt: ts('last_check_at'),
+  lastUsage: jsonb('last_usage').$type<LicenseUsageData | null>(),
+  installations: jsonb('installations').$type<{ id: string; firstSeen: string; lastSeen: string }[]>().notNull().default([]),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const licenseActivations = license.table('activations', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  licenseId: uuid('license_id').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  signature: text('signature').notNull(),
+  keyFingerprint: text('key_fingerprint').notNull(),
+  text: text('text').notNull(),
+  status: text('status').$type<'active' | 'removed'>().notNull(),
+  revokedAt: ts('revoked_at'),
+  revokeReason: text('revoke_reason'),
+  checkedAt: ts('checked_at'),
+  checkOk: boolean('check_ok'),
+  checkMessage: text('check_message'),
+  activatedBy: uuid('activated_by').notNull(),
+  activatedAt: ts('activated_at').notNull().defaultNow(),
+  removedAt: ts('removed_at'),
+});

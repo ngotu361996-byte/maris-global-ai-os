@@ -388,6 +388,14 @@ JSON chuẩn hóa (`canonical`, khóa sắp xếp) được ký Ed25519 bằng k
 `SecretVaultService.sealFor('dev.signing_key', …)`, quyền DB chỉ SELECT/INSERT). Quyền `dev.approve` tách khỏi `dev.write`; AI
 lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAction`, không có thao tác nào gọi `ReleasesService`.
 
+## License Engine (Giai đoạn 11)
+
+- Bên cấp là bản cài của chủ hệ thống (không có `MARIS_LICENSE_PUBLIC_KEYS`). Mỗi tenant bên cấp có một khóa Ed25519 (`license.issuer_keys`), khóa riêng niêm phong bằng Secret Vault. Bản quyền ký trên JSON chuẩn hóa (khóa sắp xếp), mã hóa thành `MARIS-LICENSE-1.` + base64url.
+- Bản cài được cấp tin các khóa trong `MARIS_LICENSE_PUBLIC_KEYS` (base64 SPKI, cách nhau bằng dấu phẩy hoặc khoảng trắng; khóa không phải Ed25519 bị bỏ). Mã bản cài là tenant id.
+- `LicenseService.effective(tenantId)` (nhớ đệm 15 giây) cho giới hạn và module đang áp dụng. `TenantGuard` bỏ quyền của module không được cấp; `tenant.rolePermissions` giữ quyền gốc của vai trò cho kiểm tra leo thang quyền. Các tiền tố `tenant`, `members`, `roles`, `audit`, `secrets`, `license` luôn mở.
+- Giới hạn kiểm ở nơi tạo dữ liệu: `assertUsers` (mời, nhận lời mời), `assertDevices`, `assertAi` (Cost Governor), `assertStorage` (tải tệp AI, tài sản nội dung).
+- Kiểm tra trực tuyến: bản cài gọi `checkUrl` của bản quyền (hết giờ 10 giây, không theo chuyển hướng), bên cấp trả `maris-license-check/1` đã ký; câu trả lời không đúng chữ ký bị bỏ qua.
+
 ## Quyết định
 
 Xem `docs/adr/`.

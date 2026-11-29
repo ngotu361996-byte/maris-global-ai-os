@@ -6,6 +6,7 @@ import { schema, uuidv7 } from '@maris/db';
 import { FILE_KIND_LABEL, type AttachmentRef, type FileResponse } from '@maris/contracts';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../config';
+import { LicenseService } from '../license/license.service';
 import { DbService, type Tx } from '../db/db.service';
 import { LocalFileStorage, type FileStorage } from '../files/file-storage';
 import { cleanFileName, detectType } from '../files/file-type';
@@ -40,6 +41,7 @@ export class FilesService {
     private readonly db: DbService,
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly license: LicenseService,
   ) {
     this.storage = new LocalFileStorage(config.FILE_STORAGE_DIR);
   }
@@ -78,6 +80,7 @@ export class FilesService {
         415,
       );
     }
+    await this.license.assertStorage(ctx.tenantId, data.length);
     const id = uuidv7();
     const storageKey = `${ctx.tenantId}/${id}`;
     await this.storage.put(storageKey, data);

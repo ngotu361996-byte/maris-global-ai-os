@@ -20,6 +20,8 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { code: 'SYS-M', name: 'Thành viên', href: '/members' },
       { code: 'SYS-S', name: 'Secret Vault', href: '/secrets' },
+      { code: 'SYS-L', name: 'Bản quyền', href: '/license' },
+      { code: 'SYS-LI', name: 'Cấp bản quyền', href: '/license/issue' },
     ],
   },
 ];

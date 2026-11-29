@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 38, nghiệm thu)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 39, License Engine)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -13,8 +13,9 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
-| 10. AI Development Studio | Sprint 35–37 đã merge; Sprint 38 (tự nâng cấp có phê duyệt, Release Manager) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
-| 11–14 | Chưa bắt đầu |
+| 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
+| 11. Đóng gói | Sprint 39 (License Engine) chờ merge; còn Update Server, gói máy chủ, bộ cài Windows |
+| 12–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
 
@@ -135,7 +136,20 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 38 – Tự nâng cấp có phê duyệt, Approval Center, Release Manager (Giai đoạn 10)
+## Sprint 39 – License Engine: cấp, kích hoạt, thu hồi bản quyền (Giai đoạn 11)
+
+- Migration `0038`: schema `license`, quyền `license.manage` (Owner, Administrator) và `license.issue` (chỉ Owner); bảng `issuer_keys` (khóa ký Ed25519 của bên cấp, khóa riêng niêm phong trong Secret Vault), `issued` (bản quyền đã cấp), `activations` (bản quyền đang dùng của bản cài, mỗi tenant một bản), RLS theo tenant
+- Bản quyền là văn bản `MARIS-LICENSE-1.…` chứa nội dung đã ký: khách hàng, gói, ngày bắt đầu, ngày hết hạn, mã bản cài (tùy chọn), giới hạn (người dùng, thiết bị, chi phí AI mỗi tháng, dung lượng tệp), module. Gói mẫu Starter, Business, Enterprise; sửa được từng giới hạn
+- Bản cài chỉ tin khóa công khai trong `MARIS_LICENSE_PUBLIC_KEYS` (khai báo lúc cài). Không có khóa nào: bản cài của chủ hệ thống, không cần bản quyền, và chỉ bản cài này mới cấp bản quyền
+- Trạng thái: chưa kích hoạt, chưa tới ngày, đang hiệu lực, sắp hết hạn (14 ngày), gia hạn 7 ngày sau khi hết hạn, hết hạn, thu hồi, sai bản cài. Ngoài hiệu lực và gia hạn: chỉ còn quản lý thành viên, vai trò, nhật ký, Secret Vault và bản quyền
+- Áp dụng: quyền của module không có trong bản quyền bị bỏ ở TenantGuard (`LICENSE_MODULE`); vượt giới hạn báo `LICENSE_LIMIT` khi mời và nhận lời mời, thêm thiết bị, tải tệp, gọi AI (`LICENSE_AI_LIMIT`). Vai trò vẫn giữ quyền của module bị tắt nên mời thành viên không bị chặn vì leo thang quyền
+- Bản quyền trực tuyến kiểm tra mỗi ngày với bên cấp (`POST /license/check`, công khai, giới hạn tần suất), gửi mức dùng và nhận câu trả lời đã ký; bị thu hồi thì khóa ngay và giữ trạng thái thu hồi. Bản quyền ngoại tuyến không kiểm tra
+- Audit: `license.activated`, `license.removed`, `license.revoked_by_issuer`, `license.issued`, `license.revoked`
+- API: `GET /license`, `POST /license/activate`, `DELETE /license`, `POST /license/refresh`, `GET /license/issuer`, `GET|POST /license/issued`, `POST /license/issued/:id/revoke`, `POST /license/check`
+- Web: trang Bản quyền (`/license`), Cấp bản quyền (`/license/issue`), dòng nhắc trên mọi trang khi bản quyền sắp hết hạn hoặc không dùng được
+- Giới hạn: chưa có cổng thanh toán hay tự gia hạn; dung lượng tính trên tệp AI và kho nội dung; khóa công khai đổi bằng cách sửa `.env` và khởi động lại; thu hồi bản quyền ngoại tuyến chỉ có hiệu lực khi kích hoạt lại
+
+## Sprint 38 – Tự nâng cấp có phê duyệt, Approval Center, Release Manager (Giai đoạn 10, đã merge)
 
 - Migration `0037`: quyền `dev.approve` (chỉ Owner và Administrator), `dev.upgrades` (bản nâng cấp trình duyệt), `dev.signing_keys` (khóa ký Ed25519 của doanh nghiệp), `dev.releases` (phiên bản đã phát hành), RLS theo tenant
 - Trình duyệt (Phần 30): nhánh làm việc đã commit được trình thành một bản nâng cấp; MARIS chốt đúng commit đó. Cấp tự xếp theo file thay đổi: cấp 1 tài liệu, prompt, workflow, agent, cấu hình; cấp 2 mã ứng dụng, plugin, skill, connector; cấp 3 database, migration, xác thực, bảo mật, phân quyền, hạ tầng, CI, thư viện phụ thuộc, backend, Desktop, Worker và chính cơ chế phê duyệt, phát hành. Người trình nâng được cấp, không hạ được. Mỗi nhánh chỉ một bản đang chờ

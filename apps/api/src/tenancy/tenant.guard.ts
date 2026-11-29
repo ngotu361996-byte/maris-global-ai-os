@@ -5,6 +5,8 @@ import { schema } from '@maris/db';
 import type { PermissionKey } from '@maris/contracts';
 import type { MarisRequest } from '../common/request-context';
 import { DbService } from '../db/db.service';
+import { permissionAllowed } from '../license/license-rules';
+import { LicenseService } from '../license/license.service';
 
 const PERMISSION_KEY = 'maris:permission';
 export const RequirePermission = (permission: PermissionKey) => SetMetadata(PERMISSION_KEY, permission);
@@ -23,6 +25,7 @@ export class TenantGuard implements CanActivate {
   constructor(
     private readonly db: DbService,
     private readonly reflector: Reflector,
+    private readonly license: LicenseService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -51,13 +54,19 @@ export class TenantGuard implements CanActivate {
     if (!membership) {
       throw new ForbiddenException({ code: 'NOT_A_MEMBER', message: 'Bạn không thuộc Tenant này' });
     }
-    req.tenant = { id: tenantId, ...membership };
+    // The license decides which modules open: permissions of the others are dropped (spec Part 35).
+    const { modules } = await this.license.effective(tenantId);
+    const held = new Set(membership.permissions);
+    for (const p of [...membership.permissions]) if (!permissionAllowed(p, modules)) membership.permissions.delete(p);
+    req.tenant = { id: tenantId, ...membership, rolePermissions: held };
 
     const required = this.reflector.getAllAndOverride<PermissionKey | undefined>(PERMISSION_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
     if (required && !membership.permissions.has(required)) {
+      if (!permissionAllowed(required, modules))
+        throw new ForbiddenException({ code: 'LICENSE_MODULE', message: 'Bản quyền của bản cài này không gồm chức năng này' });
       throw new ForbiddenException({ code: 'PERMISSION_DENIED', message: `Thiếu quyền ${required}` });
     }
     return true;

@@ -32,3 +32,4 @@ export * from './ads-multi';
 export * from './finance';
 export * from './dashboard';
 export * from './dev';
+export * from './license';
