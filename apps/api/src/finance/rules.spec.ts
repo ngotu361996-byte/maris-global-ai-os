@@ -1,4 +1,4 @@
-import { cogsOf, sourceLabel, splitByLines, costBook, expensePerDay, keptShareOf, dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
+import { monthsOf, previousPeriod, reconcileFindings, toCsv, cogsOf, sourceLabel, splitByLines, costBook, expensePerDay, keptShareOf, dataStatusOf, evalFormula, findDuplicates, FormulaError, normalizeFormula, pairKey, parseFormula, varsOf, type DupCandidate } from './rules';
 import { poscakeAmounts, poscakeOrigin, shopifyOrigin, skuNorm, shopifyAmounts, shopifyFinancialStatus } from '../commerce/rules';
 
 const V = { subtotal: 500_000, discount: 50_000, shipping: 30_000, tax: 0, refunded: 100_000, total: 380_000 };
@@ -169,5 +169,54 @@ describe('performance (Sprint 33)', () => {
       region: null,
       seller: 'Admin',
     });
+  });
+
+  it('cuts a period into calendar months and finds the period before it', () => {
+    expect(monthsOf('2026-01-15', '2026-03-10')).toEqual([
+      { label: '1/2026', from: '2026-01-15', to: '2026-01-31' },
+      { label: '2/2026', from: '2026-02-01', to: '2026-02-28' },
+      { label: '3/2026', from: '2026-03-01', to: '2026-03-10' },
+    ]);
+    expect(monthsOf('2025-12-31', '2026-01-01').map((m) => m.label)).toEqual(['12/2025', '1/2026']);
+    expect(monthsOf('2024-02-01', '2024-02-29')).toEqual([{ label: '2/2024', from: '2024-02-01', to: '2024-02-29' }]);
+    expect(previousPeriod('2026-03-01', '2026-03-31')).toEqual({ from: '2026-01-29', to: '2026-02-28' });
+    expect(previousPeriod('2026-01-01', '2026-01-01')).toEqual({ from: '2025-12-31', to: '2025-12-31' });
+  });
+
+  it('writes CSV that spreadsheets open safely', () => {
+    const csv = toCsv([
+      ['Tên', 'Số'],
+      ['Áo "đẹp", size M', 1_250_000.5],
+      ['=HYPERLINK("http://x")', -3],
+      ['+84 912', null],
+      ['@sum', Number.NaN],
+      ['dòng\nhai', 0],
+    ]);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    expect(csv.slice(1).split('\r\n')).toEqual([
+      'Tên,Số',
+      '"Áo ""đẹp"", size M",1250000.5',
+      '"\'=HYPERLINK(""http://x"")",-3',
+      "'+84 912,",
+      "'@sum,",
+      '"dòng\nhai",0',
+      '',
+    ]);
+  });
+
+  it('says in words where the ad platforms claim more than the stores sold', () => {
+    const base = { currency: 'VND', netRevenue: 1_000_000, orders: 4, value: 0, conversions: 0, spend: 0, platforms: [] };
+    expect(reconcileFindings(base)).toEqual([]);
+    const meta = { label: 'Meta', value: 1_200_000, hasValue: true };
+    const google = { label: 'Google Ads', value: 500_000, hasValue: true };
+    const f = reconcileFindings({ ...base, value: 1_700_000, conversions: 6, spend: 300_000, platforms: [meta, google] });
+    expect(f).toHaveLength(3);
+    expect(f[0]).toMatch(/170% doanh thu thật/);
+    expect(f[1]).toMatch(/6 chuyển đổi, nhiều hơn 4 đơn/);
+    expect(f[2]).toMatch(/riêng Meta/);
+    expect(reconcileFindings({ ...base, netRevenue: 0, orders: 0, spend: 100 })[0]).toMatch(/không có doanh thu thật/);
+    expect(reconcileFindings({ ...base, spend: 100, platforms: [{ label: 'Meta', value: 0, hasValue: true }] })[0]).toMatch(/pixel/);
+    // TikTok Ads sends no value, so no value is not a tracking problem.
+    expect(reconcileFindings({ ...base, spend: 100, conversions: 2, platforms: [{ label: 'TikTok Ads', value: 0, hasValue: false }] })).toEqual([]);
   });
 });

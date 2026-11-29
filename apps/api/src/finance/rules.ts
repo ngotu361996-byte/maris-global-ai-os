@@ -349,3 +349,69 @@ export function sourceLabel(source: string | null): string {
   if (!source) return 'Không rõ nguồn';
   return SOURCE_LABEL[source.toLowerCase()] ?? source;
 }
+
+// ------------------------------------------------------------- reports (Sprint 34)
+
+const DAY_MS = 86_400_000;
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
+/** The calendar months a period touches, each cut to the period. */
+export function monthsOf(from: string, to: string): { label: string; from: string; to: string }[] {
+  const out: { label: string; from: string; to: string }[] = [];
+  let start = from;
+  while (start <= to) {
+    const next = addDays(`${start.slice(0, 8)}01`, 32).slice(0, 8) + '01';
+    const end = [addDays(next, -1), to].sort()[0]!;
+    out.push({ label: `${Number(start.slice(5, 7))}/${start.slice(0, 4)}`, from: start, to: end });
+    start = next;
+  }
+  return out;
+}
+
+/** The same number of days just before a period. */
+export function previousPeriod(from: string, to: string): { from: string; to: string } {
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+  return { from: addDays(from, -days), to: addDays(from, -1) };
+}
+
+/**
+ * A CSV file Excel opens in UTF-8 (byte order mark, CRLF). Text that a spreadsheet would run as a
+ * formula (starting with = + - @ or a tab) is prefixed with an apostrophe; numbers stay numbers.
+ */
+export function toCsv(rows: (string | number | null | undefined)[][]): string {
+  const cell = (v: string | number | null | undefined): string => {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+    let s = v;
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+/** What the ad platforms say against what the stores sold, in words. */
+export function reconcileFindings(c: {
+  currency: string;
+  netRevenue: number;
+  orders: number;
+  value: number;
+  conversions: number;
+  spend: number;
+  platforms: { label: string; value: number; hasValue: boolean }[];
+}): string[] {
+  const out: string[] = [];
+  const pct = (a: number, b: number) => Math.round((a / b) * 1000) / 10;
+  if (c.spend > 0 && c.netRevenue <= 0) out.push(`${c.currency}: có chi tiêu quảng cáo nhưng không có doanh thu thật trong kỳ`);
+  if (c.value > 0 && c.netRevenue > 0 && c.value > c.netRevenue)
+    out.push(
+      `${c.currency}: các nền tảng báo doanh thu từ quảng cáo bằng ${pct(c.value, c.netRevenue)}% doanh thu thật: cùng một đơn đang được nhiều nền tảng (hoặc nhiều lần nhấp) tính, nên đừng cộng doanh thu của các nền tảng`,
+    );
+  if (c.conversions > 0 && c.orders > 0 && c.conversions > c.orders)
+    out.push(`${c.currency}: các nền tảng báo ${c.conversions} chuyển đổi, nhiều hơn ${c.orders} đơn thật của mọi kênh`);
+  for (const p of c.platforms)
+    if (p.hasValue && p.value > 0 && c.netRevenue > 0 && p.value > c.netRevenue)
+      out.push(`${c.currency}: riêng ${p.label} báo doanh thu lớn hơn toàn bộ doanh thu thật của kỳ`);
+  if (c.spend > 0 && c.value === 0 && c.platforms.some((p) => p.hasValue))
+    out.push(`${c.currency}: có chi tiêu nhưng nền tảng không ghi nhận giá trị chuyển đổi nào: kiểm tra pixel, Conversions API hoặc thẻ chuyển đổi`);
+  return out;
+}

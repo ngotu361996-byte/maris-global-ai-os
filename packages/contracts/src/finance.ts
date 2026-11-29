@@ -508,3 +508,109 @@ export interface FinancePerformanceResponse {
   productLimit: number;
   notes: string[];
 }
+
+// ------------------------------------------------------------- reports, reconciliation (Sprint 34)
+
+export const FINANCE_EXPORT_KINDS = ['statement', 'orders', 'products', 'channels', 'markets', 'staff', 'reconciliation'] as const;
+export type FinanceExportKind = (typeof FINANCE_EXPORT_KINDS)[number];
+export const FINANCE_EXPORT_LABEL: Record<FinanceExportKind, string> = {
+  statement: 'Báo cáo kết quả kinh doanh',
+  orders: 'Đơn hàng',
+  products: 'Hiệu suất sản phẩm',
+  channels: 'Hiệu suất kênh bán hàng',
+  markets: 'Hiệu suất thị trường',
+  staff: 'Hiệu suất nhân viên',
+  reconciliation: 'Đối chiếu với nền tảng quảng cáo',
+};
+
+export const financeExportSchema = z
+  .object({ kind: z.enum(FINANCE_EXPORT_KINDS), from: day, to: day })
+  .refine((v) => v.from <= v.to, 'Ngày bắt đầu phải trước ngày kết thúc')
+  .refine((v) => (Date.parse(v.to) - Date.parse(v.from)) / 86_400_000 < FINANCE_LIMITS.days, `Tối đa ${FINANCE_LIMITS.days} ngày`);
+export type FinanceExportQuery = z.infer<typeof financeExportSchema>;
+
+/** One column of the income statement: a calendar month (cut to the period) or the whole period. */
+export interface FinanceStatementColumn {
+  label: string;
+  from: string;
+  to: string;
+  orders: number;
+  grossRevenue: number;
+  netRevenue: number;
+  cogs: number;
+  grossProfit: number;
+  platformFees: number;
+  shippingCost: number;
+  adSpend: number;
+  operatingCost: number;
+  provisionalProfit: number;
+  actualProfit: number;
+  margin: number | null;
+}
+
+export interface FinanceStatementCurrency {
+  currency: string;
+  months: FinanceStatementColumn[];
+  total: FinanceStatementColumn;
+  /** The same number of days just before the period. */
+  previous: FinanceStatementColumn | null;
+}
+
+export interface FinanceStatementResponse {
+  from: string;
+  to: string;
+  timezone: string;
+  formulas: Record<FinanceProfitKey, { version: number; expression: string }>;
+  currencies: FinanceStatementCurrency[];
+  /** Share of the period's net revenue already confirmed, in percent, per currency. */
+  confirmedShare: Record<string, number>;
+  warnings: string[];
+}
+
+export interface FinanceReconcilePlatform {
+  platform: 'meta' | 'google_ads' | 'tiktok_ads';
+  spend: number;
+  /** What the platform says its ads brought: purchases or conversions, and their value. */
+  conversions: number;
+  value: number;
+  /** False when the platform does not send a value (TikTok Ads). */
+  hasValue: boolean;
+  /** The platform's own ROAS: its value over its spend. */
+  reportedRoas: number | null;
+  /** The platform's value over the business's real net revenue, in percent. */
+  claimShare: number | null;
+}
+
+export interface FinanceReconcileDay {
+  day: string;
+  orders: number;
+  netRevenue: number;
+  spend: number;
+  conversions: number;
+  value: number;
+}
+
+export interface FinanceReconcileCurrency {
+  currency: string;
+  orders: number;
+  netRevenue: number;
+  spend: number;
+  conversions: number;
+  value: number;
+  platforms: FinanceReconcilePlatform[];
+  /** Real net revenue over all ad spend (marketing efficiency ratio); null without spend. */
+  realRoas: number | null;
+  /** Value the platforms report over real net revenue, in percent; above 100 the platforms count the same sale more than once. */
+  claimShare: number | null;
+  /** Conversions the platforms report over real orders, in percent. */
+  conversionShare: number | null;
+  daily: FinanceReconcileDay[];
+}
+
+export interface FinanceReconcileResponse {
+  from: string;
+  to: string;
+  timezone: string;
+  currencies: FinanceReconcileCurrency[];
+  findings: string[];
+}
