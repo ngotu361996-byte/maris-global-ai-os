@@ -13,3 +13,7 @@ dump.rdb
 
 # Uploaded files (local file storage)
 data/
+
+# MARIS Desktop Pro (Rust build output, Tauri generated schemas)
+apps/desktop/target/
+apps/desktop/src-tauri/gen/

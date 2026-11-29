@@ -1,0 +1,18 @@
+[package]
+name = "maris-desktop-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MARIS Desktop Pro: server check, device pairing, hardware report, signed updates (no UI)"
+
+[dependencies]
+base64 = "0.22"
+ed25519-dalek = "2"
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sysinfo = "0.33"
+url = "2"

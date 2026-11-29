@@ -242,3 +242,27 @@ export interface UpdateStatus {
   lastCheck: { at: string; ok: boolean; message: string | null } | null;
   busy: UpdateBusy;
 }
+
+// ---------------------------------------------------------------- MARIS Desktop Pro (Sprint 43)
+
+/** Public: what a Desktop (or anything else) checks before trusting an address as a MARIS server. */
+export interface MarisAbout {
+  product: 'MARIS';
+  version: string;
+  /** Public keys of the license issuer this server trusts (empty: the system owner's install). */
+  issuerKeys: string[];
+}
+
+export const desktopUpdateQuerySchema = z.object({ version: z.string().regex(SEMVER) }).strict();
+export type DesktopUpdateQuery = z.infer<typeof desktopUpdateQuerySchema>;
+
+/**
+ * A newer Desktop an administrator made ready on this server. `manifest` is the exact signed text
+ * (canonical JSON of the `maris-update/1` manifest): the Desktop checks the Ed25519 signature
+ * against the issuer key it pinned, then reads version, size and SHA-256 from that text.
+ */
+export interface DesktopUpdateOffer {
+  downloadId: string;
+  manifest: string;
+  signature: string;
+}

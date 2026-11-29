@@ -1,13 +1,17 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
 import {
+  desktopUpdateQuerySchema,
   updateFeedRequestSchema,
   updatePackageCreateSchema,
   updateRolloutSchema,
   updateSettingsSchema,
   updateWithdrawSchema,
+  type DesktopUpdateOffer,
+  type DesktopUpdateQuery,
+  type MarisAbout,
   type UpdateDownload,
   type UpdateFeedRequest,
   type UpdateInstallation,
@@ -23,6 +27,7 @@ import { clientIp, CurrentTenant, CurrentUser, type AuthUser, type TenantContext
 import { ZodPipe } from '../common/zod.pipe';
 import { RateLimit } from '../ratelimit/rate-limit.guard';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
+import { DesktopUpdatesService } from './desktop-updates.service';
 import { UpdatesService } from './updates.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request) => ({ tenantId: tenant.id, userId: user.id, ip: clientIp(req) });
@@ -215,5 +220,35 @@ export class UpdatesFeedController {
     @Res() res: Response,
   ): Promise<void> {
     sendFile(res, await this.updates.downloadFor({ ...q, packageId }));
+  }
+}
+
+/** Public: lets MARIS Desktop Pro check that an address is a MARIS server and read the keys it trusts. */
+@Controller('about')
+export class AboutController {
+  constructor(private readonly desktop: DesktopUpdatesService) {}
+
+  @Get()
+  @RateLimit({ name: 'about', limit: 60, windowSec: 60, by: 'ip' })
+  about(): MarisAbout {
+    return this.desktop.about();
+  }
+}
+
+/** MARIS Desktop Pro asks for its updates with its device key (X-Maris-Device), like the Worker. */
+@Controller('agent/desktop')
+export class DesktopUpdatesController {
+  constructor(private readonly desktop: DesktopUpdatesService) {}
+
+  @Get('update')
+  @RateLimit({ name: 'desktop-update', limit: 30, windowSec: 600, by: 'ip' })
+  offer(@Headers('x-maris-device') key: string | undefined, @Query(new ZodPipe(desktopUpdateQuerySchema)) q: DesktopUpdateQuery): Promise<{ offer: DesktopUpdateOffer | null }> {
+    return this.desktop.offer(key, q.version);
+  }
+
+  @Get('update/:id/file')
+  @RateLimit({ name: 'desktop-update-file', limit: 10, windowSec: 600, by: 'ip' })
+  async file(@Headers('x-maris-device') key: string | undefined, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response): Promise<void> {
+    sendFile(res, await this.desktop.file(key, id));
   }
 }
