@@ -7,6 +7,7 @@ import { TASK_STATUS_LABEL, type AiActivityResponse, type MeResponse } from '@ma
 import { api, session } from '@/lib/api';
 import { NAV_GROUPS } from '@/lib/navigation';
 import { ChatPanel } from '@/components/ChatPanel';
+import { LicenseBanner } from '@/components/License';
 
 /** Bố cục 5 vùng: sidebar trái, topbar, khu giữa, sidebar phải (AI Chat), drawer dưới. */
 export function Shell({ me, children, hideChat }: { me: MeResponse; children: React.ReactNode; hideChat?: boolean }) {
@@ -132,6 +133,7 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
       {/* Khu giữa + sidebar phải */}
       <div className="flex min-h-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto p-6">
+          <LicenseBanner enabled={!!tenant} />
           {(stopped || stopError) && (
             <div role="alert" className="mb-4 rounded-md border border-danger p-3 text-sm text-danger">
               {stopped

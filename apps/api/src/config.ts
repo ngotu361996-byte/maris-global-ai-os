@@ -117,6 +117,9 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // License Engine (spec Part 35): public keys (base64 SPKI, Ed25519) whose licenses this install
+  // accepts, separated by commas. Empty: licensing is off (the system owner's own install).
+  MARIS_LICENSE_PUBLIC_KEYS: z.string().default(''),
   NODE_ENV: z.string().default('development'),
 });
 

@@ -62,6 +62,7 @@ import type { z } from 'zod';
 import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../config';
+import { LicenseService } from '../license/license.service';
 import { DbService, type Tx } from '../db/db.service';
 import { FileTooLargeError, LocalFileStorage, type StagedFile } from '../files/file-storage';
 import { cleanFileName, detectType, type DetectedType } from '../files/file-type';
@@ -137,6 +138,7 @@ export class ContentService {
     private readonly db: DbService,
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly license: LicenseService,
   ) {
     this.storage = new LocalFileStorage(join(config.FILE_STORAGE_DIR, 'content'));
   }
@@ -335,6 +337,7 @@ export class ContentService {
   ): Promise<AssetResponse> {
     const file = await this.receive(ctx, rawName, body);
     try {
+      await this.license.assertStorage(ctx.tenantId, file.size);
       const kind: AssetKind = file.type.kind === 'text' ? 'document' : file.type.kind;
       return await this.db.withContext(ctx, async (tx) => {
         if (meta.folderId) await this.folder(tx, ctx, meta.folderId, 'source');

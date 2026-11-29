@@ -13,6 +13,8 @@ export interface TenantContext {
   roleId: string;
   roleKey: string;
   permissions: Set<PermissionKey>;
+  /** The role's own permissions, before the license drops unlicensed modules: what it may hand on. */
+  rolePermissions: Set<PermissionKey>;
 }
 
 export interface MarisRequest extends Request {

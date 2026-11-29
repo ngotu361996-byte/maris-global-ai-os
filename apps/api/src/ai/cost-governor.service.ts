@@ -8,6 +8,7 @@ import { OutboxService } from '../outbox/outbox.service';
 import type { Candidate } from './ai-router.service';
 import { AiProvidersService } from './ai-providers.service';
 import type { Ctx } from './chat.service';
+import { LicenseService } from '../license/license.service';
 
 const { aiBudgets, aiProviderCalls } = schema;
 type BudgetRow = typeof aiBudgets.$inferSelect;
@@ -33,6 +34,7 @@ export class CostGovernorService {
     private readonly providers: AiProvidersService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
+    private readonly license: LicenseService,
   ) {}
 
   async list(tx: Tx, tenantId: string): Promise<BudgetResponse[]> {
@@ -82,6 +84,9 @@ export class CostGovernorService {
   /** Drops providers over budget; refuses when the tenant budget, or every provider's, is used up. */
   async filter(tx: Tx, tenantId: string, candidates: Candidate[]): Promise<Candidate[]> {
     const budgets = await tx.select().from(aiBudgets).where(eq(aiBudgets.tenantId, tenantId));
+    // The licensed AI amount of the month comes first (spec Part 35).
+    if ((await this.license.effective(tenantId)).limits.aiUsdPerMonth !== null)
+      await this.license.assertAi(tx, tenantId, spentFor(await this.spent(tx, tenantId), null));
     if (!budgets.length) return candidates;
     const spent = await this.spent(tx, tenantId);
     const tenantBudget = budgets.find((b) => b.providerId === null);

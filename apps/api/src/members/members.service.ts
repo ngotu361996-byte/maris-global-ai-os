@@ -20,6 +20,7 @@ import { APP_CONFIG, type AppConfig } from '../config';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import type { AuthUser, TenantContext } from '../common/request-context';
+import { LicenseService } from '../license/license.service';
 import { DbService, type Tx } from '../db/db.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { hashPassword } from '../security/password';
@@ -41,11 +42,13 @@ export class MembersService {
     private readonly outbox: OutboxService,
     private readonly auth: AuthService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly license: LicenseService,
   ) {}
 
   async invite(actor: Actor, email: string, roleId: string): Promise<InvitationResponse> {
     return this.db.withContext({ userId: actor.user.id, tenantId: actor.tenant.id }, async (tx) => {
       const role = await this.assignableRole(tx, actor.tenant, roleId);
+      await this.license.assertUsers(tx, actor.tenant.id, { countPending: true });
       const [member] = await tx
         .select({ userId: tenantMembers.userId })
         .from(tenantMembers)
@@ -207,6 +210,7 @@ export class MembersService {
     }
 
     await this.db.withContext({ userId, tenantId: result.tenant_id }, async (tx) => {
+      await this.license.assertUsers(tx, result.tenant_id, { countPending: false });
       if (passwordHash) {
         await tx.insert(users).values({ id: userId, email: result.email, displayName: input.displayName!, passwordHash });
       }
@@ -323,7 +327,7 @@ export class MembersService {
       .select({ key: rolePermissions.permissionKey })
       .from(rolePermissions)
       .where(eq(rolePermissions.roleId, roleId));
-    const missing = perms.map((p) => p.key as PermissionKey).filter((p) => !tenant.permissions.has(p));
+    const missing = perms.map((p) => p.key as PermissionKey).filter((p) => !tenant.rolePermissions.has(p));
     if (missing.length) {
       throw new ForbiddenException({
         code: 'PERMISSION_ESCALATION',
