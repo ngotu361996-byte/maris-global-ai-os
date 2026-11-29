@@ -336,6 +336,22 @@ CORS cho web đọc `Content-Disposition` để lấy tên tệp.
 - Khóa chính UUIDv7 sinh ở ứng dụng.
 - File SQL trong `packages/db/migrations` là nguồn chuẩn; `schema.ts` (Drizzle) phản chiếu để truy vấn có kiểu.
 
+## AI Development Studio (Giai đoạn 10)
+
+`apps/api/src/dev` (Sprint 35). `Git` (`git.ts`) chạy Git bằng `execFile`, không qua shell, với môi trường tối thiểu: cấu hình
+người dùng và hệ thống thay bằng tệp rỗng (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`), cấu hình của MARIS truyền qua
+`GIT_CONFIG_COUNT/KEY/VALUE` (hook trỏ vào thư mục rỗng, `core.symlinks=false`, `credential.helper` rỗng, `protocol.allow=never`
+trừ https, không theo chuyển hướng, không gpg). Token đi bằng `http.extraHeader` trong môi trường của đúng lệnh đó và được xóa
+khỏi mọi thông báo lỗi (`scrub`). Địa chỉ kho được kiểm tra trước khi tải (không tài khoản trong URL, phân giải tên miền và từ chối
+địa chỉ nội bộ, như Connector).
+
+Bố cục đĩa: `<DEV_WORKSPACE_DIR>/<tenant>/<repo>/repo` là bản clone không checkout; `.../ws/<workspace>` là worktree của nhánh
+`maris/...` tạo từ commit gốc ghi trong `dev.workspaces.base_commit`. Các lệnh Git của một kho chạy lần lượt (`serial`, khóa trong
+tiến trình) vì worktree dùng chung chỉ mục và ref của kho. Đường dẫn do người (sau này AI) đưa vào qua `cleanPath` (không `..`, không
+`.git`, không đường dẫn tuyệt đối) rồi `realpath` của phần đã có phải nằm trong worktree. Lưu file so SHA-256 với bản lúc mở để không
+ghi đè thay đổi xen giữa. Diff dùng `git add --intent-to-add` để thấy file mới mà không commit gì. Tải kho chạy nền sau khi trả lời
+(trạng thái `cloning` → `ready`/`failed`).
+
 ## Quyết định
 
 Xem `docs/adr/`.

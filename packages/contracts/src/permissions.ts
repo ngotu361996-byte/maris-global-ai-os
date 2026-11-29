@@ -46,6 +46,9 @@ export const PERMISSIONS = [
   'web.manage',
   'finance.read',
   'finance.manage',
+  'dev.read',
+  'dev.write',
+  'dev.manage',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];

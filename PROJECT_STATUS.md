@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intelligence (Sprint 34, nghiệm thu)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 35)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -12,8 +12,9 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 | 6. Content Factory | Xong: Sprint 16–20 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-6-content-factory.md) |
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
-| 9. Business Intelligence | Sprint 31–33 đã merge; Sprint 34 (báo cáo, đối chiếu quảng cáo) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
-| 10–14 | Chưa bắt đầu |
+| 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
+| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Đang làm: Sprint 35 |
+| 11–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
 
@@ -134,7 +135,16 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **9 – Business Intellig
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 34 – Báo cáo tài chính và đối chiếu quảng cáo (Giai đoạn 9)
+## Sprint 35 – Kho mã nguồn và Git Manager (Giai đoạn 10)
+
+- Migration `0034`: schema `dev` với `repositories` (kho tải từ https hoặc tạo mới trong MARIS; token là tên trong Secret Vault) và `workspaces` (nhánh làm việc); quyền `dev.read`, `dev.write`, `dev.manage` (mặc định chỉ chủ và quản trị)
+- Kho nằm trong thư mục làm việc riêng `DEV_WORKSPACE_DIR` (mặc định `./data/dev`), không bao giờ là thư mục MARIS đang chạy. Mỗi việc là một Git worktree trên nhánh riêng `maris/<tên việc>-<mã>`, nên người và AI không ghi đè lên nhau và nhánh chính không bao giờ bị sửa trực tiếp
+- Git chạy an toàn: không qua shell, không đọc cấu hình Git của máy hay credential helper, không chạy hook của kho, liên kết tượng trưng thành file thường, chỉ https (http chỉ khi bật `DEV_GIT_ALLOW_PRIVATE_URLS`), không theo chuyển hướng, chặn địa chỉ mạng nội bộ; token gửi qua header của riêng lệnh đó, không nằm trong địa chỉ, `.git/config`, log hay audit
+- Git Manager (Phần 28, M36): cây thư mục, trình sửa mã (CodeMirror: tô màu cú pháp, Ctrl+S lưu, Ctrl+F tìm), tìm trong mã (`git grep`), xem thay đổi so với nhánh gốc (diff), commit đứng tên người dùng, lịch sử, đẩy nhánh làm việc lên kho từ xa (không bao giờ đẩy vào nhánh chính), bỏ nhánh, đọc lại kho, gỡ kho. Lưu file kiểm tra file không bị thay đổi từ lúc mở; đường dẫn không ra ngoài thư mục làm việc hay vào `.git`. Mọi thay đổi ghi audit
+- Web: `/dev`, `/dev/repo`, `/dev/workspace`; thanh bên thêm nhóm “Phát triển”
+- Giới hạn: chưa có AI lập trình (Sprint 36), chưa chạy kiểm thử hay build (Sprint 37), chưa tạo Pull Request hay gộp nhánh trong MARIS (Sprint 38); kho chỉ qua https, chưa hỗ trợ SSH; Git Manager chạy trên máy chủ MARIS nên một bản cài chỉ nên có một tiến trình API
+
+## Sprint 34 – Báo cáo tài chính và đối chiếu quảng cáo (Giai đoạn 9, đã merge)
 
 - Không có migration. Báo cáo kết quả kinh doanh (Phần 21, M27): số đơn, doanh thu gộp và thuần, giá vốn, lợi nhuận gộp, phí nền tảng, phí vận chuyển, quảng cáo, chi phí vận hành, lợi nhuận tạm tính và thực, biên; theo từng tháng của kỳ, cả kỳ, kỳ trước cùng số ngày và mức thay đổi; tỷ lệ doanh thu đã xác nhận. Cùng công thức với trang lợi nhuận
 - Đối chiếu với nền tảng quảng cáo: doanh thu thuần và số đơn thật (sau khi bỏ đơn trùng, đơn hủy) cạnh chi tiêu, chuyển đổi và giá trị chuyển đổi Meta (cấp chiến dịch), Google Ads, TikTok Ads tự báo; ROAS thật và ROAS nền tảng báo, phần trăm so với doanh thu thật, theo ngày; nhận xét theo quy tắc (nền tảng báo nhiều hơn doanh thu thật, nhiều chuyển đổi hơn số đơn, chi tiêu không có giá trị). TikTok Ads không gửi giá trị nên không so giá trị. AI không tham gia

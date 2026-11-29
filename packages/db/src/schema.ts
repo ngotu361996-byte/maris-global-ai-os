@@ -1949,3 +1949,38 @@ export const financeExpenses = finance.table('expenses', {
   deletedBy: uuid('deleted_by'),
   deletedAt: ts('deleted_at'),
 });
+
+// ------------------------------------------------------------------ AI Development Studio (Phase 10)
+
+export const dev = pgSchema('dev');
+
+export const devRepositories = dev.table('repositories', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  name: text('name').notNull(),
+  remoteUrl: text('remote_url'),
+  secretName: text('secret_name'),
+  defaultBranch: text('default_branch').notNull(),
+  status: text('status').$type<'cloning' | 'ready' | 'failed'>().notNull(),
+  error: text('error'),
+  fetchedAt: ts('fetched_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  removedAt: ts('removed_at'),
+});
+
+export const devWorkspaces = dev.table('workspaces', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  repoId: uuid('repo_id').notNull(),
+  title: text('title').notNull(),
+  branch: text('branch').notNull(),
+  baseBranch: text('base_branch').notNull(),
+  baseCommit: text('base_commit').notNull(),
+  status: text('status').$type<'open' | 'discarded'>().notNull(),
+  pushedCommit: text('pushed_commit'),
+  pushedAt: ts('pushed_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  closedAt: ts('closed_at'),
+});
