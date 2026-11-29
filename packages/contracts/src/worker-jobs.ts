@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEVICE_KINDS, type DeviceKind } from './devices';
+import { devTestProfileSchema } from './dev';
 
 /**
  * Work for workers (spec Part 26). Each kind is implemented inside the worker program; there is no
@@ -14,6 +15,7 @@ export const WORKER_JOB_KINDS = [
   'code.run',
   'media.image',
   'media.video',
+  'dev.test',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -24,7 +26,11 @@ export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 export const INTERNAL_JOB_KINDS = [
   'media.image',
   'media.video',
+  'dev.test',
 ] as const satisfies readonly WorkerJobKind[];
+/** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
+export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
+export const isCodeJobKind = (k: string) => (CODE_JOB_KINDS as readonly string[]).includes(k);
 export const isInternalJobKind = (k: string) =>
   (INTERNAL_JOB_KINDS as readonly string[]).includes(k);
 /** Kinds a person can queue on the jobs screen. */
@@ -59,6 +65,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     label: 'Xử lý video',
     description:
       'Cắt đoạn, đổi tỉ lệ khung hình, gắn logo, giảm nhiễu, tăng nét, lồng giọng đọc và tạo ảnh bìa bằng FFmpeg trên máy Worker',
+    timeoutSec: 3600,
+  },
+  'dev.test': {
+    label: 'Kiểm thử mã nguồn',
+    description:
+      'Chạy lệnh cài đặt, build và kiểm thử của một kho mã trong container Docker trên máy Code Runner (AI Development Studio)',
     timeoutSec: 3600,
   },
   'media.image': {
@@ -302,6 +314,7 @@ export const workerJobInputSchemas = {
     message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
     path: ['endSec'],
   }),
+  'dev.test': z.object({ runId: z.uuid(), profile: devTestProfileSchema }).strict(),
 } satisfies Record<WorkerJobKind, z.ZodType>;
 export type WorkerJobInput<K extends WorkerJobKind> = z.infer<(typeof workerJobInputSchemas)[K]>;
 

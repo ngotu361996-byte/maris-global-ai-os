@@ -162,17 +162,25 @@ export async function uploadJobOutput(
   return (await res.json()) as MediaOutputResponse;
 }
 
-/** Saves a (large) file of a job this worker runs to disk, refusing anything over maxBytes. */
+/**
+ * Saves a (large) file of a job this worker runs to disk, refusing anything over maxBytes: a
+ * library file, an item, or (dev.test) the snapshot of the workspace as a .tar.gz.
+ */
 export async function downloadJobFileTo(
   server: string,
   token: string,
   jobId: string,
-  what: { assetId: string } | { itemId: string },
+  what: { assetId: string } | { itemId: string } | { workspace: true },
   dest: string,
   maxBytes: number,
   signal: AbortSignal,
 ): Promise<number> {
-  const path = 'assetId' in what ? `files/${what.assetId}` : `items/${what.itemId}`;
+  const path =
+    'workspace' in what
+      ? 'workspace'
+      : 'assetId' in what
+        ? `files/${what.assetId}`
+        : `items/${what.itemId}`;
   const res = await fetch(`${server}/agent/jobs/${jobId}/${path}`, {
     headers: { 'X-Maris-Device': token },
     signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_MAX_MS)]),

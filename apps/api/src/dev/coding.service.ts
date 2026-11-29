@@ -54,6 +54,8 @@ import {
   type LoggedStep,
   type PromptDoc,
 } from './coding-rules';
+import { TestsService } from './tests.service';
+import { testSummary } from './test-rules';
 import { DevService } from './dev.service';
 
 const { aiProviderCalls, devTasks, devTaskSteps } = schema;
@@ -103,6 +105,7 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
     private readonly db: DbService,
     private readonly redis: RedisService,
     private readonly dev: DevService,
+    private readonly tests: TestsService,
     private readonly providers: AiProvidersService,
     private readonly models: ModelsService,
     private readonly router: AiRouterService,
@@ -167,12 +170,13 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
 
   // ------------------------------------------------------------------------------- changing
 
-  async create(ctx: Ctx, workspaceId: string, input: DevTaskCreateInput): Promise<DevTask> {
+  /** canRunCode: the creator may run code (infra.code); then the AI may run the repository's tests. */
+  async create(ctx: Ctx, workspaceId: string, input: DevTaskCreateInput, canRunCode = false): Promise<DevTask> {
     const body = devTaskCreateSchema.parse(input);
     // The workspace must be open; this also checks it belongs to the tenant.
-    await this.dev.workspace(ctx, workspaceId).then((w) => {
-      if (w.status !== 'open') throw new ConflictException({ code: 'DEV_WORKSPACE_CLOSED', message: 'Nhánh làm việc này đã bỏ' });
-    });
+    const ws = await this.dev.workspace(ctx, workspaceId);
+    if (ws.status !== 'open') throw new ConflictException({ code: 'DEV_WORKSPACE_CLOSED', message: 'Nhánh làm việc này đã bỏ' });
+    const canTest = canRunCode && (await this.tests.profile(ctx, ws.repoId)).profile != null;
     const row = await this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
       const pick = async (a: { providerId: string; model?: string | undefined }) => {
@@ -205,6 +209,7 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
           coder,
           reviewer,
           failover: body.failover,
+          canTest,
           continueFrom: body.continueFrom ?? null,
           status: 'queued',
           stage: 'Đang chờ',
@@ -225,7 +230,7 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
         action: 'dev.task_created',
         targetType: 'dev_task',
         targetId: r!.id,
-        metadata: { workspaceId, mode: body.mode, coder, reviewer, maxSteps: body.maxSteps, maxCostUsd: body.maxCostUsd, continueFrom: body.continueFrom ?? null },
+        metadata: { workspaceId, mode: body.mode, coder, reviewer, maxSteps: body.maxSteps, maxCostUsd: body.maxCostUsd, continueFrom: body.continueFrom ?? null, canTest },
         ip: ctx.ip,
       });
       return r!;
@@ -397,6 +402,10 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
     return this.dev;
   }
 
+  get testsService(): TestsService {
+    return this.tests;
+  }
+
   // ------------------------------------------------------------------------------- helpers
 
   private async finish(ctx: Ctx, id: string, status: Status, extra: Partial<TaskRow>): Promise<void> {
@@ -455,6 +464,7 @@ export class CodingService implements OnModuleInit, OnModuleDestroy {
       coder: ai(r.coder)!,
       reviewer: ai(r.reviewer),
       failover: r.failover,
+      canTest: r.canTest,
       continueFrom: r.continueFrom,
       status: r.status,
       stage: r.stage,
@@ -498,6 +508,9 @@ function stepOut(s: StepRow): DevTaskStep {
 }
 
 /** Errors from DevService that end the task rather than being shown to the AI. */
+/** How long the AI waits for a Code Runner to pick up its test run. */
+const TEST_START_MS = 2 * 60_000;
+
 const FATAL = new Set(['DEV_WORKSPACE_CLOSED', 'DEV_WORKSPACE_NOT_FOUND', 'DEV_REPO_NOT_FOUND', 'EMERGENCY_STOP']);
 
 /** One run of one task. */
@@ -532,7 +545,7 @@ class Run {
     const changed = (await this.dev.diff(this.ctx, ws.id)).files.map((f) => f.path);
     const { earlier, carried, names } = await this.s.history(this.ctx, this.task);
     const aiName = (a: { providerId: string; model: string }) => `${names.get(a.providerId) ?? 'AI đã xóa'} ${a.model}`;
-    this.system = coderSystemPrompt({ branch: ws.branch, baseBranch: ws.baseBranch, maxSteps: this.task.maxSteps, docs: this.docs });
+    this.system = coderSystemPrompt({ branch: ws.branch, baseBranch: ws.baseBranch, maxSteps: this.task.maxSteps, docs: this.docs, canTest: this.task.canTest });
     this.brief = taskPrompt({
       instruction: this.task.instruction,
       changed,
@@ -669,12 +682,34 @@ class Run {
           this.seen.delete(a.path);
           return { ok: true, text: `Đã xóa ${a.path}.` };
         }
+        case 'test':
+          return await this.test();
       }
     } catch (e) {
       const res = (e as { response?: { code?: string; message?: string } }).response;
       if (!(e instanceof HttpException) || FATAL.has(res?.code ?? '')) throw e;
       return { ok: false, text: `Lỗi ${res?.code ?? ''}: ${res?.message ?? (e as Error).message}` };
     }
+  }
+
+  /** Runs the repository's tests on a Code Runner and waits for the result. */
+  private async test(): Promise<{ ok: boolean; text: string }> {
+    if (!this.task.canTest)
+      return { ok: false, text: 'Việc này không được chạy kiểm thử (kho chưa có cấu hình kiểm thử, hoặc người giao việc không có quyền chạy mã).' };
+    const tests = this.s.testsService;
+    const run = await tests.start(this.ctx, this.task.workspaceId, true, this.task.id);
+    let last = 0;
+    const done = await tests.wait(this.ctx, run.id, this.abort.signal, {
+      startWithinMs: TEST_START_MS,
+      // Keeps the task fresh (a task that does not move is taken as lost) and shows the progress.
+      tick: async (r) => {
+        if (Date.now() - last < 15_000) return;
+        last = Date.now();
+        await this.s.stage(this.ctx, this.task.id, r.status === 'queued' ? 'Đang chờ máy Code Runner chạy kiểm thử' : 'Đang chạy kiểm thử');
+      },
+    });
+    if (this.abort.signal.aborted) throw new StopRun('cancelled', 'CANCELLED', 'Đã dừng');
+    return { ok: done.status === 'passed', text: cut(testSummary(done.status, done.steps, done.errors, done.note), SHOWN_CHARS) };
   }
 
   /** The reviewer reads the task, the coder's summary and the diff, and gives a verdict. */

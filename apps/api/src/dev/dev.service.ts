@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { lstat, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
@@ -577,6 +578,38 @@ export class DevService {
   }
 
   // ------------------------------------------------------------------------------------- git
+
+  /**
+   * A snapshot of the workspace as it is now, uncommitted changes included and ignored files
+   * (node_modules, .env, …) left out: a Git tree object written through a temporary index, so the
+   * workspace's own index is not touched. The tree stays in the repository's object store (gc is
+   * off) and is what a test run tests.
+   */
+  async snapshot(ctx: Ctx, id: string): Promise<{ head: string; tree: string; repoId: string }> {
+    const { w, dir } = await this.openWs(ctx, id);
+    const index = join(this.root, '.maris', `index-${uuidv7()}`);
+    const env = { GIT_INDEX_FILE: index };
+    return this.serial(w.repoId, async () => {
+      try {
+        const head = (await this.git.run({ cwd: dir, args: ['rev-parse', 'HEAD'] })).trim();
+        await this.git.run({ cwd: dir, args: ['read-tree', 'HEAD'], env });
+        await this.git.run({ cwd: dir, args: ['add', '--all'], env, timeoutMs: 5 * 60_000 });
+        const tree = (await this.git.run({ cwd: dir, args: ['write-tree'], env })).trim();
+        return { head, tree, repoId: w.repoId };
+      } finally {
+        await rm(index, { force: true });
+      }
+    }).catch((e) => this.gitFailed(e));
+  }
+
+  /** A gzipped tar of a snapshot tree, for the worker that tests it. */
+  async archive(ctx: Ctx, repoId: string, tree: string): Promise<Readable> {
+    if (!/^[0-9a-f]{40,64}$/.test(tree)) throw new BadRequestException({ code: 'DEV_TREE_INVALID', message: 'Ảnh chụp không hợp lệ' });
+    const r = await this.db.withContext(ctx, (tx) => this.repoRow(tx, ctx.tenantId, repoId));
+    const child = this.git.stream({ cwd: this.repoDir(r), args: ['archive', '--format=tar.gz', tree] });
+    child.stderr.resume();
+    return child.stdout;
+  }
 
   async diff(ctx: Ctx, id: string): Promise<DevDiffResponse> {
     const { w, dir } = await this.openWs(ctx, id);

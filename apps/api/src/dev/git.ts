@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable } from 'node:stream';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -20,6 +21,8 @@ export interface GitRun {
   timeoutMs?: number;
   /** Extra config for this command, e.g. the commit author. */
   config?: Record<string, string>;
+  /** Extra environment, e.g. GIT_INDEX_FILE for a snapshot that leaves the real index alone. */
+  env?: Record<string, string>;
 }
 
 /**
@@ -74,7 +77,7 @@ export class Git {
     return c;
   }
 
-  run(run: GitRun): Promise<string> {
+  private envOf(run: GitRun): NodeJS.ProcessEnv {
     const config = this.configOf(run);
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH,
@@ -95,6 +98,16 @@ export class Git {
       env[`GIT_CONFIG_KEY_${i}`] = k;
       env[`GIT_CONFIG_VALUE_${i}`] = v;
     });
+    return { ...env, ...(run.env ?? {}) };
+  }
+
+  /** Runs a command whose output is large or binary (e.g. git archive), as a stream. */
+  stream(run: GitRun): ChildProcessByStdio<null, Readable, Readable> {
+    return spawn(this.bin, run.args, { cwd: run.cwd, env: this.envOf(run), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  }
+
+  run(run: GitRun): Promise<string> {
+    const env = this.envOf(run);
     return new Promise((resolve, reject) => {
       execFile(
         this.bin,

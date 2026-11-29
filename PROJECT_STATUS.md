@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 36)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development Studio (Sprint 37)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -13,7 +13,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 | 7. Meta Platform | Xong: Sprint 21–25 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-7-meta-platform.md) |
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
-| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Sprint 35 đã merge. Đang làm: Sprint 36 |
+| 10. AI Development Studio | Kế hoạch: Sprint 35 kho mã nguồn và Git Manager; 36 Universal Coding Engine (AI lập trình, kiểm tra chéo); 37 Test Center, Error Center, chạy kiểm thử và build trong sandbox; 38 tự nâng cấp có phê duyệt, Release Manager, báo cáo nghiệm thu. Sprint 35, 36 đã merge. Đang làm: Sprint 37 |
 | 11–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -135,7 +135,20 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **10 – AI Development S
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 36 – Universal Coding Engine: AI lập trình trong nhánh riêng (Giai đoạn 10)
+## Sprint 37 – Test Center và Error Center: chạy kiểm thử trong sandbox (Giai đoạn 10)
+
+- Migration `0036`: `dev.repositories.test_profile` (cách kiểm thử một kho), `dev.tasks.can_test`, `dev.test_runs` (lần chạy: bản chụp, trạng thái, từng bước, lỗi đọc được), thêm thao tác `test` vào `dev.task_steps`
+- Cấu hình kiểm thử của kho (Phần 28): ảnh Docker (`node:22`, `node:22-alpine`, `python:3.12`, `python:3.12-slim`), lệnh cài đặt (có thể dùng Internet), tối đa 10 bước build/kiểm thử, biến môi trường (không phải secret), dịch vụ đi kèm PostgreSQL 16 và Redis 7, giới hạn phút mỗi bước. Có mẫu Node.js (pnpm) và Python (pytest). Sửa cấu hình cần `dev.manage`
+- Test Center: chạy kiểm thử trên bản chụp nhánh làm việc lúc bấm (gồm thay đổi chưa commit, bỏ file bị `.gitignore`), không đổi nhánh. Lần chạy là việc Worker loại `dev.test`: chỉ máy Code Runner có `--allow-code` và Docker nhận; người bấm cần `dev.write` và quyền chạy mã `infra.code`. MARIS không bao giờ tự chạy mã của kho
+- Worker chạy từng bước trong container Docker mới: người dùng không đặc quyền, bỏ hết Linux capability, hệ thống file chỉ đọc, tối đa 4 GB RAM, 2 CPU, 2048 tiến trình; mã nguồn nằm trong ổ đĩa Docker riêng của lần chạy, không phải thư mục của máy. Bước kiểm thử không có Internet (chỉ thấy postgres/redis của lần chạy qua mạng nội bộ). Dừng ở bước lỗi đầu tiên, giữ phần cuối phần in ra, xóa container, mạng và ổ đĩa khi xong
+- Error Center: đọc lỗi từ phần in ra (TypeScript, ESLint, Jest/Vitest, pytest, Python traceback, dạng `file:dòng:cột: error`), kèm file và dòng. Trang Error Center gom lỗi của lần chạy gần nhất chưa đạt ở mọi nhánh đang mở. Nút “Giao AI sửa các lỗi này” điền sẵn việc cho AI lập trình
+- AI lập trình có thao tác `test` khi kho có cấu hình kiểm thử và người giao việc có quyền chạy mã: AI chạy kiểm thử, đọc lỗi, sửa rồi chạy lại trước khi xong. AI chờ máy Code Runner nhận việc tối đa 2 phút
+- Audit: `dev.test_profile_saved`, `dev.test_started`, `dev.test_cancelled`, `dev.test_finished`
+- API: `GET|PUT /dev/repos/:id/test-profile`, `GET|POST /dev/workspaces/:id/test-runs`, `GET /dev/test-runs/:id`, `POST /dev/test-runs/:id/cancel`, `GET /dev/errors`; Worker: `GET /agent/jobs/:id/workspace` (bản chụp .tar.gz, chỉ máy đang chạy việc đó)
+- Web: phần “Kiểm thử” ở trang kho, tab “Kiểm thử” trong nhánh làm việc (chạy, xem từng bước, lỗi, dừng, giao AI sửa), trang Error Center (`/dev/errors`)
+- Giới hạn: chỉ 4 ảnh Docker có sẵn và 2 dịch vụ; bản chụp tối đa 300 MB; bước cài đặt dùng Internet thì không thấy postgres/redis; chưa có bộ nhớ đệm thư viện giữa các lần chạy (mỗi lần cài lại); chưa chạy kiểm thử tự động khi commit
+
+## Sprint 36 – Universal Coding Engine: AI lập trình trong nhánh riêng (Giai đoạn 10, đã merge)
 
 - Migration `0035`: `dev.tasks` (việc giao cho AI: chế độ, AI lập trình, AI kiểm tra, giới hạn lượt và chi phí, kết quả, nhận xét kiểm tra), `dev.task_steps` (nhật ký từng bước, chỉ thêm), cột `ai.provider_calls.dev_task_id`. Chỉ một việc đang chạy trong một nhánh làm việc (chỉ mục duy nhất): AI làm song song phải ở nhánh làm việc riêng
 - Universal Coding Engine (Phần 29, 31): AI trả lời từng lượt bằng một đối tượng JSON với các thao tác đọc thư mục, đọc file (theo dòng), tìm trong mã, tạo/ghi đè file, sửa đúng một đoạn, xóa file, xong. Mọi thao tác đi qua Git Manager của Sprint 35 (kiểm tra đường dẫn, chỉ trong worktree của nhánh `maris/...`). AI không commit, không đẩy, không chạy lệnh; phải đọc file trước khi ghi đè. Lỗi AI tự sửa được (đường dẫn sai, đoạn sửa không khớp) trả lại cho AI làm kết quả

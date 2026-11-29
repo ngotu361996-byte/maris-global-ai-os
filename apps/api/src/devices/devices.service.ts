@@ -11,6 +11,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzl
 import { schema, uuidv7 } from '@maris/db';
 import {
   HEARTBEAT_INTERVAL_SEC,
+  isCodeJobKind,
   metricAlerts,
   metricWarnings,
   OFFLINE_AFTER_SEC,
@@ -449,7 +450,7 @@ export class DevicesService {
                   (c) =>
                     (WORKER_JOB_KINDS as readonly string[]).includes(c) &&
                     // Code runs only on devices an admin registered as Code Runner.
-                    (c !== 'code.run' || row.kind === 'code_runner'),
+                    (!isCodeJobKind(c) || row.kind === 'code_runner'),
                 ),
               }
             : {}),

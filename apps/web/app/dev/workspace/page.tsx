@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { DevCommit, DevDiffResponse, DevFile, DevPushResponse, DevSearchResponse, DevTreeEntry, DevTreeResponse, DevWorkspaceDetail } from '@maris/contracts';
 import { when } from '@/components/finance';
 import { DevCoding } from '@/components/DevCoding';
+import { DevTests } from '@/components/DevTests';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -104,7 +105,8 @@ export default function WorkspacePage() {
   const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [ws, setWs] = useState<DevWorkspaceDetail | null>(null);
-  const [tab, setTab] = useState<'ai' | 'code' | 'diff' | 'log'>('code');
+  const [tab, setTab] = useState<'ai' | 'code' | 'test' | 'diff' | 'log'>('code');
+  const [prefill, setPrefill] = useState<{ text: string; at: number } | null>(null);
   const [file, setFile] = useState<DevFile | null>(null);
   const [text, setText] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -117,7 +119,11 @@ export default function WorkspacePage() {
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  useEffect(() => setId(new URLSearchParams(window.location.search).get('id')), []);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    setId(q.get('id'));
+    if (q.get('tab') === 'test') setTab('test');
+  }, []);
   const load = useCallback(() => {
     if (!id) return;
     api<DevWorkspaceDetail>(`/dev/workspaces/${id}`)
@@ -281,6 +287,7 @@ export default function WorkspacePage() {
               [
                 ['ai', 'AI lập trình'],
                 ['code', 'Mã nguồn'],
+                ['test', 'Kiểm thử'],
                 ['diff', `Thay đổi${changes ? ` (${changes} chưa commit)` : ''}`],
                 ['log', `Lịch sử (${ws.commits.length})`],
               ] as const
@@ -294,9 +301,21 @@ export default function WorkspacePage() {
           {tab === 'ai' && id && (
             <DevCoding
               wsId={id}
+              prefill={prefill}
               onChanged={() => {
                 load();
                 setTreeKey(String(Date.now()));
+              }}
+            />
+          )}
+
+          {tab === 'test' && id && ws && (
+            <DevTests
+              wsId={id}
+              repoId={ws.repoId}
+              onFix={(text) => {
+                setPrefill({ text, at: Date.now() });
+                setTab('ai');
               }}
             />
           )}

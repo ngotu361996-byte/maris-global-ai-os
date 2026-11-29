@@ -491,7 +491,7 @@ test('video jobs run FFmpeg: cut, resize, logo, voice-over and a cover picture',
     timeoutSec: 600,
     report: () => {},
     downloadTo: async (what, dest) => {
-      const id = 'assetId' in what ? what.assetId : what.itemId;
+      const id = 'assetId' in what ? what.assetId : 'itemId' in what ? what.itemId : 'workspace';
       got.push(id);
       copyFileSync(id === input.assetId ? src : id === input.logoAssetId ? logo : voice, dest);
       return statSync(dest).size;
@@ -569,4 +569,107 @@ test('video jobs run FFmpeg: cut, resize, logo, voice-over and a cover picture',
     ),
     (e: unknown) => e instanceof JobError && e.code === 'MEDIA_VIDEO_INVALID',
   );
+});
+
+test('test runs: steps have no Internet, no capabilities, an unprivileged user and limits', async () => {
+  const { runNames, stepArgs, unpackArgs, serviceArgs } = await import('./devtest');
+  const { devTestProfileSchema } = await import('@maris/contracts');
+  const n = runNames('abc');
+  const p = devTestProfileSchema.parse({
+    image: 'node:22',
+    setup: 'corepack pnpm install',
+    steps: [{ name: 'Kiểm thử', command: 'corepack pnpm test' }],
+    env: { NODE_ENV: 'test', HOME: '/etc' },
+    services: ['postgres'],
+  });
+  const pair = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const step = stepArgs(n, p, 1, 'corepack pnpm test', 'none');
+  assert.equal(pair(step, '--network'), 'none');
+  assert.ok(step.includes('--read-only') && step.includes('--rm'));
+  assert.equal(pair(step, '--cap-drop'), 'ALL');
+  assert.equal(pair(step, '--security-opt'), 'no-new-privileges');
+  assert.equal(pair(step, '--user'), '65534:65534');
+  assert.equal(pair(step, '--memory'), pair(step, '--memory-swap'));
+  assert.ok(!step.includes('--privileged') && !step.some((a) => a.includes('docker.sock')));
+  // Only the run's own volumes are mounted, never a folder of this machine.
+  const mounts = step.filter((_, i) => step[i - 1] === '-v');
+  assert.deepEqual(mounts, [`${n.work}:/work`, `${n.home}:/home/runner`]);
+  assert.ok(step.includes('NODE_ENV=test'));
+  assert.ok(step.includes('HOME=/home/runner') && !step.includes('HOME=/etc'), 'HOME stays on the run volume');
+  assert.deepEqual(step.slice(-3), ['node:22', '-c', 'corepack pnpm test']);
+  assert.equal(pair(stepArgs(n, p, 1, 'x', 'internal'), '--network'), n.network);
+  assert.equal(pair(stepArgs(n, p, 1, 'x', 'internet'), '--network'), 'bridge');
+  const unpack = unpackArgs(n, 'node:22');
+  assert.equal(pair(unpack, '--network'), 'none');
+  assert.equal(pair(unpack, '--cap-drop'), 'ALL');
+  const svc = serviceArgs(n, 'postgres');
+  assert.equal(pair(svc, '--network'), n.network);
+  assert.equal(pair(svc, '--network-alias'), 'postgres');
+  assert.ok(!svc.includes('-p') && !svc.includes('--publish'), 'services are not reachable from outside');
+});
+
+test('test runs: output is cleaned and fits the result limit, the failing step keeping the most', async () => {
+  const { cleanOutput, fitOutputs } = await import('./devtest');
+  const { JOB_RESULT_MAX_BYTES } = await import('@maris/contracts');
+  assert.equal(cleanOutput('\u001b[31merror\u001b[0m\r\nok\u0007'), 'error\nok');
+  const big = (c: string) => `${c.repeat(99_000)}END`;
+  const base = { phase: 'step' as const, timedOut: false, skipped: false, durationMs: 1, truncated: false };
+  const steps = fitOutputs([
+    { ...base, name: 'build', exitCode: 0, output: big('a') },
+    { ...base, name: 'test', exitCode: 1, output: big('"\n') },
+    { ...base, name: 'lint', exitCode: null, skipped: true, output: '' },
+  ]);
+  assert.ok(Buffer.byteLength(JSON.stringify({ steps })) < JOB_RESULT_MAX_BYTES);
+  assert.ok(steps[1]!.output.endsWith('END') && steps[1]!.truncated, 'keeps the end of the output');
+  assert.ok(steps[1]!.output.length > steps[0]!.output.length);
+});
+
+test('a test run unpacks the snapshot, runs the steps in Docker and stops at the first failure', async (t) => {
+  const { dockerAvailable } = await import('./sandbox');
+  if (!(await dockerAvailable())) return t.skip('Docker không chạy trên máy này');
+  const { execFileSync } = await import('node:child_process');
+  if (!execFileSync('docker', ['images', '-q', 'node:22-alpine']).toString().trim())
+    return t.skip('Chưa có ảnh node:22-alpine');
+  const { mkdtempSync, writeFileSync, copyFileSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runDevTest } = await import('./devtest');
+  const { devTestProfileSchema } = await import('@maris/contracts');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-devtest-'));
+  writeFileSync(join(dir, 'a.js'), "console.log('hello from', process.getuid()); require('fs').writeFileSync('out.txt', 'x');\n");
+  const tgz = join(tmpdir(), `${Date.now()}-ws.tar.gz`);
+  execFileSync('tar', ['-czf', tgz, '-C', dir, '.']);
+  const profile = devTestProfileSchema.parse({
+    image: 'node:22-alpine',
+    setup: null,
+    steps: [
+      { name: 'chạy', command: 'node a.js && cat out.txt' },
+      { name: 'mạng', command: "node -e \"require('http').get('http://example.com',()=>process.exit(0)).on('error',e=>{console.error('NET',e.code);process.exit(3)})\"" },
+      { name: 'không chạy', command: 'echo never' },
+    ],
+    stepMinutes: 1,
+  });
+  const notes: string[] = [];
+  const r = await runDevTest(
+    { runId: '00000000-0000-0000-0000-000000000000', profile },
+    {
+      signal: new AbortController().signal,
+      report: (_p, note) => note && notes.push(note),
+      downloadWorkspace: async (dest) => {
+        copyFileSync(tgz, dest);
+        return statSync(dest).size;
+      },
+    },
+  );
+  const [prep, run, net, skipped] = r.steps;
+  assert.equal(prep!.phase, 'services');
+  assert.equal(prep!.exitCode, 0, prep!.output);
+  assert.equal(run!.exitCode, 0, run!.output);
+  assert.match(run!.output, /hello from 65534/);
+  assert.equal(net!.exitCode, 3, 'no Internet in a test step');
+  assert.match(net!.output, /NET/);
+  assert.equal(skipped!.skipped, true);
+  // Nothing is left behind.
+  const left = execFileSync('docker', ['volume', 'ls', '-q', '--filter', 'name=maris-test-']).toString().trim();
+  assert.equal(left, '');
 });

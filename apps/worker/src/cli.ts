@@ -11,7 +11,7 @@ const HELP = `MARIS Worker ${AGENT_VERSION}
   pair "<chuỗi ghép nối>" --server <địa chỉ MARIS>   Ghép nối máy này (chuỗi dùng được một lần)
   run                                                Chạy, báo cáo tài nguyên mỗi ${HEARTBEAT_INTERVAL_SEC} giây và nhận việc
   run --monitor-only                                 Chỉ báo cáo tài nguyên, không nhận việc
-  run --allow-code                                   Nhận cả việc chạy mã trong sandbox Docker
+  run --allow-code                                   Nhận cả việc chạy mã và kiểm thử trong sandbox Docker
                                                      (chỉ trên máy Code Runner, cần Docker đang chạy)
   status                                             Xem máy này đã ghép nối với đâu
 
@@ -20,8 +20,9 @@ nó chỉ làm các loại việc có sẵn trong chương trình (kiểm tra m�
 xử lý video bằng FFmpeg, việc thử). Việc xử lý ảnh và video chỉ tải được đúng tệp, logo và giọng
 đọc của việc đó, khi máy này đang làm việc đó. Xử lý video cần FFmpeg trên máy
 (Windows: winget install --id Gyan.FFmpeg -e; hoặc đặt FFMPEG_PATH tới ffmpeg.exe).
-Mã chỉ chạy khi chủ máy thêm --allow-code, và luôn chạy trong container Docker không mạng,
-không ghi được đĩa của máy, giới hạn RAM, CPU và thời gian.`;
+Mã chỉ chạy khi chủ máy thêm --allow-code (chạy mã, kiểm thử kho mã nguồn của AI Development
+Studio), và luôn chạy trong container Docker không ghi được đĩa của máy, giới hạn RAM, CPU và thời
+gian, không có mạng (riêng bước cài đặt của kiểm thử được ra Internet khi cấu hình cho phép).`;
 
 const time = () => new Date().toLocaleTimeString();
 const say = (msg: string) => console.log(`[${time()}] ${msg}`);

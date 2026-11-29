@@ -31,6 +31,7 @@ const ACTION_LABEL: Record<DevStepAction, string> = {
   write: 'Ghi file',
   edit: 'Sửa file',
   delete: 'Xóa file',
+  test: 'Chạy kiểm thử',
   finish: 'Xong',
   review: 'Kiểm tra chéo',
   invalid: 'Trả lời sai định dạng',
@@ -44,7 +45,7 @@ const active = (t: DevTask) => t.status === 'queued' || t.status === 'running';
  * Universal Coding Engine in a workspace (spec Part 29): give an AI a job, optionally with a
  * second AI that checks the change; follow every step; carry unfinished work on with another AI.
  */
-export function DevCoding({ wsId, onChanged }: { wsId: string; onChanged: () => void }) {
+export function DevCoding({ wsId, onChanged, prefill }: { wsId: string; onChanged: () => void; prefill?: { text: string; at: number } | null }) {
   const [ai, setAi] = useState<DevAiOption[] | null>(null);
   const [tasks, setTasks] = useState<DevTask[] | null>(null);
   const [open, setOpen] = useState<DevTaskDetail | null>(null);
@@ -76,6 +77,10 @@ export function DevCoding({ wsId, onChanged }: { wsId: string; onChanged: () => 
         }),
     [wsId],
   );
+  // "Giao AI sửa" from the test tab fills in the instruction.
+  useEffect(() => {
+    if (prefill) setForm((f) => ({ ...f, instruction: prefill.text }));
+  }, [prefill]);
   const loadOne = useCallback((id: string) => api<DevTaskDetail>(`/dev/tasks/${id}`).then(setOpen).catch(() => undefined), []);
 
   useEffect(() => {
@@ -258,7 +263,7 @@ export function DevCoding({ wsId, onChanged }: { wsId: string; onChanged: () => 
               </label>
             </div>
             <p className="text-xs text-muted">
-              AI chỉ đọc, tìm và sửa file trong nhánh này. AI không commit, không đẩy code và không chạy lệnh. Xong việc, bạn xem tab Thay đổi rồi tự commit.
+              AI chỉ đọc, tìm và sửa file trong nhánh này. AI không commit, không đẩy code và không chạy lệnh tùy ý; nếu kho có cấu hình kiểm thử và bạn có quyền chạy mã, AI được chạy kiểm thử của kho trên máy Code Runner. Xong việc, bạn xem tab Thay đổi rồi tự commit.
             </p>
             <div>
               <button className={btnCls} disabled={busy || !ai?.length}>
@@ -328,7 +333,7 @@ function TaskView({ t, onStop, onContinue, canContinue }: { t: DevTaskDetail; on
           <p className="mt-1 text-xs text-muted">
             {DEV_TASK_MODE_LABEL[t.mode]} · AI lập trình {aiLabel(t.coder)}
             {t.reviewer ? ` · AI kiểm tra ${aiLabel(t.reviewer)}` : ''}
-            {t.failover ? ' · có dự phòng' : ''} · {t.stepsTaken}/{t.maxSteps} lượt · {t.costUsd.toFixed(3)}/{t.maxCostUsd} USD · {when(t.createdAt)}
+            {t.failover ? ' · có dự phòng' : ''}{t.canTest ? ' · được chạy kiểm thử' : ''} · {t.stepsTaken}/{t.maxSteps} lượt · {t.costUsd.toFixed(3)}/{t.maxCostUsd} USD · {when(t.createdAt)}
           </p>
         </div>
         {active(t) ? (

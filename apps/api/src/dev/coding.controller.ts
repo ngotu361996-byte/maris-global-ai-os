@@ -40,7 +40,7 @@ export class CodingController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(devTaskCreateSchema)) body: DevTaskCreateInput,
   ): Promise<DevTask> {
-    return this.coding.create(ctxOf(u, t, req), id, body);
+    return this.coding.create(ctxOf(u, t, req), id, body, t.permissions.has('infra.code'));
   }
 
   @Get('tasks/:id')

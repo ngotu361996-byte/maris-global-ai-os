@@ -9,6 +9,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, sql, type SQL } from 'drizzle-
 import { schema, uuidv7 } from '@maris/db';
 import {
   CODE_RUNNER_KINDS,
+  isCodeJobKind,
   isInternalJobKind,
   JOB_LEASE_SEC,
   JOB_POLL_SEC,
@@ -144,7 +145,7 @@ export class WorkerJobsService {
         code: 'JOB_INPUT_INVALID',
         message: `Ô nhập không hợp lệ: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ')}`,
       });
-    const isCode = body.kind === 'code.run';
+    const isCode = isCodeJobKind(body.kind);
     let codeMeta: Record<string, unknown> = {};
     if (isCode) {
       if (!opts.canRunCode)
@@ -152,19 +153,23 @@ export class WorkerJobsService {
           code: 'PERMISSION_DENIED',
           message: 'Thiếu quyền infra.code',
         });
-      if (body.timeoutSec !== undefined && body.timeoutSec > SANDBOX_LIMITS.maxTimeoutSec)
+      if (body.kind === 'code.run' && body.timeoutSec !== undefined && body.timeoutSec > SANDBOX_LIMITS.maxTimeoutSec)
         throw new BadRequestException({
           code: 'JOB_INPUT_INVALID',
           message: `Chạy mã tối đa ${SANDBOX_LIMITS.maxTimeoutSec} giây`,
         });
       // Code runs only on Code Runner machines, whatever the request asked for.
       body.targetKinds = [...CODE_RUNNER_KINDS];
-      const input = parsed.data as { language: string; code: string };
-      codeMeta = {
-        language: input.language,
-        codeSha256: createHash('sha256').update(input.code).digest('hex'),
-        codeChars: input.code.length,
-      };
+      if (body.kind === 'code.run') {
+        const input = parsed.data as { language: string; code: string };
+        codeMeta = {
+          language: input.language,
+          codeSha256: createHash('sha256').update(input.code).digest('hex'),
+          codeChars: input.code.length,
+        };
+      } else {
+        codeMeta = { runId: (parsed.data as { runId: string }).runId };
+      }
     }
     {
       if (body.targetDeviceId) {
@@ -309,7 +314,7 @@ export class WorkerJobsService {
       await sweep(tx, d.tenantId);
       const kinds = isCodeRunner(d.kind)
         ? d.capabilities
-        : d.capabilities.filter((c) => c !== 'code.run');
+        : d.capabilities.filter((c) => !isCodeJobKind(c));
       if (d.status !== 'active' || d.maxJobs === 0 || kinds.length === 0) return none;
       const [{ n }] = (await tx
         .select({ n: sql<number>`count(*)::int` })

@@ -39,6 +39,7 @@ Worker chỉ làm các loại việc có sẵn trong chương trình, không ch�
 | Xử lý ảnh | Đổi cỡ, gắn logo, chỉnh ảnh cho ảnh trong Kho nội dung gốc (thư viện sharp, có sẵn) |
 | Xử lý video | Cắt đoạn, đổi tỉ lệ khung hình, gắn logo, giảm nhiễu, tăng nét, lồng giọng đọc, làm ảnh bìa. Cần FFmpeg: trên Windows chạy `winget install --id Gyan.FFmpeg -e` rồi mở lại cửa sổ (hoặc đặt `FFMPEG_PATH` tới `ffmpeg.exe`) |
 | Chạy mã trong sandbox | Chạy Python hoặc Node.js trong container Docker cách ly. Chỉ trên máy Code Runner có `--allow-code` (xem bên dưới) |
+| Kiểm thử kho mã nguồn | Chạy cài đặt, build và kiểm thử của một nhánh làm việc trong AI Development Studio, trong Docker. Chỉ trên máy Code Runner có `--allow-code` (xem bên dưới) |
 
 Giao việc ở **Hạ tầng → Việc của Worker**. Máy nhận việc khi đang hoạt động, còn chỗ trống, RAM và ổ đĩa chưa đầy. Máy tắt hay mất mạng quá 60 giây thì việc tự chuyển sang máy khác, tối đa 3 lần. Bấm Ctrl+C khi đang chạy việc thì việc cũng được trả về hàng đợi.
 
@@ -57,6 +58,12 @@ pnpm worker run --allow-code
 Lần đầu Worker tải hai ảnh `python:3.12-alpine` và `node:22-alpine` (khoảng 100 MB). Dòng “Nhận các loại việc” có `code.run` là sẵn sàng.
 
 Mỗi lần chạy là một container mới, xóa ngay khi xong: không có mạng, không đọc hay ghi được file của máy, tối đa 256 MB RAM, 1 nhân CPU, 64 tiến trình, quá giờ thì bị dừng. Chỉ người có quyền “chạy mã” (`infra.code`, mặc định chủ và quản trị) mới giao được việc này.
+
+### Kiểm thử kho mã nguồn (`dev.test`)
+
+Cùng máy Code Runner đó cũng nhận việc kiểm thử của AI Development Studio (dòng “Nhận các loại việc” có `dev.test`). Worker tải bản chụp nhánh làm việc từ MARIS, giải nén vào một ổ đĩa Docker riêng (không phải thư mục của máy), rồi chạy lệnh cài đặt và các bước trong container: người dùng không đặc quyền, không Linux capability, tối đa 4 GB RAM, 2 CPU. Bước kiểm thử không có Internet; nếu cấu hình có PostgreSQL hoặc Redis, chúng chạy trong mạng nội bộ của lần chạy (tên máy `postgres`, `redis`). Xong thì xóa hết container, mạng và ổ đĩa.
+
+Lần đầu Worker tải ảnh Docker của cấu hình (ví dụ `node:22`, khoảng 400 MB; `postgres:16-alpine`, `redis:7-alpine`). Nên để trống ít nhất 10 GB ổ đĩa cho Docker.
 
 ## Địa chỉ máy chủ
 

@@ -29,6 +29,7 @@ export const codingActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('write'), thought, path: path.min(1), content: z.string().max(1_000_000) }),
   z.object({ action: z.literal('edit'), thought, path: path.min(1), old: z.string().min(1).max(200_000), new: z.string().max(200_000) }),
   z.object({ action: z.literal('delete'), thought, path: path.min(1) }),
+  z.object({ action: z.literal('test'), thought }),
   z.object({ action: z.literal('finish'), thought, summary: z.string().trim().min(1).max(8000) }),
 ]);
 export type CodingAction = z.infer<typeof codingActionSchema>;
@@ -140,13 +141,17 @@ export interface CoderContext {
   baseBranch: string;
   maxSteps: number;
   docs: PromptDoc[];
+  /** The tests of the repository can be run (a test profile is set and the creator may run code). */
+  canTest?: boolean;
 }
 
 export function coderSystemPrompt(c: CoderContext): string {
   return [
     SAFETY,
     `Bạn làm việc trong một nhánh làm việc riêng (Git worktree) tên ${c.branch}, tạo từ nhánh ${c.baseBranch}. Bạn không sửa được nhánh chính hay bản MARIS đang chạy.`,
-    'Bạn chỉ có các thao tác dưới đây. Bạn không chạy lệnh, không commit và không đẩy code: người dùng sẽ xem lại thay đổi rồi tự commit.',
+    c.canTest
+      ? 'Bạn chỉ có các thao tác dưới đây. Bạn không tự chạy lệnh tuỳ ý, không commit và không đẩy code: người dùng sẽ xem lại thay đổi rồi tự commit. Thao tác test chạy các lệnh kiểm thử đã cài sẵn cho kho trong một máy Code Runner tách biệt.'
+      : 'Bạn chỉ có các thao tác dưới đây. Bạn không chạy lệnh, không commit và không đẩy code: người dùng sẽ xem lại thay đổi rồi tự commit.',
     [
       'Mỗi lượt, trả lời đúng MỘT đối tượng JSON và không có chữ nào khác ngoài nó. Các dạng:',
       '{"thought": "bạn định làm gì", "action": "tree", "path": "thư mục, \\"\\" là thư mục gốc"}',
@@ -155,6 +160,7 @@ export function coderSystemPrompt(c: CoderContext): string {
       '{"thought": "...", "action": "write", "path": "...", "content": "toàn bộ nội dung file"}   (tạo file mới, hoặc ghi đè file bạn đã đọc)',
       '{"thought": "...", "action": "edit", "path": "...", "old": "đoạn cũ, khớp đúng một chỗ", "new": "đoạn mới"}',
       '{"thought": "...", "action": "delete", "path": "..."}',
+      ...(c.canTest ? ['{"thought": "...", "action": "test"}   (chạy cài đặt, build và kiểm thử của kho; có thể mất vài phút)'] : []),
       '{"thought": "...", "action": "finish", "summary": "đã đổi gì, ở file nào, người dùng cần kiểm tra gì"}',
     ].join('\n'),
     [
@@ -162,6 +168,7 @@ export function coderSystemPrompt(c: CoderContext): string {
       '1. Đọc tài liệu dự án bên dưới và làm theo quy ước của dự án.',
       '2. Tìm hiểu mã liên quan trước khi sửa. Phải đọc file trước khi ghi đè; với file lớn, dùng edit.',
       '3. Chỉ thay đổi những gì việc này cần. Giữ phong cách mã sẵn có. Cập nhật hoặc thêm kiểm thử khi hợp lý.',
+      ...(c.canTest ? ['Trước khi finish, dùng test để chạy kiểm thử; nếu có lỗi, sửa rồi chạy lại. Mỗi lần test tốn thời gian, đừng chạy khi chưa thay đổi gì.'] : []),
       `4. Bạn có tối đa ${c.maxSteps} lượt. Khi xong (hoặc không thể làm), dùng finish và nói rõ điều chưa làm được.`,
       'Đường dẫn luôn tính từ thư mục gốc của kho, dùng dấu /.',
     ].join('\n'),
