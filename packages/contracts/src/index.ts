@@ -31,3 +31,4 @@ export * from './web';
 export * from './ads-multi';
 export * from './finance';
 export * from './dashboard';
+export * from './dev';

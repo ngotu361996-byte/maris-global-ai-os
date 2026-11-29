@@ -109,6 +109,14 @@ const envSchema = z.object({
   TIKTOK_BUSINESS_URL: z.string().url().default('https://business-api.tiktok.com'),
   // Minutes between automatic reads of Google Ads and TikTok Ads accounts; 0 reads only on request.
   ADS_SYNC_MIN: z.coerce.number().int().min(0).max(1440).default(60),
+  // AI Development Studio: where repositories and workspaces are kept. Never the folder MARIS runs from.
+  DEV_WORKSPACE_DIR: z.string().min(1).default('./data/dev'),
+  GIT_PATH: z.string().min(1).default('git'),
+  // Allow cloning from private networks and plain http (a Git server in the office LAN, tests). Off by default (SSRF).
+  DEV_GIT_ALLOW_PRIVATE_URLS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   NODE_ENV: z.string().default('development'),
 });
 
