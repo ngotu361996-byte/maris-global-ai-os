@@ -183,3 +183,120 @@ export interface DevPushResponse {
   branch: string;
   commit: string;
 }
+
+// ------------------------------------------------------------------------------------------
+// Sprint 36: Universal Coding Engine (spec Part 29, 31). An AI works on one workspace, by
+// reading, searching and changing its files only; a second AI can check the change.
+
+export const DEV_TASK_LIMITS = {
+  maxSteps: 100,
+  defaultSteps: 30,
+  maxCostUsd: 50,
+  defaultCostUsd: 2,
+  /** Times the reviewer can send the change back to the coder. */
+  reviewRounds: 2,
+} as const;
+
+export type DevTaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+export type DevTaskMode = 'single' | 'dual';
+export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'finish' | 'review' | 'invalid' | 'error';
+
+export const DEV_TASK_STATUS_LABEL: Record<DevTaskStatus, string> = {
+  queued: 'Đang chờ',
+  running: 'Đang làm',
+  completed: 'Xong',
+  failed: 'Lỗi',
+  cancelled: 'Đã dừng',
+};
+
+export const DEV_TASK_MODE_LABEL: Record<DevTaskMode, string> = {
+  single: 'Một AI',
+  dual: 'Hai AI (một AI viết, một AI kiểm tra chéo)',
+};
+
+const devTaskAiSchema = z.object({
+  providerId: z.string().uuid(),
+  /** Empty: the provider's default model. */
+  model: z.string().trim().min(1).max(200).optional(),
+});
+
+export const devTaskCreateSchema = z
+  .object({
+    instruction: z.string().trim().min(1).max(8000),
+    mode: z.enum(['single', 'dual']).default('single'),
+    coder: devTaskAiSchema,
+    reviewer: devTaskAiSchema.optional(),
+    /** When the coder's AI fails, carry on with the other enabled AIs. */
+    failover: z.boolean().default(false),
+    maxSteps: z.number().int().min(1).max(DEV_TASK_LIMITS.maxSteps).default(DEV_TASK_LIMITS.defaultSteps),
+    maxCostUsd: z.number().positive().max(DEV_TASK_LIMITS.maxCostUsd).default(DEV_TASK_LIMITS.defaultCostUsd),
+    /** An earlier task of the same workspace that this one carries on (often with another AI). */
+    continueFrom: z.string().uuid().optional(),
+  })
+  .refine((v) => (v.mode === 'dual') === !!v.reviewer, { message: 'Chế độ hai AI cần chọn AI kiểm tra', path: ['reviewer'] });
+export type DevTaskCreateInput = z.input<typeof devTaskCreateSchema>;
+
+export interface DevTaskAi {
+  providerId: string;
+  model: string;
+  /** The provider's name, when it still exists. */
+  name: string | null;
+}
+
+export interface DevTaskReview {
+  verdict: 'approve' | 'changes';
+  notes: string;
+}
+
+export interface DevTask {
+  id: string;
+  workspaceId: string;
+  instruction: string;
+  mode: DevTaskMode;
+  coder: DevTaskAi;
+  reviewer: DevTaskAi | null;
+  failover: boolean;
+  continueFrom: string | null;
+  status: DevTaskStatus;
+  stage: string;
+  summary: string | null;
+  review: DevTaskReview | null;
+  rounds: number;
+  stepsTaken: number;
+  maxSteps: number;
+  maxCostUsd: number;
+  costUsd: number;
+  errorCode: string | null;
+  createdBy: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface DevTaskStep {
+  seq: number;
+  role: 'coder' | 'reviewer';
+  providerId: string | null;
+  model: string | null;
+  action: DevStepAction;
+  path: string | null;
+  thought: string | null;
+  observation: string | null;
+  ok: boolean;
+  costUsd: number | null;
+  createdAt: string;
+}
+
+export interface DevTaskDetail extends DevTask {
+  steps: DevTaskStep[];
+}
+
+/** An AI the studio can use: an enabled AI Provider. */
+export interface DevAiOption {
+  providerId: string;
+  name: string;
+  kind: string;
+  defaultModel: string;
+  /** Enabled models from the Model Registry for this provider. */
+  models: string[];
+}

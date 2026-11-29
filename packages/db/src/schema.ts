@@ -232,6 +232,8 @@ export const aiProviderCalls = ai.table('provider_calls', {
   contentItemId: uuid('content_item_id'),
   /** An AI reply suggestion for an inbox conversation. */
   metaThreadId: uuid('meta_thread_id'),
+  /** A coding task of the AI Development Studio. */
+  devTaskId: uuid('dev_task_id'),
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
@@ -1983,4 +1985,61 @@ export const devWorkspaces = dev.table('workspaces', {
   createdBy: uuid('created_by').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
   closedAt: ts('closed_at'),
+});
+
+export interface DevTaskAi {
+  providerId: string;
+  model: string;
+}
+export interface DevTaskReview {
+  verdict: 'approve' | 'changes';
+  notes: string;
+}
+export type DevTaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export const devTasks = dev.table('tasks', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  workspaceId: uuid('workspace_id').notNull(),
+  instruction: text('instruction').notNull(),
+  mode: text('mode').$type<'single' | 'dual'>().notNull(),
+  coder: jsonb('coder').$type<DevTaskAi>().notNull(),
+  reviewer: jsonb('reviewer').$type<DevTaskAi>(),
+  failover: boolean('failover').notNull().default(false),
+  continueFrom: uuid('continue_from'),
+  status: text('status').$type<DevTaskStatus>().notNull(),
+  stage: text('stage').notNull().default(''),
+  summary: text('summary'),
+  review: jsonb('review').$type<DevTaskReview>(),
+  rounds: integer('rounds').notNull().default(1),
+  stepsTaken: integer('steps_taken').notNull().default(0),
+  maxSteps: integer('max_steps').notNull(),
+  maxCostUsd: numeric('max_cost_usd', { precision: 10, scale: 4 }).notNull(),
+  costUsd: numeric('cost_usd', { precision: 14, scale: 6 }).notNull().default('0'),
+  errorCode: text('error_code'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  startedAt: ts('started_at'),
+  finishedAt: ts('finished_at'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export type DevStepAction = 'tree' | 'read' | 'search' | 'write' | 'edit' | 'delete' | 'finish' | 'review' | 'invalid' | 'error';
+
+export const devTaskSteps = dev.table('task_steps', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  taskId: uuid('task_id').notNull(),
+  seq: integer('seq').notNull(),
+  role: text('role').$type<'coder' | 'reviewer'>().notNull(),
+  providerId: uuid('provider_id'),
+  model: text('model'),
+  action: text('action').$type<DevStepAction>().notNull(),
+  path: text('path'),
+  thought: text('thought'),
+  raw: text('raw'),
+  observation: text('observation'),
+  ok: boolean('ok').notNull(),
+  costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+  createdAt: ts('created_at').notNull().defaultNow(),
 });

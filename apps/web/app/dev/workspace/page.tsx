@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { DevCommit, DevDiffResponse, DevFile, DevPushResponse, DevSearchResponse, DevTreeEntry, DevTreeResponse, DevWorkspaceDetail } from '@maris/contracts';
 import { when } from '@/components/finance';
+import { DevCoding } from '@/components/DevCoding';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -103,7 +104,7 @@ export default function WorkspacePage() {
   const router = useRouter();
   const [id, setId] = useState<string | null>(null);
   const [ws, setWs] = useState<DevWorkspaceDetail | null>(null);
-  const [tab, setTab] = useState<'code' | 'diff' | 'log'>('code');
+  const [tab, setTab] = useState<'ai' | 'code' | 'diff' | 'log'>('code');
   const [file, setFile] = useState<DevFile | null>(null);
   const [text, setText] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -278,6 +279,7 @@ export default function WorkspacePage() {
           <div className="mb-2 flex flex-wrap gap-1 text-sm" role="tablist">
             {(
               [
+                ['ai', 'AI lập trình'],
                 ['code', 'Mã nguồn'],
                 ['diff', `Thay đổi${changes ? ` (${changes} chưa commit)` : ''}`],
                 ['log', `Lịch sử (${ws.commits.length})`],
@@ -288,6 +290,16 @@ export default function WorkspacePage() {
               </button>
             ))}
           </div>
+
+          {tab === 'ai' && id && (
+            <DevCoding
+              wsId={id}
+              onChanged={() => {
+                load();
+                setTreeKey(String(Date.now()));
+              }}
+            />
+          )}
 
           {tab === 'code' && (
             <div className="grid gap-2 md:grid-cols-[15rem_minmax(0,1fr)] [&>*]:min-w-0">
