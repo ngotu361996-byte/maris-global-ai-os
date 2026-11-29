@@ -29,6 +29,8 @@ try {
   $p = Start-Process (Join-Path $Dir "MARIS-Worker-Setup-$Version.exe") -ArgumentList '/S', '/SERVER=http://127.0.0.1:8787', '/PAIRING=maris1.thu-nghiem', '/AUTOSTART=1' -Wait -PassThru
   $inst = Join-Path $env:LOCALAPPDATA 'Programs\MARIS Worker'
   if ($p.ExitCode -ne 0) {
+    Write-Host 'Installer pairing log:'
+    Get-Content "$inst\ghep-noi-loi.txt" -ErrorAction SilentlyContinue
     Write-Host 'Pairing by hand, to show why:'
     & "$inst\node\node.exe" "$inst\app\dist\cli.js" pair maris1.thu-nghiem --server http://127.0.0.1:8787
   }

@@ -190,6 +190,7 @@ Section "Install"
     StrCpy $Paired "1"
   ${EndIf}
   ${If} $Pairing != ""
+    Delete "$INSTDIR\ghep-noi-loi.txt"
     DetailPrint "Ghép nối với $Server ..."
     nsExec::ExecToStack '"$INSTDIR\node\node.exe" "$INSTDIR\app\dist\cli.js" pair "$Pairing" --server "$Server"'
     Pop $0
@@ -198,6 +199,10 @@ Section "Install"
     ${If} $0 == "0"
       StrCpy $Paired "1"
     ${Else}
+      ; Kept for silent installs (/S): why pairing failed.
+      FileOpen $2 "$INSTDIR\ghep-noi-loi.txt" w
+      FileWrite $2 "exit $0$\r$\nserver: $Server$\r$\n$1"
+      FileClose $2
       MessageBox MB_OK|MB_ICONEXCLAMATION "Chưa ghép nối được:$\r$\n$1$\r$\nLấy chuỗi mới trên trang Hạ tầng rồi mở Ghép nối lại trong Start menu." /SD IDOK
       SetErrorLevel 3
     ${EndIf}
@@ -224,6 +229,7 @@ Section "Uninstall"
   Delete "$INSTDIR\maris-worker.cmd"
   Delete "$INSTDIR\pair.cmd"
   Delete "$INSTDIR\HUONG-DAN.md"
+  Delete "$INSTDIR\ghep-noi-loi.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
