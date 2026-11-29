@@ -450,3 +450,138 @@ export function fixInstruction(errors: DevTestError[]): string {
     .map((e) => `- [${e.step}] ${e.file ? `${e.file}${e.line ? `:${e.line}` : ''} ` : ''}${e.code ? `${e.code} ` : ''}${e.message}`);
   return [`Sửa các lỗi kiểm thử sau, rồi chạy lại kiểm thử cho tới khi đạt:`, ...lines].join('\n').slice(0, 8000);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sprint 38: self-upgrade with approval, Approval Center and Release Manager (spec Part 28, 30).
+
+export type DevUpgradeLevel = 1 | 2 | 3;
+export const DEV_UPGRADE_LEVEL_LABEL: Record<DevUpgradeLevel, string> = {
+  1: 'Cấp 1: cấu hình, prompt, workflow, agent, tài liệu',
+  2: 'Cấp 2: plugin, skill, connector, ứng dụng mở rộng',
+  3: 'Cấp 3: lõi hệ thống, database, backend, bảo mật',
+};
+
+export type DevUpgradeStatus = 'review' | 'approved' | 'rejected' | 'released' | 'rolled_back' | 'withdrawn';
+export const DEV_UPGRADE_STATUS_LABEL: Record<DevUpgradeStatus, string> = {
+  review: 'Chờ duyệt',
+  approved: 'Đã duyệt',
+  rejected: 'Từ chối',
+  released: 'Đã phát hành',
+  rolled_back: 'Đã hoàn tác',
+  withdrawn: 'Đã rút',
+};
+
+export type DevCheckStatus = 'ok' | 'warn' | 'fail' | 'info';
+
+export interface DevUpgradeCheck {
+  key: string;
+  status: DevCheckStatus;
+  label: string;
+  detail: string;
+}
+
+export interface DevUpgradeFile {
+  path: string;
+  state: string;
+  added: number;
+  removed: number;
+  level: DevUpgradeLevel;
+  reason: string;
+}
+
+export const DEV_VERSION_RE = /^v\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+
+export const devUpgradeCreateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(8000).default(''),
+    /** A person may raise the level MARIS computed, never lower it. */
+    level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  })
+  .strict();
+export type DevUpgradeCreateInput = z.input<typeof devUpgradeCreateSchema>;
+
+export const devUpgradeDecisionSchema = z
+  .object({
+    decision: z.enum(['approve', 'reject']),
+    note: z.string().trim().max(2000).default(''),
+  })
+  .strict();
+export type DevUpgradeDecisionInput = z.input<typeof devUpgradeDecisionSchema>;
+
+export const devReleaseCreateSchema = z
+  .object({
+    /** vX.Y.Z; left out, MARIS picks the next one (level 3: minor, else patch). */
+    version: z.string().trim().regex(DEV_VERSION_RE, 'Phiên bản dạng v1.2.3').optional(),
+  })
+  .strict();
+export type DevReleaseCreateInput = z.input<typeof devReleaseCreateSchema>;
+
+export const devRollbackSchema = z.object({ note: z.string().trim().max(2000).default('') }).strict();
+export type DevRollbackInput = z.input<typeof devRollbackSchema>;
+
+export interface DevUpgrade {
+  id: string;
+  repoId: string;
+  repoName: string;
+  workspaceId: string;
+  workspaceTitle: string;
+  branch: string;
+  title: string;
+  description: string;
+  level: DevUpgradeLevel;
+  computedLevel: DevUpgradeLevel;
+  status: DevUpgradeStatus;
+  baseBranch: string;
+  baseCommit: string;
+  headCommit: string;
+  treeSha: string;
+  files: DevUpgradeFile[];
+  checks: DevUpgradeCheck[];
+  testRunId: string | null;
+  costUsd: number;
+  createdBy: string;
+  createdByName: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  /** Why it cannot be released now (empty: it can). */
+  blockers: string[];
+  /** The version a release would get when none is given. */
+  nextVersion: string;
+  createdAt: string;
+}
+
+export interface DevRelease {
+  id: string;
+  repoId: string;
+  repoName: string;
+  upgradeId: string;
+  upgradeTitle: string;
+  level: DevUpgradeLevel;
+  version: string;
+  branch: string;
+  commit: string;
+  previousCommit: string;
+  notes: string;
+  manifest: Record<string, unknown>;
+  signature: string;
+  keyFingerprint: string;
+  /** The signature checks out against the tenant's public key. */
+  verified: boolean;
+  pushed: boolean;
+  status: 'released' | 'rolled_back';
+  rollbackCommit: string | null;
+  rolledBackByName: string | null;
+  rolledBackAt: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface DevSigningKey {
+  algorithm: 'ed25519';
+  /** SPKI DER, base64. */
+  publicKey: string;
+  fingerprint: string;
+  createdAt: string;
+}

@@ -78,7 +78,15 @@ export default function DevPage() {
         <Link href="/dev/errors" className="text-accent underline">
           Error Center
         </Link>{' '}
-        gom các lỗi kiểm thử của mọi nhánh.
+        gom các lỗi kiểm thử của mọi nhánh. Xong việc, trình duyệt nhánh ở{' '}
+        <Link href="/dev/approvals" className="text-accent underline">
+          Approval Center
+        </Link>{' '}
+        và xem các phiên bản ở{' '}
+        <Link href="/dev/releases" className="text-accent underline">
+          Release Manager
+        </Link>
+        .
       </p>
       {error && <Notice kind="error">{error}</Notice>}
 

@@ -2069,3 +2069,78 @@ export const devTestRuns = dev.table('test_runs', {
   finishedAt: ts('finished_at'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
+
+export type DevUpgradeStatus = 'review' | 'approved' | 'rejected' | 'released' | 'rolled_back' | 'withdrawn';
+export type DevCheckStatus = 'ok' | 'warn' | 'fail' | 'info';
+export interface DevUpgradeFile {
+  path: string;
+  state: string;
+  added: number;
+  removed: number;
+  level: number;
+  reason: string;
+}
+export interface DevUpgradeCheck {
+  key: string;
+  status: DevCheckStatus;
+  label: string;
+  detail: string;
+}
+
+export const devUpgrades = dev.table('upgrades', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  repoId: uuid('repo_id').notNull(),
+  workspaceId: uuid('workspace_id').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  level: integer('level').notNull(),
+  computedLevel: integer('computed_level').notNull(),
+  status: text('status').$type<DevUpgradeStatus>().notNull(),
+  baseBranch: text('base_branch').notNull(),
+  baseCommit: text('base_commit').notNull(),
+  headCommit: text('head_commit').notNull(),
+  treeSha: text('tree_sha').notNull(),
+  files: jsonb('files').$type<DevUpgradeFile[]>().notNull().default([]),
+  checks: jsonb('checks').$type<DevUpgradeCheck[]>().notNull().default([]),
+  testRunId: uuid('test_run_id'),
+  costUsd: numeric('cost_usd', { precision: 14, scale: 6 }).notNull().default('0'),
+  createdBy: uuid('created_by').notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: ts('decided_at'),
+  decisionNote: text('decision_note'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const devSigningKeys = dev.table('signing_keys', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  algorithm: text('algorithm').$type<'ed25519'>().notNull(),
+  publicKey: text('public_key').notNull(),
+  fingerprint: text('fingerprint').notNull(),
+  privateSealed: text('private_sealed').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const devReleases = dev.table('releases', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  repoId: uuid('repo_id').notNull(),
+  upgradeId: uuid('upgrade_id').notNull(),
+  version: text('version').notNull(),
+  branch: text('branch').notNull(),
+  commit: text('commit').notNull(),
+  previousCommit: text('previous_commit').notNull(),
+  notes: text('notes').notNull(),
+  manifest: jsonb('manifest').$type<Record<string, unknown>>().notNull(),
+  signature: text('signature').notNull(),
+  keyId: uuid('key_id').notNull(),
+  pushed: boolean('pushed').notNull().default(false),
+  status: text('status').$type<'released' | 'rolled_back'>().notNull(),
+  rollbackCommit: text('rollback_commit'),
+  rolledBackBy: uuid('rolled_back_by'),
+  rolledBackAt: ts('rolled_back_at'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});

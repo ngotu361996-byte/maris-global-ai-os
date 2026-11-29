@@ -49,6 +49,7 @@ export const PERMISSIONS = [
   'dev.read',
   'dev.write',
   'dev.manage',
+  'dev.approve',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];

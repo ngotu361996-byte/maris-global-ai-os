@@ -214,6 +214,19 @@ export class TestsService {
     return this.dev.archive(ctx, found.repoId, found.tree);
   }
 
+  /** The newest run on exactly this snapshot, brought up to date (for the release checks). */
+  async latestOnTree(tx: Tx, tenantId: string, workspaceId: string, tree: string): Promise<{ id: string; status: DevTestStatus; errorCount: number } | null> {
+    const [r] = await tx
+      .select()
+      .from(devTestRuns)
+      .where(and(eq(devTestRuns.tenantId, tenantId), eq(devTestRuns.workspaceId, workspaceId), eq(devTestRuns.treeSha, tree)))
+      .orderBy(desc(devTestRuns.createdAt))
+      .limit(1);
+    if (!r) return null;
+    const s = await this.sync(tx, r);
+    return { id: s.id, status: s.status, errorCount: s.errorCount };
+  }
+
   // ------------------------------------------------------------------------------- helpers
 
   private async row(tx: Tx, tenantId: string, id: string): Promise<RunRow> {
