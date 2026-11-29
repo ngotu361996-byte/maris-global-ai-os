@@ -1,4 +1,4 @@
-# MARIS Global AI Business OS
+# MARIS Global AI Business OS TNH
 
 Nền tảng điều hành doanh nghiệp bằng AI, xây theo đặc tả **MARIS Enterprise 10.0**.
 Kiến trúc: Modular Monolith (NestJS + Next.js + PostgreSQL + Redis/BullMQ + MinIO), monorepo pnpm + Turborepo.
