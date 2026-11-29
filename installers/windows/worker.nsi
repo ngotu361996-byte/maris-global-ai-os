@@ -68,25 +68,52 @@ Page custom PairPage PairPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Vietnamese"
 
+; $R2 = the value of option $R1 (like "/SERVER=") in the command line $R0, up to the next space,
+; without quotes; empty when absent. Option names match without regard to case.
+Function ArgValue
+  StrCpy $R2 ""
+  StrLen $R3 $R1
+  StrLen $R4 $R0
+  StrCpy $R5 0
+  ${DoWhile} $R5 < $R4
+    StrCpy $R6 $R0 $R3 $R5
+    ${If} $R6 == $R1
+      IntOp $R5 $R5 + $R3
+      ${Do}
+        StrCpy $R6 $R0 1 $R5
+        ${If} $R6 == ""
+        ${OrIf} $R6 == " "
+          ${ExitDo}
+        ${EndIf}
+        ${If} $R6 != '"'
+          StrCpy $R2 "$R2$R6"
+        ${EndIf}
+        IntOp $R5 $R5 + 1
+      ${Loop}
+      Return
+    ${EndIf}
+    IntOp $R5 $R5 + 1
+  ${Loop}
+FunctionEnd
+
 Function .onInit
   StrCpy $Autostart "1"
   ; An issued configuration beside Setup.exe (no secret: the server address only).
   ReadINIStr $Server "$EXEDIR\maris-worker.ini" "MARIS" "server"
   ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "/SERVER=" $R1
-  ${IfNot} ${Errors}
-    StrCpy $Server $R1
+  ; Not GetOptions: it cuts a value at "/", so /SERVER=https://… would become "https:".
+  StrCpy $R1 "/SERVER="
+  Call ArgValue
+  ${If} $R2 != ""
+    StrCpy $Server $R2
   ${EndIf}
-  ClearErrors
-  ${GetOptions} $R0 "/PAIRING=" $R1
-  ${IfNot} ${Errors}
-    StrCpy $Pairing $R1
-  ${EndIf}
-  ClearErrors
-  ${GetOptions} $R0 "/AUTOSTART=" $R1
-  ${IfNot} ${Errors}
-    StrCpy $Autostart $R1
+  StrCpy $R1 "/PAIRING="
+  Call ArgValue
+  StrCpy $Pairing $R2
+  StrCpy $R1 "/AUTOSTART="
+  Call ArgValue
+  ${If} $R2 != ""
+    StrCpy $Autostart $R2
   ${EndIf}
 
 !if "${VARIANT}" == "gpu"
