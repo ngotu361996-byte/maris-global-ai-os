@@ -3,3 +3,5 @@
 deploy/Caddyfile text eol=lf
 deploy/Dockerfile text eol=lf
 deploy/compose.yaml text eol=lf
+*.cmd text eol=crlf
+*.nsi text eol=lf
