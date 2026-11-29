@@ -149,6 +149,12 @@ jobs:
       - name: Core tests
         run: cargo test -p maris-desktop-core
         working-directory: apps/desktop
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Rust dependency audit (RustSec advisories)
+        run: cargo audit
+        working-directory: apps/desktop
       - name: Build the setup
         run: pnpm --filter @maris/desktop bundle
       - name: Install, check and uninstall

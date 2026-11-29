@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 43, MARIS Desktop Pro và nghiệm thu giai đoạn)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 44, quét bảo mật)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -14,8 +14,9 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
-| 11. Đóng gói | Sprint 39–42 đã merge; Sprint 43 (MARIS Desktop Pro) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
-| 12–14 | Chưa bắt đầu |
+| 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
+| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật) chờ merge; còn kiểm thử tải (S45), phục hồi (S46), hồi quy 32 tình huống và báo cáo (S47) |
+| 13–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
 
@@ -136,7 +137,21 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 43 – MARIS Desktop Pro (Giai đoạn 11)
+## Sprint 44 – Quét bảo mật toàn hệ thống (Giai đoạn 12)
+
+- Bộ test `sprint44.e2e-spec.ts` đi qua mọi route (hơn 400) và mọi bảng thay vì lấy mẫu:
+  - Mọi route có `AuthGuard`, `TenantGuard` và quyền, trừ danh sách route công khai đã xem xét (mỗi route ghi thứ bảo vệ thay thế) và 4 route của chính người dùng
+  - Không phiên đăng nhập: 401; khóa thiết bị sai: 401; tenant không phải của mình: 403 ở mọi route; thành viên thiếu quyền: 403 ở mọi route cần quyền; ghi bằng cookie thiếu header CSRF: 403
+  - Database: API chạy bằng role không vượt RLS, không sở hữu bảng; mọi bảng có RLS bật, ép và có chính sách; mọi chính sách gắn với tenant trong ngữ cảnh (trừ đúng các việc nền đã liệt kê); ghi một dòng của tenant khác vào từng bảng (108 bảng) bị từ chối; ngữ cảnh tenant khác hoặc không tenant không thấy dòng nào
+  - Secret: giá trị không có trong câu trả lời của mọi trang danh sách, nhật ký audit, sự kiện, bảng AI Provider, và không nằm dạng rõ trong Vault
+  - Header HTTP, CORS chỉ địa chỉ web, mã web và Desktop không có HTML thô (XSS), API không có SQL thô, chuỗi tấn công SQL vào đăng nhập
+- Sửa lỗ hổng SSRF: địa chỉ IPv4 viết trong IPv6 (`[::ffff:127.0.0.1]`, URL chuẩn hóa thành `::ffff:7f00:1`; NAT64 `64:ff9b::`; 6to4 `2002::`) lọt qua bộ chặn mạng nội bộ của AI Provider, Connector, kiểm tra website, kho mã nguồn. Thêm các dải tài liệu, multicast, site-local; địa chỉ không đọc được bị coi là nội bộ
+- Web gửi header bảo mật: CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` (micro chỉ cho MARIS)
+- CI: `cargo audit` (RustSec) cho Desktop, cùng `pnpm audit` và gitleaks đã có. Lần quét đầu báo RUSTSEC-2026-0620 (`curve25519-dalek` 4.1.3, lỗi tính toán ở nhánh AVX-512; bản dựng của MARIS dùng Rust stable nên không chạy nhánh đó): nâng `ed25519-dalek` lên 3 (`curve25519-dalek` 5.1)
+- `docs/SECURITY.md`: đối chiếu từng mục Phần 38 với nơi làm và test
+- Giới hạn: AI Provider chưa chặn DNS rebinding giữa lúc kiểm và lúc gọi; CSP web chưa giới hạn script; chưa có kiểm thử xâm nhập của bên thứ ba
+
+## Sprint 43 – MARIS Desktop Pro (Giai đoạn 11, đã merge)
 
 - `apps/desktop`: ứng dụng Tauri 2 cho Windows (`MARIS Desktop Pro`), bộ cài NSIS cho người dùng hiện tại, tiếng Việt. Không chứa khóa, token, mật khẩu hay địa chỉ máy chủ. Lõi Rust `apps/desktop/core` (không giao diện) có test riêng
 - Lần đầu mở: nhập địa chỉ máy chủ MARIS (hoặc lấy sẵn từ `maris-desktop.json` được cấp), ứng dụng hỏi `GET /about` để chắc đó là MARIS và ghi nhớ khóa bên cấp bản quyền (lần sau máy chủ chỉ được thêm khóa, không được thay hết). Xác thực thiết bị bằng chuỗi ghép nối như Worker; khóa thiết bị cất trong Windows Credential Manager, không ghi ra tệp. Kiểm tra phần cứng (máy, hệ điều hành, CPU, RAM, ổ đĩa); máy gửi tình trạng mỗi phút và hiện ở Hạ tầng
