@@ -12,7 +12,7 @@ import {
 } from '@maris/contracts';
 import { AuthGuard } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
-import { sessionTokenFrom, setSessionCookie, wantsCookie } from '../auth/session-cookie';
+import { secureCookies, sessionTokenFrom, setSessionCookie, wantsCookie } from '../auth/session-cookie';
 import { clientIp, CurrentTenant, CurrentUser, type AuthUser, type TenantContext } from '../common/request-context';
 import { ZodPipe } from '../common/zod.pipe';
 import { RateLimit } from '../ratelimit/rate-limit.guard';
@@ -102,7 +102,7 @@ export class MembersController {
       userAgent: req.headers['user-agent'] ?? null,
     });
     if ('token' in result && wantsCookie(req)) {
-      setSessionCookie(res, result.token, new Date(result.expiresAt), this.config.NODE_ENV === 'production');
+      setSessionCookie(res, result.token, new Date(result.expiresAt), secureCookies(this.config));
       return { expiresAt: result.expiresAt };
     }
     return result;

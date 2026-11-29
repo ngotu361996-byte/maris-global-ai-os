@@ -40,6 +40,14 @@ export function cookieOptions(secure: boolean, expires?: Date): CookieOptions {
   return { httpOnly: true, secure, sameSite: 'lax', path: '/api', ...(expires ? { expires } : {}) };
 }
 
+/**
+ * Secure cookies in production, except when the site itself is plain http (a server on the office
+ * LAN without a domain): browsers drop a Secure cookie there and nobody could sign in.
+ */
+export function secureCookies(config: { NODE_ENV: string; WEB_ORIGIN: string }): boolean {
+  return config.NODE_ENV === 'production' && !config.WEB_ORIGIN.startsWith('http://');
+}
+
 export function setSessionCookie(res: Response, token: string, expiresAt: Date, secure: boolean): void {
   res.cookie(SESSION_COOKIE, token, cookieOptions(secure, expiresAt));
 }

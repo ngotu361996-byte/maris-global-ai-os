@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 40, Release Server và cập nhật)**
+Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Sprint 41, gói cài máy chủ và Docker)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -14,7 +14,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 | 8. Multi-Platform | Xong: Sprint 26–30 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-8-multi-platform.md) |
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
-| 11. Đóng gói | Sprint 39 (License Engine) đã merge; Sprint 40 (Release Server, cập nhật) chờ merge; còn gói máy chủ, bộ cài Windows |
+| 11. Đóng gói | Sprint 39 (License Engine), Sprint 40 (Release Server, cập nhật) đã merge; Sprint 41 (gói cài máy chủ, Docker) chờ merge; còn bộ cài Windows |
 | 12–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -136,7 +136,17 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **11 – Đóng gói (Spr
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 40 – Release Server và cập nhật phần mềm (Giai đoạn 11)
+## Sprint 41 – Gói cài máy chủ và Docker image (Giai đoạn 11)
+
+- `deploy/Dockerfile`: image `maris/api` (API, migration, git), `maris/web` (Next.js standalone, gọi API qua `/api/v1` cùng địa chỉ), `maris/worker` (Worker cho Linux, FFmpeg); chạy bằng người dùng không phải root; không chứa khóa, token hay mật khẩu (CI kiểm tra)
+- `deploy/compose.yaml`: Postgres 16, Redis (AOF), `migrate` chạy một lần trước API, API, Web, Caddy là cổng vào duy nhất (tên miền: HTTPS tự động; không có: http trong mạng nội bộ). Role `maris_app` tạo lúc khởi tạo database với mật khẩu từ `.env`
+- `deploy/maris.sh` (Windows: `maris.ps1` qua Git Bash): `install` tạo `.env` với mật khẩu và khóa ngẫu nhiên (quyền 600), dựng image, chạy và chờ API sẵn sàng; `status`, `logs`, `start`, `stop`, `backup` (database, tệp, `.env`), `restore`
+- `maris.sh update`: lấy bản máy chủ người quản trị đã “Chuẩn bị cài” trong MARIS (hoặc tệp kèm `--sha256`), kiểm lại SHA-256, từ chối khi có việc đang chạy, dựng image phiên bản mới, sao lưu, migrate, khởi động; lỗi thì tự quay về bản cũ và khôi phục dữ liệu. `maris.sh rollback` quay về bản trước. MARIS tự ghi nhận bản đã cài qua `MARIS_VERSION`
+- Cookie phiên `Secure` khi chạy production trên https; trang http trong mạng nội bộ dùng cookie thường (trước đây không đăng nhập được). Giá trị rỗng trong biến môi trường được coi là chưa đặt
+- CI: job `server-package` cài cả hệ thống bằng `maris.sh install`, kiểm tra API và Web qua Caddy, không có secret trong image, sao lưu, dựng image Worker
+- Giới hạn: image dựng trên máy chủ từ mã nguồn (chưa có registry image dựng sẵn); một máy chủ (chưa chạy nhiều máy, chưa Kubernetes); `maris.ps1` dựa vào Git Bash; quay về bản cũ khôi phục dữ liệu lúc trước khi cập nhật (thay đổi sau đó mất); tệp tải lên lưu trong volume Docker
+
+## Sprint 40 – Release Server và cập nhật phần mềm (Giai đoạn 11, đã merge)
 
 - Migration `0039`, schema `updates`: `packages` (gói cập nhật của Release Server), `installations` (bản cài đã hỏi và phiên bản chúng chạy), `client` (kênh và danh sách đã ký nhận lần cuối của bản cài này), `downloads` (gói đã tải và xác minh); quyền `updates.read`, `updates.manage` (Owner, Administrator), `updates.publish` (chỉ Owner); RLS theo tenant
 - Release Server (Phần 37) chỉ trên bản cài của chủ hệ thống. Mỗi gói có phiên bản theo Semantic Versioning, kênh Stable, Beta hoặc DEMO, thành phần (máy chủ, Desktop, Worker, Code Runner, Plugin, Skill), nhật ký thay đổi, checksum SHA-256, chữ ký Ed25519, tương thích (phiên bản máy chủ tối thiểu, nâng từ phiên bản), phương án migration, phương án hoàn tác, báo cáo kiểm thử, SBOM. Thiếu mục nào thì không phát hành được

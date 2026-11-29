@@ -13,6 +13,7 @@ apps/web          Next.js: giao diện Command Center 5 vùng
 packages/contracts  Schema Zod + kiểu dữ liệu dùng chung cho API và web
 packages/db       Migration SQL (nguồn chuẩn cho DDL + RLS), schema Drizzle, UUIDv7
 infra/            Script khởi tạo Postgres cho Development
+deploy/           Docker image, gói cài và cập nhật máy chủ (maris.sh)
 docs/             Kiến trúc, ADR
 ```
 
@@ -53,6 +54,10 @@ Mở http://localhost:3000, chọn **Khởi tạo chủ hệ thống** để t�
 
 Base URL của AI Provider phải là https tới địa chỉ công khai (chống SSRF). Ngoại lệ: Ollama trên chính máy này (`http://localhost:11434/v1`).
 Gateway tự host trong mạng nội bộ cần `AI_ALLOW_PRIVATE_URLS=true` trong `.env`.
+
+## Cài máy chủ thật (Docker)
+
+Xem [deploy/README.md](deploy/README.md): `./deploy/maris.sh install`, cập nhật bằng `maris.sh update`, sao lưu bằng `maris.sh backup`.
 
 ## Kiểm thử
 

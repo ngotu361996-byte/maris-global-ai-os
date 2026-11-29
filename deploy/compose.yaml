@@ -1,0 +1,112 @@
+# MARIS Server Deployment Package (spec Part 36): the whole server on one machine with Docker.
+# Run through ./maris.sh (it keeps .env, versions and backups), not by hand:
+#   docker compose -p maris --env-file .env -f releases/<version>/deploy/compose.yaml up -d
+# Every secret comes from .env, written by "maris.sh install" on this machine. None is in an image.
+name: maris
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://maris_app:${MARIS_APP_DB_PASSWORD:?run maris.sh install}@postgres:5432/maris
+  REDIS_URL: redis://redis:6379
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?run maris.sh install}
+  VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:?run maris.sh install}
+  WEB_ORIGIN: ${MARIS_PUBLIC_URL:?run maris.sh install}
+  PUBLIC_API_URL: ${MARIS_PUBLIC_URL}
+  MARIS_VERSION: ${MARIS_VERSION:?run maris.sh install}
+  MARIS_LICENSE_PUBLIC_KEYS: ${MARIS_LICENSE_PUBLIC_KEYS:-}
+  MARIS_UPDATE_URL: ${MARIS_UPDATE_URL:-}
+  # One reverse proxy (Caddy) in front: req.ip is the visitor's address.
+  TRUST_PROXY: "1"
+  AI_ALLOW_PRIVATE_URLS: ${AI_ALLOW_PRIVATE_URLS:-false}
+  CONNECTOR_ALLOW_PRIVATE_URLS: ${CONNECTOR_ALLOW_PRIVATE_URLS:-false}
+  FILE_MAX_MB: ${FILE_MAX_MB:-25}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: maris
+      POSTGRES_DB: maris
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run maris.sh install}
+      MARIS_APP_DB_PASSWORD: ${MARIS_APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maris -d maris"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  # Runs the new migrations of this version, then exits. The API starts only after it succeeds.
+  migrate:
+    image: maris/api:${MARIS_VERSION}
+    pull_policy: never
+    command: ["node", "packages/db/dist/migrate-cli.js"]
+    environment:
+      DATABASE_ADMIN_URL: postgres://maris:${POSTGRES_PASSWORD}@postgres:5432/maris
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: maris/api:${MARIS_VERSION}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+    restart: unless-stopped
+    init: true
+    environment: *api-env
+    volumes:
+      - appdata:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    image: maris/web:${MARIS_VERSION}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    restart: unless-stopped
+    init: true
+
+  # The only service with open ports. A domain in MARIS_SITE_ADDRESS gets HTTPS automatically.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      MARIS_SITE_ADDRESS: ${MARIS_SITE_ADDRESS:-:80}
+    ports:
+      - "${MARIS_HTTP_PORT:-80}:80"
+      - "${MARIS_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      - api
+      - web
+
+volumes:
+  pgdata:
+  redisdata:
+  appdata:
+  caddydata:
+  caddyconfig:
