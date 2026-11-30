@@ -6,10 +6,12 @@ import {
   VIDEO_COVER_MODES,
   VIDEO_COVERS_MAX,
   type AssetResponse,
+  type TextSearchResponse,
+  type TextSearchesResponse,
   type VideoCover,
 } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
-import { fileUrl } from '@/lib/api';
+import { api, fileUrl } from '@/lib/api';
 
 /** inputCls is full width; a class added beside `w-full` does not reliably win, so replace it. */
 const narrowCls = inputCls.replace('w-full', 'w-auto');
@@ -20,22 +22,78 @@ const clamp = (n: number) => Math.min(100, Math.max(0, n));
 /**
  * Areas of the source video to hide (Sprint 54), drawn with the mouse on the video itself: old
  * subtitles printed in it, a watermark. Each area is blurred or filled with a colour before the
- * new subtitles and the logo are added.
+ * new subtitles and the logo are added. A Worker can find the printed text itself (Sprint 55): its
+ * areas are drawn here for the person to check, change or drop.
  */
 export function CoverPicker({
   asset,
   covers,
   onChange,
+  canManage = true,
+  onError,
+  onFound,
 }: {
   asset: AssetResponse;
   covers: VideoCover[];
   onChange: (covers: VideoCover[]) => void;
+  canManage?: boolean;
+  onError?: (e: unknown) => void;
+  /** The AI search found areas and they were put in `covers`. */
+  onFound?: () => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [drawing, setDrawing] = useState(true);
   const [draft, setDraft] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // The search this screen started; its areas are taken once, when it is done.
+  const [search, setSearch] = useState<TextSearchResponse | null>(null);
+  const [searchers, setSearchers] = useState<number | null>(null);
+  const [found, setFound] = useState<number | null>(null);
+  const searching = search?.status === 'queued' || search?.status === 'running';
+
+  useEffect(() => {
+    api<TextSearchesResponse>(`/content/assets/${asset.id}/find-text`)
+      .then((r) => setSearchers(r.workers.filter((w) => w.online).length))
+      .catch(() => setSearchers(null));
+  }, [asset.id]);
+
+  useEffect(() => {
+    if (!search || !searching) return;
+    const id = search.id;
+    const timer = setInterval(() => {
+      api<TextSearchesResponse>(`/content/assets/${asset.id}/find-text`)
+        .then((r) => {
+          if (r.search?.id !== id) return;
+          setSearch(r.search);
+          if (r.search.status === 'completed' && r.search.covers) {
+            setFound(r.search.covers.length);
+            if (r.search.covers.length > 0) {
+              onChange(r.search.covers);
+              setOpen(true);
+              onFound?.();
+            }
+          }
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poll the one search until it ends
+  }, [search?.id, searching, asset.id]);
+
+  const findText = async () => {
+    setFound(null);
+    try {
+      setSearch(
+        await api<TextSearchResponse>(`/content/assets/${asset.id}/find-text`, {
+          method: 'POST',
+          body: '{}',
+        }),
+      );
+    } catch (e) {
+      onError?.(e);
+    }
+  };
 
   useEffect(() => {
     if (!open || url) return;
@@ -96,7 +154,33 @@ export function CoverPicker({
         >
           Thêm dải phụ đề dưới
         </button>
+        {canManage && (
+          <button type="button" className={btnGhostCls} disabled={searching} onClick={findText}>
+            {searching ? 'AI đang tìm chữ…' : 'AI tự tìm chữ cũ'}
+          </button>
+        )}
       </div>
+      {searching && (
+        <p className="text-muted">
+          {search?.status === 'queued'
+            ? searchers === 0
+              ? 'Đang chờ. Chưa có máy Worker nào nhận việc tìm chữ: trên máy Worker chạy "pnpm worker media-ai setup" rồi chạy lại Worker.'
+              : 'Đang chờ một Worker nhận việc tìm chữ.'
+            : (search?.progressNote ?? 'Đang tìm chữ trong video…')}
+        </p>
+      )}
+      {search && !searching && search.status !== 'completed' && (
+        <p className="text-danger">Không tìm được chữ: {search.errorMessage ?? 'việc đã dừng'}</p>
+      )}
+      {found !== null &&
+        (found > 0 ? (
+          <p className="text-amber-700">
+            AI tìm thấy {found} vùng có chữ và đã chọn sẵn bên dưới. Hãy xem lại trên hình: bỏ vùng
+            không cần che (ví dụ chữ in trên sản phẩm), hoặc vẽ thêm vùng AI bỏ sót.
+          </p>
+        ) : (
+          <p className="text-muted">AI không thấy chữ in sẵn nào trong video này.</p>
+        ))}
       {open && (
         <div className="grid gap-1">
           <p className="text-muted">

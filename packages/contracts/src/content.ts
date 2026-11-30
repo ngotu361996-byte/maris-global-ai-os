@@ -2,8 +2,11 @@ import { z } from 'zod';
 import {
   endAfterStart,
   mediaVideoObject,
+  SUBTITLE_NEEDS_COVER,
+  subtitleHasItsCover,
   workerJobInputSchemas,
   type ImagePreset,
+  type VideoCover,
   type WorkerJobStatus,
 } from './worker-jobs';
 
@@ -568,7 +571,8 @@ export const processVideoSchema = mediaVideoObject
   .refine(endAfterStart, {
     message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
     path: ['endSec'],
-  });
+  })
+  .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER);
 export type ProcessVideo = z.input<typeof processVideoSchema>;
 
 export interface MediaJobResponse {
@@ -603,6 +607,35 @@ export interface MediaJobResponse {
 export interface MediaJobsResponse {
   jobs: MediaJobResponse[];
   /** Workers that say they can do this kind of job now. */
+  workers: { id: string; name: string; online: boolean }[];
+}
+
+/** Asks a worker to find the text printed in a video (old subtitles, a watermark). */
+export const findTextSchema = z
+  .object({
+    /** Only this worker; null lets any worker that can search take it. */
+    targetDeviceId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type FindText = z.input<typeof findTextSchema>;
+
+/** A search for printed text in a video, and the areas to cover it found. */
+export interface TextSearchResponse {
+  id: string;
+  status: WorkerJobStatus;
+  progress: number;
+  progressNote: string | null;
+  deviceName: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** Areas to cover, strongest first; null until the search is done. */
+  covers: VideoCover[] | null;
+}
+export interface TextSearchesResponse {
+  /** The latest search of this video, if any. */
+  search: TextSearchResponse | null;
+  /** Workers that say they can search now. */
   workers: { id: string; name: string; online: boolean }[];
 }
 

@@ -38,10 +38,14 @@ import {
   CONTENT_LIBRARIES,
   IMAGE_PRESETS,
   processImageSchema,
+  findTextSchema,
   processVideoSchema,
   voiceoverSchema,
   VIDEO_COVER,
+  type FindText,
   type ProcessVideo,
+  type TextSearchResponse,
+  type TextSearchesResponse,
   type VoiceoverInput,
   type VoiceoverResponse,
   type MediaJobResponse,
@@ -563,6 +567,30 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<MediaJobResponse> {
     return this.media.processVideo(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Post('assets/:id/find-text')
+  @HttpCode(202)
+  @RequirePermission('content.manage')
+  findText(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(findTextSchema)) body: FindText,
+    @Req() req: Request,
+  ): Promise<TextSearchResponse> {
+    return this.media.findText(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('assets/:id/find-text')
+  @RequirePermission('content.read')
+  textSearches(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<TextSearchesResponse> {
+    return this.media.textSearches(ctxOf(user, tenant, req), id);
   }
 
   @Get('assets/:id/media-jobs')

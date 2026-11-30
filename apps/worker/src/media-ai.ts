@@ -38,13 +38,14 @@ function imageTag(): string {
 }
 export const MEDIA_AI_REPO = 'maris/media-ai';
 export const MEDIA_AI_IMAGE = process.env.MARIS_MEDIA_AI_IMAGE ?? `${MEDIA_AI_REPO}:${imageTag()}`;
-export const MEDIA_AI_OPS = ['remove_bg', 'upscale', 'transcribe'] as const;
+export const MEDIA_AI_OPS = ['remove_bg', 'upscale', 'transcribe', 'find_text'] as const;
 export type MediaAiOp = (typeof MEDIA_AI_OPS)[number];
 /** The model pack each operation reads (mounted read-only at /models). */
 export const OP_PACK: Record<MediaAiOp, ModelPack> = {
   remove_bg: 'image-basic',
   upscale: 'image-basic',
   transcribe: 'speech',
+  find_text: 'text',
 };
 /**
  * Limits of one Media AI run. Background removal (BiRefNet at 1024×1024 on the CPU) peaks at about
@@ -192,13 +193,24 @@ export async function buildImage(say: (m: string) => void, caFile?: string): Pro
 }
 
 /** The docker arguments of one run. Exported for tests. */
-export function mediaAiArgs(op: MediaAiOp, name: string, language?: TranscribeLanguage): string[] {
+export function mediaAiArgs(
+  op: MediaAiOp,
+  name: string,
+  language?: TranscribeLanguage,
+  frame?: { width: number; height: number },
+): string[] {
   if (!MEDIA_AI_OPS.includes(op)) throw new Error(`Thao tác không có: ${op}`);
   const extra: string[] = [];
   if (op === 'transcribe') {
     if (!TRANSCRIBE_LANGUAGES.includes(language ?? 'auto'))
       throw new Error(`Ngôn ngữ không có: ${language}`);
     extra.push(language ?? 'auto');
+  }
+  if (op === 'find_text') {
+    const ok = (n: number | undefined) => Number.isInteger(n) && n! >= 32 && n! <= 960;
+    if (!frame || !ok(frame.width) || !ok(frame.height))
+      throw new Error('Cỡ khung hình không hợp lệ');
+    extra.push(String(frame.width), String(frame.height));
   }
   return [
     'run',
@@ -239,18 +251,25 @@ export function mediaAiArgs(op: MediaAiOp, name: string, language?: TranscribeLa
 
 /**
  * Runs one operation in the Media AI container: an image in, a PNG out (remove_bg, upscale), or a
- * WAV in, JSON out (transcribe, which reports the seconds of sound it has done).
+ * WAV in, JSON out (transcribe, which reports the seconds of sound it has done), or raw frames in,
+ * JSON out (find_text, which reports the frames it has done).
  */
 export function runMediaAi(
   op: MediaAiOp,
   input: Buffer,
   signal: AbortSignal,
   timeoutMs: number,
-  opts: { language?: TranscribeLanguage; onProgress?: (sec: number) => void } = {},
+  opts: {
+    language?: TranscribeLanguage;
+    frame?: { width: number; height: number };
+    onProgress?: (done: number) => void;
+  } = {},
 ): Promise<Buffer> {
   const name = `maris-media-ai-${process.pid}-${Date.now().toString(36)}`;
   return new Promise((resolve, reject) => {
-    const child = spawn('docker', mediaAiArgs(op, name, opts.language), { windowsHide: true });
+    const child = spawn('docker', mediaAiArgs(op, name, opts.language, opts.frame), {
+      windowsHide: true,
+    });
     const out: Buffer[] = [];
     let size = 0;
     let err = '';

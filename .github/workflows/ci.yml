@@ -117,8 +117,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @maris/contracts --filter @maris/worker build
-      - name: FFmpeg and a speech synthesizer for the sample sentence
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
+      - name: FFmpeg, a speech synthesizer for the sample sentence and a font for the sample text
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng fonts-dejavu-core fontconfig
       - uses: actions/cache@v4
         with:
           path: ~/.maris-worker/models
@@ -141,11 +141,13 @@ jobs:
           run image-basic remove_bg < /tmp/bg.png
           run image-basic upscale < /tmp/up.png
           run speech transcribe en < /tmp/speech.wav
+          ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=544x960:rate=4 -frames:v 24 -f rawvideo -pix_fmt rgb24 /tmp/frames.rgb
+          run text find_text 544 960 < /tmp/frames.rgb
       - name: Self test and the real models
         working-directory: apps/worker
         env:
           MARIS_REQUIRE_MEDIA_AI: '1'
-        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack|speech|subtitles|covers" dist/worker.test.js
+        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack|speech|subtitles|covers|text search" dist/worker.test.js
 
   # Windows installers of the Worker (spec Part 36): built on Linux with NSIS, tested on Windows.
   windows-installers:

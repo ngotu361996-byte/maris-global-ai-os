@@ -477,6 +477,13 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   việc (`WorkerJobsService.claim`), MARIS bỏ qua việc `media.video` dùng tính năng mà Worker không ghi, và `jobInputFor` bỏ
   các trường của tính năng đó khỏi dữ liệu giao đi. Thêm trường mới cho một loại việc thì thêm một tính năng, phép thử
   trong `jobFeatures` (và điều kiện SQL tương ứng trong `worker-jobs.service.ts`), và phần bỏ trường trong `jobInputFor`.
+- Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
+  `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
+  (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ
+  lệ số khung có chữ ở mỗi chỗ, giữ chỗ đạt ngưỡng, nối các ô gần nhau (`text_areas`, numpy thuần, không cần OpenCV) và trả tối
+  đa 4 vùng. Mô hình là một tệp trong wheel `rapidocr.whl` của gói `text`, đọc bằng `zipfile`.
+- Phụ đề đè lên vùng che: `coverMidPct` (`apps/worker/src/video.ts`) đổi tâm của vùng che lớn nhất từ hình nguồn sang hình
+  kết quả của từng preset, rồi `subtitleFilter` đặt `MarginV` của libass (khung 288 đơn vị) theo đó.
 
 ## Kiểm thử bảo mật (Giai đoạn 12)
 

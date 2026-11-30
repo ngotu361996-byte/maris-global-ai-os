@@ -19,6 +19,7 @@ export const WORKER_JOB_KINDS = [
   'dev.test',
   'media.ai.image',
   'media.transcribe',
+  'media.find_text',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -32,6 +33,7 @@ export const INTERNAL_JOB_KINDS = [
   'dev.test',
   'media.ai.image',
   'media.transcribe',
+  'media.find_text',
 ] as const satisfies readonly WorkerJobKind[];
 /** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
 export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
@@ -95,6 +97,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     description:
       'Chuyển lời nói trong video hoặc âm thanh của kho nội dung thành phụ đề có thời gian (Whisper trong container Media AI trên máy Worker)',
     timeoutSec: 3 * 3600,
+  },
+  'media.find_text': {
+    label: 'Tìm chữ trong video',
+    description:
+      'Tìm chỗ có chữ in sẵn trong hình của một video (phụ đề cũ, watermark) để che đi, bằng mô hình tìm chữ trong container Media AI trên máy Worker',
+    timeoutSec: 900,
   },
 };
 
@@ -378,6 +386,16 @@ export const mediaVideoObject = z
 /** The end of a cut must come after its start. */
 export const endAfterStart = (v: { startSec: number; endSec: number | null }) =>
   v.endSec === null || v.endSec > v.startSec;
+/** Subtitles placed on the covered area need an area to cover. */
+export const subtitleHasItsCover = (v: {
+  subtitleId?: string | null;
+  subtitleStyle?: { position?: string };
+  covers?: unknown[];
+}) => !v.subtitleId || v.subtitleStyle?.position !== 'cover' || (v.covers?.length ?? 0) > 0;
+export const SUBTITLE_NEEDS_COVER = {
+  message: 'Muốn đặt phụ đề đè lên vùng che thì phải có ít nhất một vùng che',
+  path: ['subtitleStyle', 'position'],
+};
 
 export const workerJobInputSchemas = {
   diagnostics: z.object({}).strict(),
@@ -429,10 +447,12 @@ export const workerJobInputSchemas = {
       quality: z.number().int().min(50).max(100).default(85),
     })
     .strict(),
-  'media.video': mediaVideoObject.refine(endAfterStart, {
-    message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
-    path: ['endSec'],
-  }),
+  'media.video': mediaVideoObject
+    .refine(endAfterStart, {
+      message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
+      path: ['endSec'],
+    })
+    .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER),
   'dev.test': z.object({ runId: z.uuid(), profile: devTestProfileSchema }).strict(),
   'media.ai.image': z
     .object({
@@ -451,6 +471,7 @@ export const workerJobInputSchemas = {
       language: z.enum(TRANSCRIBE_LANGUAGES),
     })
     .strict(),
+  'media.find_text': z.object({ assetId: z.uuid() }).strict(),
 } satisfies Record<WorkerJobKind, z.ZodType>;
 export type WorkerJobInput<K extends WorkerJobKind> = z.infer<(typeof workerJobInputSchemas)[K]>;
 
@@ -591,11 +612,16 @@ export interface WorkerJobLogResponse {
  * feature, and leaves the feature's fields out of the input it hands over (older workers refuse
  * fields they do not know).
  */
-export const WORKER_FEATURES = ['media.video.subtitles', 'media.video.covers'] as const;
+export const WORKER_FEATURES = [
+  'media.video.subtitles',
+  'media.video.covers',
+  'media.video.subtitle_on_cover',
+] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.subtitles': 'in phụ đề lên video',
   'media.video.covers': 'che chữ cũ, phụ đề ở giữa hình',
+  'media.video.subtitle_on_cover': 'đặt phụ đề đè lên vùng che',
 };
 
 type Loose = Record<string, unknown>;
@@ -604,6 +630,9 @@ const usesCovers = (i: Loose) =>
   (Array.isArray(i.covers) && i.covers.length > 0) ||
   (usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'middle');
 
+const usesSubtitleOnCover = (i: Loose) =>
+  usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'cover';
+
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (kind !== 'media.video' || !input || typeof input !== 'object') return [];
@@ -611,6 +640,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   const need: WorkerFeature[] = [];
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');
+  if (usesSubtitleOnCover(i)) need.push('media.video.subtitle_on_cover');
   return need;
 }
 
@@ -633,6 +663,45 @@ export function jobInputFor(
   if (!capabilities.includes('media.video.subtitles')) {
     delete out.subtitleId;
     delete out.subtitleStyle;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ text in a video (Sprint 55)
+
+/** Finding the text printed in a video: frames looked at, their largest side, areas returned. */
+export const FIND_TEXT = { frames: 24, maxSide: 960, areasMax: VIDEO_COVERS_MAX } as const;
+const areaPct = z.number().finite().min(0).max(100);
+/** What a media.find_text job returns: areas in percent of the frame, strongest first. */
+export const textAreasResultSchema = z.object({
+  frames: z.number().int().min(1).max(FIND_TEXT.frames),
+  areas: z
+    .array(
+      z.object({
+        x: areaPct,
+        y: areaPct,
+        w: areaPct,
+        h: areaPct,
+        /** Share of the frames in which the text shows. */
+        share: z.number().finite().min(0).max(1),
+      }),
+    )
+    .max(16),
+});
+export type TextAreasResult = z.infer<typeof textAreasResultSchema>;
+
+/** The areas a search found, as areas to cover: inside the frame, blurred, at most four. */
+export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const out: VideoCover[] = [];
+  for (const a of result.areas) {
+    const x = Math.min(99, r1(a.x));
+    const y = Math.min(99, r1(a.y));
+    const w = r1(Math.min(a.w, 100 - x));
+    const h = r1(Math.min(a.h, 100 - y));
+    if (w < 1 || h < 1) continue;
+    out.push({ x, y, w, h, mode: 'blur', color: '#000000' });
+    if (out.length === FIND_TEXT.areasMax) break;
   }
   return out;
 }

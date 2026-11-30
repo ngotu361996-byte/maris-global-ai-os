@@ -59,11 +59,13 @@ export const SUBTITLE_SIZE_LABEL: Record<(typeof SUBTITLE_SIZES)[number], string
   medium: 'Vừa',
   large: 'Lớn',
 };
-export const SUBTITLE_POSITIONS = ['bottom', 'middle', 'top'] as const;
+/** 'cover': on the largest area the job covers (old subtitles), so the new ones take their place. */
+export const SUBTITLE_POSITIONS = ['bottom', 'middle', 'top', 'cover'] as const;
 export const SUBTITLE_POSITION_LABEL: Record<(typeof SUBTITLE_POSITIONS)[number], string> = {
   bottom: 'Dưới',
   middle: 'Giữa',
   top: 'Trên',
+  cover: 'Đè lên vùng che',
 };
 export const subtitleStyleSchema = z
   .object({

@@ -72,6 +72,11 @@ trí; phụ đề tự khớp với đoạn video được cắt.
 bấm **Thêm dải phụ đề dưới**. Mỗi vùng chọn **Làm mờ** hoặc **Phủ màu**. Phụ đề mới được in lên trên vùng đã che, nên đặt phụ đề
 mới cùng vị trí với chữ cũ là gọn nhất.
 
+**AI tự tìm chữ cũ**: bấm nút này để máy Worker xem video và tự chọn các vùng có chữ in sẵn (mất khoảng nửa phút). Các vùng
+tìm được hiện ngay trên hình: bỏ vùng không cần che (AI chọn cả chữ in trên sản phẩm nếu nó đứng yên), sửa cách che, hoặc vẽ
+thêm. Khi có vùng che và đã chọn phụ đề, mục **Vị trí** có thêm **Đè lên vùng che**: phụ đề mới nằm đúng chỗ chữ cũ. Cần máy
+Worker đã cài Media AI (`pnpm worker media-ai setup`).
+
 ## 6. Kênh
 
 Mỗi kênh cần kết nối tài khoản thật trước. Quyền nào nền tảng chưa cấp thì chức năng đó ghi rõ là chưa dùng được.

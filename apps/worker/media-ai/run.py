@@ -4,7 +4,9 @@
     run.py upscale       image on stdin -> PNG four times larger on stdout (Swin2SR)
     run.py transcribe L  16 kHz mono WAV on stdin -> JSON of timed text on stdout (Whisper; L is a
                          language code or auto); progress lines "progress <seconds>" go to stderr
-    run.py selftest      checks both operations with tiny models made on the spot
+    run.py find_text W H raw RGB frames of W x H on stdin -> JSON of the areas where text is printed
+                         in the picture (old subtitles, a watermark), in percent of the frame
+    run.py selftest      checks the operations with tiny models made on the spot
 
 Models are read from /models (MARIS_MODELS to change it). Errors go to stderr with exit code 2.
 """
@@ -179,6 +181,121 @@ def transcribe(audio, language, model_dir=None):
     }
 
 
+# Text detection (Sprint 55): the detector of PP-OCRv4, read from the wheel of rapidocr-onnxruntime.
+TEXT_WHEEL = "rapidocr.whl"
+TEXT_MODEL = "rapidocr_onnxruntime/models/ch_PP-OCRv4_det_infer.onnx"
+TEXT_MAX_SIDE = 960
+TEXT_MAX_FRAMES = 48
+TEXT_AREAS_MAX = 4
+TEXT_CELL = 8
+
+
+def text_session(model=None):
+    import zipfile
+
+    import onnxruntime as ort
+
+    ort.set_default_logger_severity(3)
+    if model is None:
+        path = os.path.join(MODELS, TEXT_WHEEL)
+        if not os.path.isfile(path):
+            raise Refused("thiếu mô hình tìm chữ: chạy maris-worker media-ai setup")
+        with zipfile.ZipFile(path) as z:
+            model = z.read(TEXT_MODEL)
+    opts = ort.SessionOptions()
+    threads = int(os.environ.get("MARIS_THREADS", "0") or 0)
+    if threads > 0:
+        opts.intra_op_num_threads = threads
+    return ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
+
+
+def text_areas(heat, share):
+    """Boxes around the places of a heat map (share of frames with text there), in percent.
+
+    Places with text in at least `share` of the frames are joined when they are close (the letters
+    and words of a line, lines of one block); the strongest TEXT_AREAS_MAX boxes are returned.
+    """
+    h, w = heat.shape
+    c = TEXT_CELL
+    gh, gw = h // c, w // c
+    cells = heat[: gh * c, : gw * c].reshape(gh, c, gw, c).max(axis=(1, 3))
+    on = cells >= share
+    # Join across gaps of up to 3 cells sideways and 1 cell up and down.
+    grown = on.copy()
+    for d in (1, 2, 3):
+        grown[:, d:] |= on[:, :-d]
+        grown[:, :-d] |= on[:, d:]
+    wide = grown.copy()
+    grown[1:, :] |= wide[:-1, :]
+    grown[:-1, :] |= wide[1:, :]
+    seen = np.zeros_like(grown)
+    boxes = []
+    for y0, x0 in zip(*np.nonzero(grown)):
+        if seen[y0, x0]:
+            continue
+        seen[y0, x0] = True
+        todo = [(y0, x0)]
+        top, left, bottom, right, weight, n = gh, gw, -1, -1, 0.0, 0
+        while todo:
+            y, x = todo.pop()
+            if on[y, x]:
+                top, left, bottom, right = min(top, y), min(left, x), max(bottom, y), max(right, x)
+                weight += float(cells[y, x])
+                n += 1
+            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= ny < gh and 0 <= nx < gw and grown[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    todo.append((ny, nx))
+        # A speck of two cells or less is noise, not a word.
+        if n > 2:
+            boxes.append((weight, left, top, right + 1, bottom + 1))
+    boxes.sort(reverse=True)
+    out = []
+    for weight, left, top, right, bottom in boxes[:TEXT_AREAS_MAX]:
+        # A margin of one cell and 1% of the frame, so the outline of the letters is inside too.
+        x1 = max(0.0, float(left - 1) / gw * 100 - 1)
+        y1 = max(0.0, float(top - 1) / gh * 100 - 1)
+        x2 = min(100.0, float(right + 1) / gw * 100 + 1)
+        y2 = min(100.0, float(bottom + 1) / gh * 100 + 1)
+        x, y = round(x1, 1), round(y1, 1)
+        out.append(
+            {
+                "x": x,
+                "y": y,
+                "w": round(x2 - x, 1),
+                "h": round(y2 - y, 1),
+                # Share of the frames in which this text shows, at its strongest place.
+                "share": round(float(cells[top:bottom, left:right].max()), 2),
+            }
+        )
+    return out
+
+
+def find_text(raw, width, height, model=None):
+    """Where text is printed in the frames of a video: the same place in several frames."""
+    if not (32 <= width <= TEXT_MAX_SIDE and 32 <= height <= TEXT_MAX_SIDE) or width % 32 or height % 32:
+        raise Refused(f"cỡ khung hình không hợp lệ: {width}x{height}")
+    size = width * height * 3
+    count = len(raw) // size
+    if count < 1 or len(raw) != count * size or count > TEXT_MAX_FRAMES:
+        raise Refused("dữ liệu khung hình không hợp lệ")
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(count, height, width, 3)
+    s = text_session(model)
+    name = s.get_inputs()[0].name
+    heat = np.zeros((height, width), dtype=np.float32)
+    for i, frame in enumerate(frames):
+        # The detector was trained on BGR pictures scaled to -1..1.
+        x = ((frame[:, :, ::-1].astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)[None]
+        prob = s.run(None, {name: x})[0][0, 0]
+        heat += prob[:height, :width] > 0.3
+        print(f"progress {i + 1}", file=sys.stderr, flush=True)
+    heat /= count
+    # Printed text stays in place: in two frames at least, and in a seventh of them (a picture that
+    # moves gives the detector a false word here and there, in a frame or two).
+    share = max(min(2, count) / count, 1 / 7)
+    return {"frames": count, "areas": text_areas(heat, share - 1e-6)}
+
+
 def selftest():
     """Both operations end to end with tiny stand-in models (no download needed)."""
     import onnx
@@ -239,6 +356,40 @@ def selftest():
         raise AssertionError("transcribe language")
     except Refused:
         pass
+    # Text areas: two words of a line join, far text stays apart, a speck and rare text are dropped.
+    heat = np.zeros((320, 320), dtype=np.float32)
+    heat[240:256, 80:140] = 1.0
+    heat[240:256, 156:230] = 0.5
+    heat[16:32, 16:80] = 0.9
+    heat[152:158, 304:310] = 1.0
+    heat[100:116, 100:200] = 0.05
+    areas = text_areas(heat, 0.2)
+    assert len(areas) == 2, f"text areas {areas}"
+    line = areas[0]
+    assert line["x"] < 25 and line["x"] + line["w"] > 72 and 70 < line["y"] < 75 and line["h"] < 14, f"line {line}"
+    assert areas[1]["x"] < 5 and areas[1]["y"] < 5 and areas[1]["share"] == 0.9, f"mark {areas[1]}"
+    # The detector's stand-in: bright pixels are text.
+    g = helper.make_graph(
+        [
+            helper.make_node("ReduceMean", ["x", "axes"], ["m"], keepdims=1),
+            helper.make_node("Sigmoid", ["m"], ["p"]),
+        ],
+        "det",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, "h", "w"])],
+        [helper.make_tensor_value_info("p", TensorProto.FLOAT, [1, 1, "h", "w"])],
+        [helper.make_tensor("axes", TensorProto.INT64, [1], [1])],
+    )
+    det = helper.make_model(g, opset_imports=[helper.make_opsetid("", 18)]).SerializeToString()
+    frames = np.zeros((3, 64, 96, 3), dtype=np.uint8)
+    frames[:2, 40:56, 16:80] = 255
+    found = find_text(frames.tobytes(), 96, 64, det)
+    assert found["frames"] == 3 and len(found["areas"]) == 1, f"find_text {found}"
+    for bad in ((b"", 96, 64), (frames.tobytes(), 100, 64), (frames.tobytes()[:-1], 96, 64)):
+        try:
+            find_text(*bad, det)
+            raise AssertionError("find_text input")
+        except Refused:
+            pass
     return "selftest ok"
 
 
@@ -252,8 +403,17 @@ def main(argv):
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))
         report_memory(op)
         return 0
+    if op == "find_text":
+        try:
+            width, height = int(argv[2]), int(argv[3])
+        except (IndexError, ValueError) as e:
+            raise Refused("find_text cần chiều rộng và chiều cao của khung hình") from e
+        result = find_text(sys.stdin.buffer.read(), width, height)
+        sys.stdout.buffer.write(json.dumps(result).encode("utf-8"))
+        report_memory(op)
+        return 0
     if op not in ("remove_bg", "upscale"):
-        raise Refused("lệnh không có: dùng remove_bg, upscale, transcribe hoặc selftest")
+        raise Refused("lệnh không có: dùng remove_bg, upscale, transcribe, find_text hoặc selftest")
     img = read_image(sys.stdin.buffer.read())
     out = remove_bg(img) if op == "remove_bg" else upscale(img)
     sys.stdout.buffer.write(png(out))

@@ -6,8 +6,10 @@ import {
   IMAGE_PRESET_INFO,
   JOB_POLL_SEC,
   MEDIA_LIMITS,
+  FIND_TEXT,
   shiftCues,
   SUBTITLE_LIMITS,
+  textAreasResultSchema,
   toSrt,
   transcriptResultSchema,
   VIDEO_COVER,
@@ -41,6 +43,7 @@ import { AGENT_VERSION, parseNvidiaSmi } from './metrics';
 import { DevTestCancelled, runDevTest } from './devtest';
 import { dockerAvailable, runSandbox } from './sandbox';
 import {
+  captureFfmpeg,
   coverArgs,
   cutRange,
   findFfmpeg,
@@ -49,6 +52,8 @@ import {
   runFfmpeg,
   speechArgs,
   SUBTITLE_FILE,
+  textFrameArgs,
+  textFrameSize,
   videoArgs,
 } from './video';
 
@@ -590,6 +595,96 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     }
   },
 
+  async 'media.find_text'(raw, ctx) {
+    const input = workerJobInputSchemas['media.find_text'].parse(raw);
+    const ff = await findFfmpeg();
+    if (!ff)
+      throw new JobError(
+        'MEDIA_UNAVAILABLE',
+        'Máy này chưa cài FFmpeg (cài bằng: winget install --id Gyan.FFmpeg -e, rồi mở lại cửa sổ)',
+      );
+    if (!(await mediaAiReady('text')))
+      throw new JobError(
+        'MEDIA_AI_UNAVAILABLE',
+        (await mediaAiProblem('text')) ?? 'Media AI chưa sẵn sàng',
+      );
+    const cancelled = () => new JobError('CANCELLED', 'Đã dừng');
+    const dir = await mkdtemp(join(os.tmpdir(), 'maris-text-'));
+    try {
+      ctx.report(2, 'Tải video gốc');
+      const source = join(dir, 'source');
+      try {
+        await ctx.downloadTo(
+          { assetId: input.assetId },
+          source,
+          MEDIA_LIMITS.videoMaxMb * 1024 * 1024,
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_DOWNLOAD_FAILED',
+          `Không tải được video gốc: ${(e as Error).message}`,
+        );
+      }
+      let probe;
+      try {
+        probe = await probeVideo(ff.ffprobe, source);
+      } catch (e) {
+        throw new JobError('MEDIA_VIDEO_INVALID', `Không đọc được video: ${(e as Error).message}`);
+      }
+      const size = textFrameSize(probe, FIND_TEXT.maxSide);
+      const frameBytes = size.width * size.height * 3;
+      ctx.report(10, 'Lấy các khung hình');
+      let frames: Buffer;
+      try {
+        frames = await captureFfmpeg(
+          ff.ffmpeg,
+          textFrameArgs(source, size, probe.durationSec, FIND_TEXT.frames),
+          { signal: ctx.signal, maxBytes: frameBytes * FIND_TEXT.frames, timeoutMs: 5 * 60_000 },
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_VIDEO_INVALID',
+          `Không lấy được khung hình: ${(e as Error).message}`,
+        );
+      }
+      await rm(source, { force: true });
+      const count = Math.floor(frames.length / frameBytes);
+      if (count < 1) throw new JobError('MEDIA_VIDEO_INVALID', 'Video không có hình');
+      ctx.report(30, 'Đang tìm chữ trong hình');
+      let out: Buffer;
+      try {
+        out = await runMediaAi(
+          'find_text',
+          frames.subarray(0, count * frameBytes),
+          ctx.signal,
+          Math.max(60_000, ctx.timeoutSec * 1000 - 120_000),
+          {
+            frame: size,
+            onProgress: (done) =>
+              ctx.report(
+                Math.min(95, 30 + Math.round((done / count) * 65)),
+                `Đã xem ${done} / ${count} khung hình`,
+              ),
+          },
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError('MEDIA_FIND_TEXT_FAILED', `Không tìm được chữ: ${(e as Error).message}`);
+      }
+      try {
+        const result = textAreasResultSchema.parse(JSON.parse(out.toString('utf8')));
+        ctx.report(100, `Tìm thấy ${result.areas.length} vùng có chữ`);
+        return result;
+      } catch {
+        throw new JobError('MEDIA_FIND_TEXT_FAILED', 'Media AI trả kết quả không đọc được');
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  },
+
   async 'media.transcribe'(raw, ctx) {
     const input = workerJobInputSchemas['media.transcribe'].parse(raw);
     const ff = await findFfmpeg();
@@ -723,7 +818,11 @@ export async function ollamaModels(): Promise<string[] | null> {
 }
 
 /** What this version of the worker understands of a video job, beyond the job kind. */
-export const VIDEO_FEATURES: WorkerFeature[] = ['media.video.subtitles', 'media.video.covers'];
+export const VIDEO_FEATURES: WorkerFeature[] = [
+  'media.video.subtitles',
+  'media.video.covers',
+  'media.video.subtitle_on_cover',
+];
 
 /**
  * Job kinds this machine can run now. Code runs only when the owner of the machine started the
@@ -742,6 +841,7 @@ export async function capabilities(opts: {
   if (await findFfmpeg()) kinds.push('media.video', ...VIDEO_FEATURES);
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
+  if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');
   return kinds;
 }
 

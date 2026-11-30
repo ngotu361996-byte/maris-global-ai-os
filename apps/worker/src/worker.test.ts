@@ -1342,3 +1342,222 @@ test('features: a job names what it needs, and an older worker gets no field it 
     covers: [band],
   });
 });
+
+test('text search: frames sized for the detector, found areas become covers, subtitles sit on them', async () => {
+  const { textFrameSize, textFrameArgs, coverMidPct, subtitleFilter } = await import('./video');
+  const { mediaAiArgs } = await import('./media-ai');
+  const { coversFromTextAreas, jobFeatures, workerJobInputSchemas } = await import(
+    '@maris/contracts'
+  );
+  assert.deepEqual(textFrameSize({ width: 1080, height: 1920 }, 960), { width: 544, height: 960 });
+  assert.deepEqual(textFrameSize({ width: 1920, height: 1080 }, 960), { width: 960, height: 544 });
+  assert.deepEqual(textFrameSize({ width: 4000, height: 40 }, 960), { width: 960, height: 32 });
+  const fa = textFrameArgs('s.mp4', { width: 544, height: 960 }, 12, 24);
+  assert.match(fa[fa.indexOf('-vf') + 1]!, /^fps=2\.000000:round=near,scale=544:960$/);
+  assert.equal(fa[fa.indexOf('-frames:v') + 1], '24');
+
+  const a = mediaAiArgs('find_text', 'x', undefined, { width: 544, height: 960 });
+  assert.match(a[a.indexOf('--mount') + 1]!, /^type=bind,src=.*text,dst=\/models,readonly$/);
+  assert.equal(a[a.indexOf('--network') + 1], 'none');
+  assert.deepEqual(a.slice(-3), ['find_text', '544', '960']);
+  assert.throws(() => mediaAiArgs('find_text', 'x'));
+  assert.throws(() => mediaAiArgs('find_text', 'x', undefined, { width: 5440, height: 960 }));
+
+  // Areas the search returns are kept inside the frame, blurred, four at most.
+  const covers = coversFromTextAreas({
+    frames: 24,
+    areas: [
+      { x: 21.1, y: 78.2, w: 59.3, h: 8.6, share: 0.75 },
+      { x: 90, y: 95, w: 20, h: 9, share: 1 },
+      { x: 5, y: 5, w: 0.4, h: 3, share: 1 },
+      { x: 1, y: 1, w: 10, h: 5, share: 0.5 },
+      { x: 50, y: 1, w: 10, h: 5, share: 0.5 },
+      { x: 70, y: 1, w: 10, h: 5, share: 0.5 },
+    ],
+  });
+  assert.equal(covers.length, 4);
+  assert.deepEqual(covers[0], { x: 21.1, y: 78.2, w: 59.3, h: 8.6, mode: 'blur', color: '#000000' });
+  assert.deepEqual(covers[1], { x: 90, y: 95, w: 10, h: 5, mode: 'blur', color: '#000000' });
+
+  // The middle of the largest covered area, where it lands in each output.
+  const band = { x: 10, y: 70, w: 80, h: 10, mode: 'blur' as const, color: '#000000' };
+  const small = { x: 0, y: 0, w: 10, h: 5, mode: 'blur' as const, color: '#000000' };
+  const tall = { width: 1080, height: 1920 };
+  const at = (fit: 'cover' | 'contain', preset: 'original' | 'story' | 'feed_square', W: number, H: number) =>
+    coverMidPct({ covers: [small, band], fit }, preset, tall, W, H);
+  assert.equal(at('cover', 'original', 1080, 1920), 75);
+  assert.equal(at('cover', 'story', 1080, 1920), 75);
+  // Square, cropped to fill: the picture is 1080 x 1920, its middle 1080 rows are kept.
+  assert.ok(Math.abs(at('cover', 'feed_square', 1080, 1080)! - ((0.75 * 1920 - 420) / 1080) * 100) < 0.01);
+  // Square, whole picture: the frame's height is kept, so the place is the same.
+  assert.equal(at('contain', 'feed_square', 1080, 1080), 75);
+  assert.equal(
+    coverMidPct({ covers: [{ ...band, y: 2, h: 6 }], fit: 'cover' }, 'feed_square', tall, 1080, 1080),
+    null,
+    'an area cut away by the frame gives no place',
+  );
+  assert.equal(coverMidPct({ covers: [], fit: 'cover' }, 'story', tall, 1080, 1920), null);
+
+  const on = subtitleFilter({ size: 'medium', position: 'cover' }, 1920, 1080, 75);
+  assert.match(on, /Alignment=2,MarginV=61'$/);
+  assert.match(subtitleFilter({ size: 'medium', position: 'cover' }, 1920, 1080, null), /MarginV=16'$/);
+  assert.match(subtitleFilter({ size: 'medium', position: 'cover' }, 1920, 1080, 99.9), /MarginV=4'$/);
+
+  // A job that puts subtitles on a covered area needs an area, and a worker that knows how.
+  const job = {
+    assetId: '00000000-0000-4000-8000-000000000001',
+    presets: ['story'],
+    subtitleId: '00000000-0000-4000-8000-000000000009',
+    subtitleStyle: { size: 'medium', position: 'cover' },
+  };
+  assert.equal(workerJobInputSchemas['media.video'].safeParse(job).success, false);
+  assert.equal(workerJobInputSchemas['media.video'].safeParse({ ...job, covers: [band] }).success, true);
+  assert.deepEqual(jobFeatures('media.video', { ...job, covers: [band] }), [
+    'media.video.subtitles',
+    'media.video.covers',
+    'media.video.subtitle_on_cover',
+  ]);
+});
+
+test('subtitles are printed on the covered area of the video (FFmpeg)', async (t) => {
+  const { findFfmpeg, runFfmpeg, videoArgs, captureFfmpeg, textFrameArgs, SUBTITLE_FILE } =
+    await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { toSrt, workerJobInputSchemas } = await import('@maris/contracts');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-oncover-test-'));
+  const src = join(dir, 'src.mp4');
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x404040:size=640x360:rate=25:duration=2',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    src,
+  ]);
+  writeFileSync(join(dir, SUBTITLE_FILE), toSrt([{ start: 0, end: 2, text: 'PHỤ ĐỀ MỚI' }]), 'utf8');
+  // A black band from 20% to 40% of the height; the subtitles go on it instead of the bottom.
+  const input = workerJobInputSchemas['media.video'].parse({
+    assetId: '00000000-0000-4000-8000-000000000001',
+    presets: ['original'],
+    subtitleId: '00000000-0000-4000-8000-000000000009',
+    subtitleStyle: { size: 'large', position: 'cover' },
+    covers: [{ x: 0, y: 20, w: 100, h: 20, mode: 'color', color: '#000000' }],
+  });
+  const probe = { durationSec: 2, width: 640, height: 360, hasAudio: false };
+  const out = join(dir, 'out.mp4');
+  const plan = videoArgs({
+    source: src,
+    logo: null,
+    voice: null,
+    subtitles: true,
+    out,
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 2 },
+    input,
+  });
+  const signal = new AbortController().signal;
+  await runFfmpeg(ff.ffmpeg, plan.args, { signal, cwd: dir });
+  // The raw frames a text search takes: here one frame, to read where the white text is.
+  const size = { width: 640, height: 352 };
+  const frame = await captureFfmpeg(ff.ffmpeg, textFrameArgs(out, size, 2, 1), {
+    signal,
+    maxBytes: size.width * size.height * 3,
+    timeoutMs: 60_000,
+  });
+  assert.equal(frame.length, size.width * size.height * 3);
+  const rows: number[] = [];
+  for (let y = 0; y < size.height; y++)
+    for (let x = 0; x < size.width; x++)
+      if (frame[(y * size.width + x) * 3]! > 200) {
+        rows.push(y);
+        break;
+      }
+  assert.ok(rows.length > 5, 'white text is printed');
+  const band = [0.2 * size.height, 0.4 * size.height] as const;
+  assert.ok(
+    rows[0]! >= band[0] && rows.at(-1)! <= band[1],
+    `the text (rows ${rows[0]}–${rows.at(-1)}) is inside the covered band (${band[0]}–${band[1]})`,
+  );
+});
+
+test('real models: text printed in a video is found in the Media AI container', async (t) => {
+  const { mediaAiReady } = await import('./media-ai');
+  const { findFfmpeg } = await import('./video');
+  const ff = await findFfmpeg();
+  const { execFileSync } = await import('node:child_process');
+  let font = '';
+  try {
+    font = execFileSync('fc-match', ['-f', '%{file}', 'DejaVu Sans:bold'], { encoding: 'utf8' });
+  } catch {
+    /* no fontconfig */
+  }
+  if (!ff || !font || !(await mediaAiReady('text'))) {
+    assert.ok(
+      !process.env.MARIS_REQUIRE_MEDIA_AI,
+      'MARIS_REQUIRE_MEDIA_AI: Media AI (gói text), FFmpeg và một font phải có',
+    );
+    return t.skip('Chưa cài Media AI (gói text), FFmpeg hoặc font trên máy này');
+  }
+  const { HANDLERS, capabilities } = await import('./jobs');
+  const { coversFromTextAreas } = await import('@maris/contracts');
+  assert.ok((await capabilities({ allowCode: false })).includes('media.find_text'));
+  const { mkdtempSync, copyFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-text-test-'));
+  const src = join(dir, 'src.mp4');
+  // A moving picture with a subtitle line near the bottom (on three seconds out of four) and a
+  // watermark in the top left corner.
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'mandelbrot=size=540x960:rate=10',
+    '-t',
+    '8',
+    '-vf',
+    `drawtext=fontfile=${font}:text='Old subtitle line one':fontsize=26:fontcolor=white:borderw=2:x=(w-tw)/2:y=h*0.80:enable='lt(mod(t,4),3)',drawtext=fontfile=${font}:text='@watermark':fontsize=20:fontcolor=white@0.8:x=20:y=30`,
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    src,
+  ]);
+  const notes: string[] = [];
+  const result = (await HANDLERS['media.find_text'](
+    { assetId: '00000000-0000-4000-8000-000000000002' },
+    {
+      ...noFiles,
+      signal: new AbortController().signal,
+      server: '',
+      timeoutSec: 900,
+      report: (_p, note) => void (note && notes.push(note)),
+      downloadTo: async (_what, dest) => {
+        copyFileSync(src, dest);
+        return 1;
+      },
+    },
+  )) as { frames: number; areas: { x: number; y: number; w: number; h: number; share: number }[] };
+  assert.equal(result.frames, 24);
+  const covers = coversFromTextAreas(result);
+  const line = covers.find((c) => c.y < 80 && c.y + c.h > 83.5);
+  assert.ok(line, `the subtitle line is found: ${JSON.stringify(result.areas)}`);
+  assert.ok(line.x < 30 && line.x + line.w > 70 && line.h < 15, JSON.stringify(line));
+  const mark = covers.find((c) => c.y < 4 && c.x < 5);
+  assert.ok(mark, `the watermark is found: ${JSON.stringify(result.areas)}`);
+  assert.ok(covers.length <= 3, 'the moving picture itself is not text');
+  assert.ok(notes.some((n) => /khung hình/.test(n)));
+});

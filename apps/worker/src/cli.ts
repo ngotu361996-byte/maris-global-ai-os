@@ -28,7 +28,7 @@ const HELP = `MARIS Worker ${AGENT_VERSION}
   status                                             Xem máy này đã ghép nối với đâu
   media-ai setup                                     Cài Media AI (sửa ảnh, phụ đề bằng AI): dựng ảnh Docker và
                                                      tải gói mô hình (kiểm SHA-256). Cần Docker và Internet
-  media-ai setup --pack <image-basic|speech>         Chỉ tải một gói mô hình
+  media-ai setup --pack <image-basic|speech|text>    Chỉ tải một gói mô hình
   media-ai status                                    Xem Media AI đã sẵn sàng chưa
 
 Worker chỉ kết nối ra máy chủ MARIS. Nó không mở cổng và không chạy lệnh nào từ máy chủ:
@@ -96,6 +96,10 @@ async function cmdRun(args: string[]): Promise<void> {
   if (jobsOn && !caps.includes('media.transcribe'))
     say(
       `Máy này chưa nhận việc làm phụ đề (nhận dạng lời nói). ${(await mediaAiProblem('speech')) ?? (caps.includes('media.video') ? '' : 'Cần FFmpeg.')}`.trim(),
+    );
+  if (jobsOn && !caps.includes('media.find_text'))
+    say(
+      `Máy này chưa nhận việc tìm chữ trong video. ${(await mediaAiProblem('text')) ?? (caps.includes('media.video') ? '' : 'Cần FFmpeg.')}`.trim(),
     );
   let capsCheckedAt = Date.now();
   let intervalSec = HEARTBEAT_INTERVAL_SEC;

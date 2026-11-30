@@ -166,17 +166,31 @@ const SUBTITLE_FONT_SIZE: Record<SubtitleStyle['size'], number> = {
 
 
 /** libass alignment (numeric keypad): bottom, middle and top centre. */
-const SUBTITLE_ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
+const SUBTITLE_ALIGNMENT = { bottom: 2, middle: 5, top: 8, cover: 2 } as const;
 
 /**
  * The subtitles filter. libass sizes text against the frame height (288 units), so on a tall frame
  * the size is scaled down to the width, to fit the same number of words on a line.
  */
-export function subtitleFilter(style: SubtitleStyle, width: number, height: number): string {
+export function subtitleFilter(
+  style: SubtitleStyle,
+  width: number,
+  height: number,
+  /** For the position 'cover': the middle of the covered area, in percent of the output's height. */
+  coverMidPct?: number | null,
+): string {
   const size = Math.max(
     8,
     Math.round(SUBTITLE_FONT_SIZE[style.size] * Math.min(1, width / height / (16 / 9) + 0.25)),
   );
+  // libass measures against a frame 288 units high; text of one line sits around the middle of the
+  // covered area. Without an area inside the picture the subtitles stay at the bottom.
+  let marginV = 16;
+  if (style.position === 'cover' && coverMidPct != null)
+    marginV = Math.max(
+      4,
+      Math.min(270 - size, Math.round(((100 - coverMidPct) / 100) * 288 - size * 0.6)),
+    );
   const force = [
     'FontName=Arial',
     `FontSize=${size}`,
@@ -186,7 +200,7 @@ export function subtitleFilter(style: SubtitleStyle, width: number, height: numb
     'Outline=1.6',
     'Shadow=0',
     `Alignment=${SUBTITLE_ALIGNMENT[style.position]}`,
-    'MarginV=16',
+    `MarginV=${marginV}`,
   ].join(',');
   return `subtitles=${SUBTITLE_FILE}:charenc=UTF-8:force_style='${force}'`;
 }
@@ -223,6 +237,66 @@ const LOGO_AT: Record<VideoInput['logo']['position'], [string, string]> = {
   'bottom-right': ['W-w-M', 'H-h-M'],
   center: ['(W-w)/2', '(H-h)/2'],
 };
+
+/**
+ * Where the middle of the largest covered area lands in an output, in percent of its height, or
+ * null when the job covers nothing or the area is cut away by the output's frame.
+ */
+export function coverMidPct(
+  input: Pick<VideoInput, 'covers' | 'fit'>,
+  preset: VideoPreset,
+  probe: Pick<Probe, 'width' | 'height'>,
+  W: number,
+  H: number,
+): number | null {
+  const covers = input.covers ?? [];
+  if (covers.length === 0) return null;
+  const c = covers.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+  const mid = (c.y + c.h / 2) / 100;
+  if (preset === 'original') return mid * 100;
+  const sx = W / probe.width;
+  const sy = H / probe.height;
+  const s = input.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+  // The scaled picture is centred: cropped (cover) or padded (contain).
+  const y = mid * probe.height * s + (H - probe.height * s) / 2;
+  return y < 0 || y > H ? null : (y / H) * 100;
+}
+
+/** The size of the frames a text search looks at: at most `maxSide`, both sides multiples of 32. */
+export function textFrameSize(probe: Pick<Probe, 'width' | 'height'>, maxSide: number) {
+  const s = maxSide / Math.max(probe.width, probe.height);
+  const fit = (n: number) => Math.max(32, Math.min(maxSide, Math.round((n * s) / 32) * 32));
+  return { width: fit(probe.width), height: fit(probe.height) };
+}
+
+/** FFmpeg arguments that write `count` frames spread over the video as raw RGB to stdout. */
+export function textFrameArgs(
+  source: string,
+  size: { width: number; height: number },
+  durationSec: number,
+  count: number,
+): string[] {
+  // One frame per equal part of the video, from the middle of each part.
+  const fps = count / Math.max(durationSec, 0.1);
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-v',
+    'error',
+    '-i',
+    source,
+    '-an',
+    '-vf',
+    `fps=${fps.toFixed(6)}:round=near,scale=${size.width}:${size.height}`,
+    '-frames:v',
+    String(count),
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'rgb24',
+    'pipe:1',
+  ];
+}
 
 export interface VideoPlan {
   args: string[];
@@ -311,7 +385,9 @@ export function videoArgs(o: {
   if (input.denoise) chain.push('hqdn3d=3:2:4:3');
   if (input.sharpen) chain.push('unsharp=5:5:0.8:5:5:0');
   chain.push('setsar=1');
-  const subs = o.subtitles ? `${subtitleFilter(input.subtitleStyle, W, H)},` : '';
+  const subs = o.subtitles
+    ? `${subtitleFilter(input.subtitleStyle, W, H, coverMidPct(input, o.preset, probe, W, H))},`
+    : '';
 
   const graph: string[] = [];
   // Jobs queued before Sprint 54 have no covers.
@@ -432,6 +508,52 @@ export function runFfmpeg(
       opts.signal.removeEventListener('abort', stop);
       if (opts.signal.aborted) return reject(new Error('Đã dừng'));
       if (code === 0) return resolve();
+      const last = err.trim().split('\n').slice(-3).join(' ').slice(0, 500);
+      reject(new Error(last || `FFmpeg thoát với mã ${code}`));
+    });
+  });
+}
+
+/** Runs FFmpeg and returns what it writes to stdout (raw frames), up to `maxBytes`. */
+export function captureFfmpeg(
+  bin: string,
+  args: string[],
+  opts: { signal: AbortSignal; maxBytes: number; timeoutMs: number },
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    if (opts.signal.aborted) return reject(new Error('Đã dừng'));
+    const child = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [];
+    let size = 0;
+    let err = '';
+    let why: string | null = null;
+    const stop = (reason: string) => {
+      why ??= reason;
+      child.kill('SIGKILL');
+    };
+    const onAbort = () => stop('Đã dừng');
+    const timer = setTimeout(() => stop('FFmpeg chạy quá thời gian'), opts.timeoutMs);
+    opts.signal.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > opts.maxBytes) return stop('FFmpeg trả quá nhiều dữ liệu');
+      out.push(c);
+    });
+    child.stderr.setEncoding('utf8').on('data', (c: string) => {
+      err = (err + c).slice(-2000);
+    });
+    const done = () => {
+      clearTimeout(timer);
+      opts.signal.removeEventListener('abort', onAbort);
+    };
+    child.on('error', (e) => {
+      done();
+      reject(e);
+    });
+    child.on('close', (code) => {
+      done();
+      if (why) return reject(new Error(why));
+      if (code === 0) return resolve(Buffer.concat(out));
       const last = err.trim().split('\n').slice(-3).join(' ').slice(0, 500);
       reject(new Error(last || `FFmpeg thoát với mã ${code}`));
     });
