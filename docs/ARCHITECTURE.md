@@ -427,6 +427,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - `isPrivate` (`apps/api/src/ai/url-guard.ts`) đọc IPv6 thành 8 nhóm và kiểm IPv4 nằm bên trong; mọi kiểm tra SSRF (AI Provider, Connector, website, kho Git, giọng đọc) dùng chung hàm này.
 - Kiểm thử tải: `packages/loadtest` (CLI, chỉ chạy với database `*loadtest*` và API cục bộ trừ khi được phép). Một tiến trình API khoảng 300 thao tác/giây trên 4 CPU. Chạy nhiều tiến trình API cần chuyển các vòng `setInterval` trong API (outbox, Meta, TikTok, YouTube, website, cửa hàng, quảng cáo) sang một vai trò nền riêng. Chi tiết: `docs/LOAD_TEST.md`.
 - Phục hồi: `maris.sh` ghi `update-in-progress` (bản cũ, bản mới, bản sao lưu, tiến trình) trước khi đổi phiên bản và xóa khi xong hoặc đã quay về; còn tệp mà tiến trình đã chết là lần cập nhật bị ngắt (`recover`). Bản sao lưu được khôi phục thử vào database `maris_verify_<pid>` cạnh database thật. `deploy/test-recovery.sh` là bài kiểm thử phục hồi. Chi tiết: `docs/RECOVERY.md`.
+- Hồi quy: `apps/api/test/routes.ts` là bảng route dùng chung cho test bảo mật và hợp đồng API (thêm cách mỗi route đọc body: có `ZodPipe` hay không). `part40.ts` nối 32 tình huống của Phần 40 với test; `api-contract.json` ghim route và quyền.
+- Tạo tenant: `AuthService.createTenant` đếm tenant người đó đã tạo dưới ngữ cảnh chỉ có người dùng (RLS: tenant mình là thành viên), rồi tạo tenant, vai trò có sẵn, Owner và audit trong ngữ cảnh của tenant mới.
 - `TRUST_PROXY`: số là số bước proxy được tin, `true`/`false`, còn lại là danh sách địa chỉ (Express `trust proxy`).
 
 ## Quyết định

@@ -13,6 +13,7 @@ import {
   type LoginRequest,
   type MeResponse,
   type SessionResponse,
+  type TenantResponse,
 } from '@maris/contracts';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { DbService, type Tx } from '../db/db.service';
@@ -26,6 +27,7 @@ import { SecretBox } from '../security/secret-box';
 const { users, sessions, tenants, roles, rolePermissions, tenantMembers } = schema;
 
 export const MAX_FAILED_LOGINS = 5;
+export const MAX_OWNED_TENANTS = 20;
 export const LOCKOUT_MINUTES = 15;
 
 interface ClientInfo {
@@ -84,6 +86,45 @@ export class AuthService {
       });
     });
     return this.createSession(userId, client);
+  }
+
+  /** A new tenant with the built-in roles; its creator is the Owner. At most MAX_OWNED per person. */
+  async createTenant(user: AuthUser, name: string, client: ClientInfo): Promise<TenantResponse> {
+    // The tenants this person can see (RLS: their memberships) and started themselves.
+    const owned = await this.db.withContext({ userId: user.id }, (tx) =>
+      tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(and(eq(tenants.createdBy, user.id), isNull(tenants.deletedAt))),
+    );
+    const tenantId = uuidv7();
+    return this.db.withContext({ userId: user.id, tenantId }, async (tx) => {
+      if (owned.length >= MAX_OWNED_TENANTS) {
+        throw new ConflictException({ code: 'TENANT_LIMIT', message: `Mỗi người tạo được tối đa ${MAX_OWNED_TENANTS} doanh nghiệp` });
+      }
+      const [t] = await tx.insert(tenants).values({ id: tenantId, name, slug: slugify(name), createdBy: user.id }).returning();
+      const ownerRoleId = await this.createBuiltinRoles(tx, tenantId);
+      await tx.insert(tenantMembers).values({ tenantId, userId: user.id, roleId: ownerRoleId, createdBy: user.id });
+      await this.audit.append(tx, {
+        tenantId,
+        actorUserId: user.id,
+        action: 'tenant.created',
+        targetType: 'tenant',
+        targetId: tenantId,
+        metadata: { name, via: 'self-service' },
+        ip: client.ip,
+      });
+      await this.audit.append(tx, {
+        tenantId,
+        actorUserId: user.id,
+        action: 'member.added',
+        targetType: 'user',
+        targetId: user.id,
+        metadata: { role: 'owner' },
+        ip: client.ip,
+      });
+      return { id: t!.id, name: t!.name, slug: t!.slug, createdAt: t!.createdAt.toISOString() };
+    });
   }
 
   async login(input: LoginRequest, client: ClientInfo): Promise<SessionResponse> {
