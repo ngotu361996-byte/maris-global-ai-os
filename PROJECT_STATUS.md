@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 55, AI tự tìm chữ cũ và đặt phụ đề đè lên vùng che)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 56, lồng tiếng theo phụ đề)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55: AI tự tìm chữ cũ, phụ đề đè lên vùng che |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56: lồng tiếng theo phụ đề |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,15 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 56 – Lồng tiếng theo phụ đề (Giai đoạn 15)
+
+- Chủ hệ thống yêu cầu sau khi làm mẫu video phụ đề tiếng Việt: video ra vẫn là giọng gốc, cần giọng tiếng Việt khớp thời gian. Không có migration, không thêm quyền, không đổi Worker
+- `POST /content/subtitles/:id/voiceover` (content.generate, 201, tối đa 20 lần/phút, audit `content.dub.created`): mỗi dòng của một phụ đề đã sẵn sàng được dịch vụ giọng đọc (OpenAI `gpt-4o-mini-tts`, âm thanh thô PCM 24 kHz) đọc riêng, 4 dòng một lúc, rồi API ghép thành **một bản âm thanh WAV** với mỗi dòng đặt đúng thời điểm của nó (`dub-audio.ts`, thuần JavaScript, không cần FFmpeg trên máy chủ): cắt khoảng lặng đầu cuối, dòng dài hơn khoảng trống trước dòng sau được **đọc nhanh hơn tới 1,5 lần mà giữ cao độ** (ghép chồng các đoạn ngắn), vẫn không kịp thì dòng sau chờ. Dòng nhiều chữ trong ít giây được yêu cầu đọc nhịp nhanh ngay từ đầu
+- Kết quả là một mục âm thanh **bản nháp** ở Kho thành phẩm (thẻ `ai-voice`, `dub`), nguồn là video gốc; việc video dùng nó như mọi giọng đọc (`voiceItemId`, trộn hoặc thay hẳn tiếng gốc). Qua Dừng khẩn cấp và Cost Governor, ghi một dòng `ai.provider_calls` cho cả lần lồng tiếng. Giới hạn (`DUB_LIMITS`): 300 dòng, 12.000 ký tự, 15 phút. Lỗi dịch vụ giọng đọc: 502, không lưu gì
+- Web: ở mỗi bản phụ đề có ô chọn giọng và nút **Lồng tiếng**; ô "Giọng đọc lồng vào" tự đọc lại danh sách. Sửa sau buổi làm mẫu (in nhầm phụ đề tiếng Anh): ô chọn phụ đề và danh sách phụ đề ghi **ngôn ngữ trước** ("Tiếng Việt · AI dịch · 12 dòng"), và "AI dịch" mặc định dịch sang **Tiếng Việt** (trước đây mặc định Tiếng Anh với mọi phụ đề không phải tiếng Anh)
+- Test: `sprint56.e2e-spec.ts` (3 test: điều kiện, đọc từng dòng và đặt đúng thời điểm trong tệp WAV, lỗi dịch vụ không lưu gì), `dub-audio.spec.ts` (4 test: WAV, cắt lặng, đọc nhanh giữ cao độ, xếp dòng)
+- Giới hạn: một giọng cho cả video (chưa tách người nói); chất lượng đọc nhanh chưa nghe thử với giọng thật trong môi trường phát triển (không có khóa OpenAI); chỉ nhà cung cấp loại OpenAI. Để sprint sau: `vid.silence_cut`, `vid.analyze`, agent AI Phụ đề, AI xóa chữ
 
 ## Sprint 55 – AI tự tìm chữ cũ, phụ đề đè lên vùng che (Giai đoạn 15)
 

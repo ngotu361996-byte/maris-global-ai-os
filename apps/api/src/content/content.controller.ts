@@ -41,6 +41,9 @@ import {
   findTextSchema,
   processVideoSchema,
   voiceoverSchema,
+  dubSubtitleSchema,
+  type DubResponse,
+  type DubSubtitleInput,
   VIDEO_COVER,
   type FindText,
   type ProcessVideo,
@@ -795,6 +798,20 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<SubtitleDetailResponse> {
     return this.subtitles.translate(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Post('subtitles/:id/voiceover')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-dub', limit: 20, windowSec: 60, by: 'ip' })
+  dubSubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(dubSubtitleSchema)) body: DubSubtitleInput,
+    @Req() req: Request,
+  ): Promise<DubResponse> {
+    return this.voice.dub(ctxOf(user, tenant, req), id, body);
   }
 
   @Delete('subtitles/:id')
