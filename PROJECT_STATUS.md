@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 44, quét bảo mật)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 45, kiểm thử tải)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -15,7 +15,7 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **12 – Bảo mật và 
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
-| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật) chờ merge; còn kiểm thử tải (S45), phục hồi (S46), hồi quy 32 tình huống và báo cáo (S47) |
+| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật) đã merge; Sprint 45 (kiểm thử tải) chờ merge; còn phục hồi (S46), hồi quy 32 tình huống và báo cáo (S47) |
 | 13–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -137,7 +137,15 @@ Cập nhật: 2026-11-29 · Giai đoạn hiện tại: **12 – Bảo mật và 
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 44 – Quét bảo mật toàn hệ thống (Giai đoạn 12)
+## Sprint 45 – Kiểm thử tải 10, 100, 1.000 tenant (Giai đoạn 12)
+
+- `packages/loadtest` (`pnpm loadtest -- --tenants 100 --seconds 60`): tạo tenant mô phỏng trong database thử nghiệm (Owner, vai trò có sẵn, phiên đăng nhập), mỗi tenant có người dùng thao tác rồi nghỉ, từ địa chỉ riêng; đo thao tác/giây, p50, p95, p99, lỗi theo từng thao tác; sau đó kiểm mỗi tenant chỉ thấy khách hàng của mình. Từ chối chạy khi database không phải database thử nghiệm hoặc API không ở máy này, trừ khi được nêu rõ
+- Kết quả trên một máy 4 CPU, một tiến trình API: 10, 100, 300 và 1.000 tenant đều 0 lỗi máy chủ, 0 rò rỉ dữ liệu giữa tenant. 100 tenant: p95 30 ms. Một tiến trình phục vụ khoảng 300 thao tác/giây; 1.000 người bấm mỗi 5 giây: p95 67 ms; bấm mỗi giây: quá tải, p95 khoảng 3 giây nhưng không lỗi. Chi tiết: `docs/LOAD_TEST.md`
+- Sửa lỗi: `TRUST_PROXY=1` của gói cài máy chủ bị hiểu là địa chỉ `"1"`, nên mọi người dùng sau Caddy chung một giới hạn tần suất và audit ghi địa chỉ của Caddy. Nay số là số bước proxy, `true`/`false`, hoặc danh sách địa chỉ
+- CI: job `load-test` chạy 100 tenant 60 giây ở mỗi PR (p95 dưới 1.000 ms, không lỗi máy chủ, không rò rỉ), bảng kết quả trong Summary
+- Giới hạn: chưa đo nhiều tiến trình API (cần chuyển việc nền theo chu kỳ ra vai trò riêng trước), chưa đo AI, video, Worker; máy tạo tải và máy chủ là một; mỗi lần 60 giây
+
+## Sprint 44 – Quét bảo mật toàn hệ thống (Giai đoạn 12, đã merge)
 
 - Bộ test `sprint44.e2e-spec.ts` đi qua mọi route (hơn 400) và mọi bảng thay vì lấy mẫu:
   - Mọi route có `AuthGuard`, `TenantGuard` và quyền, trừ danh sách route công khai đã xem xét (mỗi route ghi thứ bảo vệ thay thế) và 4 route của chính người dùng

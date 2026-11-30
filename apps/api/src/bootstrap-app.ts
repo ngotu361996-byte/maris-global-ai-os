@@ -20,9 +20,23 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
     exposedHeaders: ['Content-Disposition'],
   });
   // Behind a reverse proxy set TRUST_PROXY so req.ip (used for rate limits and audit) is the client's.
-  if (process.env.TRUST_PROXY) app.getHttpAdapter().getInstance().set('trust proxy', process.env.TRUST_PROXY);
+  const trust = trustProxy(process.env.TRUST_PROXY);
+  if (trust !== undefined) app.getHttpAdapter().getInstance().set('trust proxy', trust);
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new ApiErrorFilter());
   app.enableShutdownHooks();
   return app;
+}
+
+/**
+ * Express reads a number as "how many proxies in front", but a string as a list of proxy addresses:
+ * TRUST_PROXY=1 from the environment must become the number 1, or no proxy is trusted and every
+ * client looks like the proxy (one shared rate limit, the proxy's address in the audit log).
+ */
+export function trustProxy(value: string | undefined): number | boolean | string | undefined {
+  const v = value?.trim();
+  if (!v) return undefined;
+  if (/^\d+$/.test(v)) return Number(v);
+  if (v === 'true' || v === 'false') return v === 'true';
+  return v;
 }
