@@ -9,7 +9,9 @@ import type { Readable } from 'node:stream';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  coversFromTextAreas,
   createItemSchema,
+  findTextSchema,
   IMAGE_PRESET_INFO,
   IMAGE_PRESETS,
   jobFeatures,
@@ -17,6 +19,7 @@ import {
   OFFLINE_AFTER_SEC,
   processImageSchema,
   processVideoSchema,
+  textAreasResultSchema,
   VIDEO_COVER,
   WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
@@ -25,7 +28,10 @@ import {
   type MediaJobResponse,
   type MediaJobsResponse,
   type MediaOutputResponse,
+  type FindText,
   type ProcessImage,
+  type TextSearchResponse,
+  type TextSearchesResponse,
   type WorkerFeature,
   type WorkerJobResponse,
 } from '@maris/contracts';
@@ -44,9 +50,26 @@ const KINDS: readonly string[] = ['media.image', 'media.video'];
 
 const KIND = 'media.image';
 const VIDEO = 'media.video';
+const FIND_TEXT_KIND = 'media.find_text';
 /** A video job's outputs: its sizes and, when asked, one cover picture. */
 type OutputName = ImagePreset | typeof VIDEO_COVER;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
+/** A text search as the content screens show it; what the worker returned is checked again. */
+function textSearch(j: WorkerJobResponse): TextSearchResponse {
+  const result = j.status === 'completed' ? textAreasResultSchema.safeParse(j.result) : null;
+  return {
+    id: j.id,
+    status: j.status,
+    progress: j.progress,
+    progressNote: j.progressNote,
+    deviceName: j.deviceName,
+    errorMessage:
+      result && !result.success ? 'Worker trả kết quả không đọc được' : j.errorMessage,
+    createdAt: j.createdAt,
+    finishedAt: j.finishedAt,
+    covers: result?.success ? coversFromTextAreas(result.data) : null,
+  };
+}
 const featureText = (features: WorkerFeature[]) =>
   features.map((f) => WORKER_FEATURE_LABEL[f]).join(', ');
 const UPDATE_HINT =
@@ -176,6 +199,69 @@ export class ContentMediaService {
     });
   }
 
+  /**
+   * Asks a worker to find the text printed in a video (Sprint 55): old subtitles, a watermark. The
+   * areas it finds are a proposal: the person sees them on the video and changes them before a
+   * video job covers them.
+   */
+  findText(ctx: Ctx, assetId: string, raw: FindText): Promise<TextSearchResponse> {
+    const { targetDeviceId } = findTextSchema.parse(raw);
+    return this.db.withContext(ctx, async (tx) => {
+      const asset = await this.content.assetIn(tx, ctx, assetId);
+      usableFile(asset, 'video', 'Video gốc');
+      const job = await this.jobs.createIn(
+        tx,
+        ctx,
+        {
+          kind: FIND_TEXT_KIND,
+          title: `Tìm chữ trong video: ${asset.title}`.slice(0, 120),
+          input: { assetId },
+          targetDeviceId,
+          maxAttempts: 2,
+        },
+        { canRunCode: false, internal: true },
+      );
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.text_search.requested',
+        targetType: 'content_asset',
+        targetId: assetId,
+        metadata: { jobId: job.id },
+        ip: ctx.ip,
+      });
+      return textSearch(job);
+    });
+  }
+
+  /** The latest text search of a video, and the workers that can search. */
+  textSearches(ctx: Ctx, assetId: string): Promise<TextSearchesResponse> {
+    return this.db.withContext(ctx, async (tx) => {
+      await this.content.assetIn(tx, ctx, assetId);
+      const [found] = await this.jobs.findByInput(tx, ctx, FIND_TEXT_KIND, 'assetId', assetId, 1);
+      const workers = await tx
+        .select({ id: devices.id, name: devices.name, lastSeenAt: devices.lastSeenAt })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.tenantId, ctx.tenantId),
+            eq(devices.status, 'active'),
+            isNull(devices.deletedAt),
+            sql`${FIND_TEXT_KIND} = ANY(${devices.capabilities})`,
+          ),
+        );
+      const now = Date.now();
+      return {
+        search: found ? textSearch(found.response) : null,
+        workers: workers.map((w) => ({
+          id: w.id,
+          name: w.name,
+          online: !!w.lastSeenAt && now - w.lastSeenAt.getTime() < OFFLINE_AFTER_SEC * 1000,
+        })),
+      };
+    });
+  }
+
   list(ctx: Ctx, assetId: string): Promise<MediaJobsResponse> {
     return this.db.withContext(ctx, async (tx) => {
       const asset = await this.content.assetIn(tx, ctx, assetId);
@@ -218,8 +304,13 @@ export class ContentMediaService {
   /** The image, video, audio or logo of a job, for the worker running it, and nothing else. */
   async agentFile(deviceKey: string | undefined, jobId: string, assetId: string) {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
-    // An edit plan's job (Sprint 52) and a transcription (Sprint 53) may read only their one source.
-    if (job.kind === 'media.ai.image' || job.kind === 'media.transcribe') {
+    // An edit plan's job (Sprint 52), a transcription (Sprint 53) and a text search (Sprint 55) may
+    // read only their one source.
+    if (
+      job.kind === 'media.ai.image' ||
+      job.kind === 'media.transcribe' ||
+      job.kind === FIND_TEXT_KIND
+    ) {
       if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }

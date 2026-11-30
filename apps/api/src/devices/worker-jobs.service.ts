@@ -53,6 +53,8 @@ const USES_SUBTITLES = sql`(${schema.workerJobs.input}->>'subtitleId') IS NOT NU
 const USES_COVERS = sql`(jsonb_array_length(COALESCE(${schema.workerJobs.input}->'covers', '[]'::jsonb)) > 0
   OR ((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
       AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'middle'))`;
+const USES_SUBTITLE_ON_COVER = sql`((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
+  AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'cover')`;
 
 export interface JobCreateOptions {
   /** May this person queue code.run jobs (the infra.code permission)? */
@@ -370,6 +372,9 @@ export class WorkerJobsService {
             d.capabilities.includes('media.video.covers')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_COVERS})`,
+            d.capabilities.includes('media.video.subtitle_on_cover')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SUBTITLE_ON_COVER})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

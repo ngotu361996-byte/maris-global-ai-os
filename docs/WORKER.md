@@ -87,9 +87,9 @@ maris-worker media-ai setup
 maris-worker media-ai status
 ```
 
-`setup` dựng ảnh Docker từ `media-ai/Dockerfile` đi kèm Worker và tải hai gói mô hình vào `~/.maris-worker/models`:
-**image-basic** (khoảng 277 MB, sửa ảnh) và **speech** (khoảng 1,6 GB, nhận dạng lời nói để làm phụ đề). Chỉ tải một gói:
-`setup --pack image-basic` hoặc `setup --pack speech`. Mỗi tệp được so với SHA-256 ghi sẵn trong MARIS; sai là xóa, không dùng.
+`setup` dựng ảnh Docker từ `media-ai/Dockerfile` đi kèm Worker và tải ba gói mô hình vào `~/.maris-worker/models`:
+**image-basic** (khoảng 277 MB, sửa ảnh), **speech** (khoảng 1,6 GB, nhận dạng lời nói để làm phụ đề) và **text** (15 MB, tìm
+chữ in sẵn trong video). Chỉ tải một gói: `setup --pack image-basic`, `setup --pack speech` hoặc `setup --pack text`. Mỗi tệp được so với SHA-256 ghi sẵn trong MARIS; sai là xóa, không dùng.
 Ảnh Docker mang nhãn `<phiên bản>-<mã của Dockerfile và run.py>`, nên khi Worker cập nhật phần Media AI, `setup` dựng lại ảnh mới
 và xóa ảnh cũ.
 
@@ -98,6 +98,7 @@ và xóa ảnh cũ.
 | `birefnet-lite.onnx` | [BiRefNet lite (ONNX)](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) | MIT | Tách nền |
 | `swin2sr-x4.onnx` | [Swin2SR real-world x4](https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr) | Apache 2.0 | Phóng to 4 lần |
 | gói `speech` (5 tệp) | [Whisper large-v3-turbo (CTranslate2)](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2), chạy bằng faster-whisper | MIT | Nhận dạng lời nói |
+| gói `text`: `rapidocr.whl` | Bộ tìm chữ PP-OCRv4 của PaddleOCR, lấy từ gói [rapidocr-onnxruntime 1.4.4](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/) trên PyPI (chỉ đọc tệp mô hình, không chạy mã của gói) | Apache 2.0 | Tìm chữ in sẵn trong video |
 
 **Phụ đề:** việc `media.transcribe` tải video hoặc âm thanh, FFmpeg tách tiếng thành WAV 16 kHz một kênh, container nghe và trả
 các đoạn có thời điểm (bỏ qua khoảng lặng). Video tối đa 120 phút; trên CPU mất khoảng một nửa đến bằng thời lượng video. Việc
@@ -115,7 +116,7 @@ có cạnh dài dưới 1024 px và mất vài phút với ảnh gần 1024 px.
 memory=12GB
 ```
 
-rồi chạy `wsl --shutdown` và mở lại Docker Desktop. Máy cần ít nhất 16 GB RAM. Sau khi cài, chạy lại Worker (`run`): dòng "Nhận các loại việc" có `media.ai.image` (gói image-basic) và `media.transcribe` (gói speech). Máy sau proxy có
+rồi chạy `wsl --shutdown` và mở lại Docker Desktop. Máy cần ít nhất 16 GB RAM. Sau khi cài, chạy lại Worker (`run`): dòng "Nhận các loại việc" có `media.ai.image` (gói image-basic), `media.transcribe` (gói speech) và `media.find_text` (gói text). Máy sau proxy có
 chứng chỉ riêng: `maris-worker media-ai setup --ca <tệp CA>`.
 
 ## Máy chạy mã (Code Runner)

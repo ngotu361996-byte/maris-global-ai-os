@@ -25,6 +25,7 @@ import {
   type MediaJobResponse,
   type MediaJobsResponse,
   type SubtitlesResponse,
+  type SubtitleStyle,
   type VideoCover,
   type VideoPreset,
 } from '@maris/contracts';
@@ -66,6 +67,7 @@ export function VideoProcessor({
   const [subtitles, setSubtitles] = useState<SubtitlesResponse['subtitles']>([]);
   const [subtitleId, setSubtitleId] = useState('');
   const [covers, setCovers] = useState<VideoCover[]>([]);
+  const [subPos, setSubPos] = useState<SubtitleStyle['position']>('bottom');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
@@ -164,7 +166,8 @@ export function VideoProcessor({
           covers,
           subtitleStyle: {
             size: f.get('subtitleSize') ?? 'medium',
-            position: f.get('subtitlePosition') ?? 'bottom',
+            // On the covered area only while there is one.
+            position: subPos === 'cover' && covers.length === 0 ? 'bottom' : subPos,
           },
         }),
       });
@@ -365,7 +368,14 @@ export function VideoProcessor({
               </label>
             </div>
           )}
-          <CoverPicker asset={asset} covers={covers} onChange={setCovers} />
+          <CoverPicker
+            asset={asset}
+            covers={covers}
+            onChange={setCovers}
+            onError={onError}
+            // Old text the AI found is covered, so the new subtitles take its place.
+            onFound={() => setSubPos('cover')}
+          />
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
               In phụ đề lên video
@@ -398,10 +408,15 @@ export function VideoProcessor({
                 </label>
                 <label>
                   Vị trí
-                  <select name="subtitlePosition" className={inputCls} defaultValue="bottom">
+                  <select
+                    className={inputCls}
+                    value={subPos === 'cover' && covers.length === 0 ? 'bottom' : subPos}
+                    onChange={(e) => setSubPos(e.target.value as SubtitleStyle['position'])}
+                  >
                     {SUBTITLE_POSITIONS.map((x) => (
-                      <option key={x} value={x}>
+                      <option key={x} value={x} disabled={x === 'cover' && covers.length === 0}>
                         {SUBTITLE_POSITION_LABEL[x]}
+                        {x === 'cover' && covers.length === 0 ? ' (cần có vùng che)' : ''}
                       </option>
                     ))}
                   </select>

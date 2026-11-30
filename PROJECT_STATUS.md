@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 54 đã merge, che chữ cũ trên video; đang sửa việc giao cho Worker chưa cập nhật)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 55, AI tự tìm chữ cũ và đặt phụ đề đè lên vùng che)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54: che chữ cũ trên video |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55: AI tự tìm chữ cũ, phụ đề đè lên vùng che |
 
 ## Sprint 1 (đã merge)
 
@@ -139,7 +139,18 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 54 – Che chữ cũ trên video (Giai đoạn 15)
+## Sprint 55 – AI tự tìm chữ cũ, phụ đề đè lên vùng che (Giai đoạn 15)
+
+- Chủ hệ thống yêu cầu sau khi dùng thật Sprint 54: AI tự tính chỗ có chữ cần che, rồi đặt phụ đề tiếng Việt lên đúng chỗ đó. Không có migration, không thêm quyền
+- Việc Worker mới `media.find_text` (nội bộ): Worker lấy 24 khung hình rải đều của video bằng FFmpeg (cạnh dài 960 px), container Media AI (`run.py find_text`) chạy bộ tìm chữ PP-OCRv4 (Apache 2.0, ONNX, CPU, khoảng 0,1 giây mỗi khung, dưới 300 MB RAM) và gộp các chỗ có chữ **đứng yên qua nhiều khung** (ít nhất 1/7 số khung) thành tối đa 4 vùng, tính theo phần trăm khung hình. Chữ chỉ lướt qua trong một hai khung bị bỏ
+- Gói mô hình mới `text` (15 MB): tệp wheel `rapidocr-onnxruntime` 1.4.4 tải từ PyPI, kiểm SHA-256; container chỉ đọc tệp mô hình tìm chữ trong đó (không cài, không chạy mã của gói). Ảnh Docker đổi nhãn vì `run.py` đổi, nên máy Worker phải chạy lại `media-ai setup`
+- API: `POST /content/assets/:id/find-text` (content.manage, 202, audit `content.media.text_search.requested`), `GET /content/assets/:id/find-text` (content.read: lần tìm gần nhất và các Worker tìm được). Kết quả của Worker được kiểm lại bằng Zod và đổi thành vùng che nằm trong khung hình (`coversFromTextAreas`). Không tự che: người dùng xem các vùng trên hình rồi mới chạy việc video
+- Phụ đề: vị trí mới `cover` ("Đè lên vùng che"): chữ nằm giữa vùng che lớn nhất, tính lại theo từng tỉ lệ khung (cắt cho đầy hay đặt trọn hình); vùng bị cắt mất thì phụ đề về phía dưới. Cần ít nhất một vùng che (Zod). Tính năng Worker mới `media.video.subtitle_on_cover`: Worker chưa cập nhật không nhận việc này
+- Web: nút "AI tự tìm chữ cũ" trong "Che chữ cũ trên video": hiện tiến độ, điền sẵn các vùng tìm được, mở hình để xem lại, và chuyển vị trí phụ đề sang "Đè lên vùng che"
+- Test: `sprint55.e2e-spec.ts` (5 test: chỉ video dùng được, Worker tìm chữ chỉ đọc đúng tệp, vùng đề xuất nằm trong khung, kết quả sai, phụ đề đè lên vùng che); Worker 3 test mới (cỡ khung và vị trí phụ đề, in phụ đề thật vào dải che bằng FFmpeg, mô hình thật tìm thấy dòng phụ đề và watermark trong container, chạy ở CI); `run.py selftest` thêm phần gộp vùng
+- Giới hạn: AI chọn cả chữ đứng yên in trên sản phẩm hay bảng hiệu, nên cần người xem lại; phụ đề cũ hiện dưới 1/7 thời lượng có thể bị sót; vùng che đứng yên suốt video. Để sprint sau: `vid.silence_cut`, `vid.analyze`, agent AI Phụ đề, AI xóa chữ (vẽ lại hình sau chữ)
+
+## Sprint 54 – Che chữ cũ trên video (Giai đoạn 15, đã merge)
 
 - Chủ hệ thống yêu cầu sau khi dùng thật Sprint 53 (video nguồn có sẵn phụ đề tiếng Trung in trên hình) và chọn làm cả hai cách: sprint này làm mờ hoặc phủ màu; AI xóa chữ (vẽ lại hình sau chữ) để sprint sau, khi có GPU
 - `media.video` nhận `covers`: tối đa 4 vùng của hình nguồn, tính theo phần trăm khung hình như đang hiển thị, mỗi vùng `blur` (làm mờ) hoặc `color` (phủ màu `#RRGGBB`). Kiểm bằng Zod: vùng phải nằm trong khung hình. Không có migration, không thêm route, không thêm quyền

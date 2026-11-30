@@ -30,7 +30,7 @@ export interface ModelFile {
 }
 /** The speech model, pinned to one revision of its repository. */
 const WHISPER = 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8';
-export const MODEL_PACKS = ['image-basic', 'speech'] as const;
+export const MODEL_PACKS = ['image-basic', 'speech', 'text'] as const;
 export type ModelPack = (typeof MODEL_PACKS)[number];
 export const MODEL_PACK_INFO: Record<ModelPack, { label: string; description: string; files: ModelFile[] }> = {
   'image-basic': {
@@ -99,6 +99,22 @@ export const MODEL_PACK_INFO: Record<ModelPack, { label: string; description: st
         bytes: 1_068_114,
         license: 'MIT',
         source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
+      },
+    ],
+  },
+  text: {
+    label: 'Tìm chữ',
+    description:
+      'Tìm chữ in sẵn trong hình của video để che đi (bộ tìm chữ PP-OCRv4 của PaddleOCR, Apache 2.0, lấy từ gói rapidocr-onnxruntime trên PyPI). Chạy được trên CPU, khoảng 15 MB.',
+    files: [
+      {
+        // The wheel holds the detector; the Media AI container reads only that file out of it.
+        name: 'rapidocr.whl',
+        url: 'https://files.pythonhosted.org/packages/ba/12/1e5497183bdbe782dbb91bad1d0d2297dba4d2831b2652657f7517bfc6df/rapidocr_onnxruntime-1.4.4-py3-none-any.whl',
+        sha256: '971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf',
+        bytes: 14_915_192,
+        license: 'Apache-2.0',
+        source: 'https://pypi.org/project/rapidocr-onnxruntime/1.4.4/',
       },
     ],
   },
