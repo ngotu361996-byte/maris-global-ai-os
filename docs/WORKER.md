@@ -93,8 +93,19 @@ maris-worker media-ai status
 | `birefnet-lite.onnx` | [BiRefNet lite (ONNX)](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) | MIT | Tách nền |
 | `swin2sr-x4.onnx` | [Swin2SR real-world x4](https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr) | Apache 2.0 | Phóng to 4 lần |
 
-Sprint này chạy trên CPU (máy có GPU cũng chạy bằng CPU): tách nền một ảnh mất vài giây đến vài chục giây, phóng to chỉ làm với ảnh
-có cạnh dài dưới 1024 px. Sau khi cài, chạy lại Worker (`run`): dòng "Nhận các loại việc" có `media.ai.image`. Máy sau proxy có
+Sprint này chạy trên CPU (máy có GPU cũng chạy bằng CPU): tách nền một ảnh mất vài giây đến vài chục giây; phóng to chỉ làm với ảnh
+có cạnh dài dưới 1024 px và mất vài phút với ảnh gần 1024 px.
+
+**Bộ nhớ:** tách nền cần khoảng 6,7 GB RAM, nên Docker phải cho container dùng được **8 GB**. `media-ai status` cho biết Docker
+đang có bao nhiêu. Docker Desktop trên Windows mặc định chỉ dùng một nửa RAM của máy (máy 16 GB thì chưa đủ). Để tăng, tạo tệp
+`.wslconfig` trong thư mục người dùng (`C:\Users\<tên>\.wslconfig`) có nội dung:
+
+```
+[wsl2]
+memory=12GB
+```
+
+rồi chạy `wsl --shutdown` và mở lại Docker Desktop. Máy cần ít nhất 16 GB RAM. Sau khi cài, chạy lại Worker (`run`): dòng "Nhận các loại việc" có `media.ai.image`. Máy sau proxy có
 chứng chỉ riêng: `maris-worker media-ai setup --ca <tệp CA>`.
 
 ## Máy chạy mã (Code Runner)

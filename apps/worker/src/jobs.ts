@@ -26,7 +26,7 @@ import {
   uploadEditResult,
 } from './client';
 import { runEditPlan } from './edit';
-import { mediaAiReady, runMediaAi } from './media-ai';
+import { mediaAiProblem, mediaAiReady, runMediaAi } from './media-ai';
 import { loadSharp, renderImage } from './image';
 import { AGENT_VERSION, parseNvidiaSmi } from './metrics';
 import { DevTestCancelled, runDevTest } from './devtest';
@@ -53,7 +53,11 @@ export interface JobContext {
   /** Sends one output image of this job. */
   upload(preset: ImagePreset, fileName: string, data: Buffer): Promise<{ itemId: string }>;
   /** Sends the preview or the full result of an edit plan's job. */
-  uploadEdit(stage: 'preview' | 'final', fileName: string, data: Buffer): Promise<{ itemId: string | null }>;
+  uploadEdit(
+    stage: 'preview' | 'final',
+    fileName: string,
+    data: Buffer,
+  ): Promise<{ itemId: string | null }>;
   /** Saves a library file, or the voice-over item, of this job to disk. */
   downloadTo(
     what: { assetId: string } | { itemId: string } | { workspace: true },
@@ -253,7 +257,8 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         uploadPreview: (index, data) => ctx.uploadPreview(index, data),
       });
     } catch (e) {
-      if (e instanceof DevTestCancelled || ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+      if (e instanceof DevTestCancelled || ctx.signal.aborted)
+        throw new JobError('CANCELLED', 'Đã dừng');
       throw e;
     }
   },
@@ -325,14 +330,20 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     if (!sharp)
       throw new JobError('MEDIA_UNAVAILABLE', 'Máy này chưa có thư viện xử lý ảnh (sharp)');
     if (!(await mediaAiReady()))
-      throw new JobError('MEDIA_AI_UNAVAILABLE', 'Máy này chưa cài Media AI: chạy maris-worker media-ai setup');
+      throw new JobError(
+        'MEDIA_AI_UNAVAILABLE',
+        (await mediaAiProblem()) ?? 'Media AI chưa sẵn sàng',
+      );
     ctx.report(3, 'Tải ảnh gốc');
     let source: Buffer;
     try {
       source = await ctx.download(input.assetId, MEDIA_LIMITS.imageMaxMb * 1024 * 1024);
     } catch (e) {
       if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
-      throw new JobError('MEDIA_DOWNLOAD_FAILED', `Không tải được ảnh gốc: ${(e as Error).message}`);
+      throw new JobError(
+        'MEDIA_DOWNLOAD_FAILED',
+        `Không tải được ảnh gốc: ${(e as Error).message}`,
+      );
     }
     const started = Date.now();
     const budget = () => Math.max(10_000, ctx.timeoutSec * 1000 - (Date.now() - started) - 30_000);
@@ -361,7 +372,11 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     const stage = input.preview ? 'preview' : 'final';
     let saved: { itemId: string | null };
     try {
-      saved = await ctx.uploadEdit(stage, `${stage}-${img.width}x${img.height}.${img.ext}`, img.data);
+      saved = await ctx.uploadEdit(
+        stage,
+        `${stage}-${img.width}x${img.height}.${img.ext}`,
+        img.data,
+      );
     } catch (e) {
       if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
       throw new JobError('MEDIA_UPLOAD_FAILED', `Không gửi được ảnh: ${(e as Error).message}`);
@@ -371,7 +386,14 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       input.preview ? 'Đã gửi bản xem trước' : 'Đã gửi ảnh đã sửa',
       `Đã gửi ${img.width}×${img.height} (${Math.round(img.data.length / 1024)} KB)`,
     );
-    return { planId: input.planId, preview: input.preview, itemId: saved.itemId, width: img.width, height: img.height, sizeBytes: img.data.length };
+    return {
+      planId: input.planId,
+      preview: input.preview,
+      itemId: saved.itemId,
+      width: img.width,
+      height: img.height,
+      sizeBytes: img.data.length,
+    };
   },
 
   async 'media.video'(raw, ctx) {
@@ -656,7 +678,15 @@ export class JobRunner {
         uploadPreview: (index, data) =>
           uploadDemoPreview(this.server, this.token, job.id, index, data, controller.signal),
         uploadEdit: (stage, fileName, data) =>
-          uploadEditResult(this.server, this.token, job.id, stage, fileName, data, controller.signal),
+          uploadEditResult(
+            this.server,
+            this.token,
+            job.id,
+            stage,
+            fileName,
+            data,
+            controller.signal,
+          ),
         upload: (preset, fileName, data) =>
           uploadJobOutput(
             this.server,

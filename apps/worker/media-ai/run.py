@@ -23,6 +23,9 @@ MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
+SHAPES = {}
+
+
 class Refused(Exception):
     pass
 
@@ -42,7 +45,9 @@ def session(name):
     threads = int(os.environ.get("MARIS_THREADS", "0") or 0)
     if threads > 0:
         opts.intra_op_num_threads = threads
-    return ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+    s = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+    SHAPES[name] = s.get_inputs()[0].shape
+    return s
 
 
 def read_image(data):
@@ -180,7 +185,7 @@ def main(argv):
         import resource
 
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
-        print(f"{op}: peak memory {peak} MB", file=sys.stderr)
+        print(f"{op}: model input {SHAPES}, peak memory {peak} MB", file=sys.stderr)
     return 0
 
 

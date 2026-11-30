@@ -6,7 +6,17 @@ import { capabilities, JobRunner } from './jobs';
 import { dockerAvailable, prepareImages } from './sandbox';
 import { AGENT_VERSION, collectInfo, Sampler } from './metrics';
 import { MODEL_PACK_INFO, MODEL_PACKS } from '@maris/contracts';
-import { buildImage, imageReady, MEDIA_AI_IMAGE, modelsDir, packReady, pullPack } from './media-ai';
+import {
+  buildImage,
+  dockerMemoryMb,
+  imageReady,
+  MEDIA_AI_IMAGE,
+  MEDIA_AI_LIMITS,
+  mediaAiProblem,
+  modelsDir,
+  packReady,
+  pullPack,
+} from './media-ai';
 
 const HELP = `MARIS Worker ${AGENT_VERSION}
 
@@ -81,7 +91,7 @@ async function cmdRun(args: string[]): Promise<void> {
       'Chưa thấy FFmpeg: máy này chưa nhận việc xử lý video. Cài bằng: winget install --id Gyan.FFmpeg -e (rồi mở lại cửa sổ).',
     );
   if (jobsOn && !caps.includes('media.ai.image'))
-    say('Chưa cài Media AI: máy này chưa nhận việc sửa ảnh bằng AI. Cài bằng: media-ai setup (cần Docker).');
+    say(`Máy này chưa nhận việc sửa ảnh bằng AI. ${(await mediaAiProblem()) ?? ''}`.trim());
   let capsCheckedAt = Date.now();
   let intervalSec = HEARTBEAT_INTERVAL_SEC;
   let failures = 0;
@@ -152,20 +162,28 @@ async function cmdRun(args: string[]): Promise<void> {
 async function cmdMediaAi(args: string[]): Promise<void> {
   const sub = args[0];
   if (sub === 'setup') {
-    if (!(await dockerAvailable())) throw new Error('Docker chưa chạy. Mở Docker Desktop rồi chạy lại.');
+    if (!(await dockerAvailable()))
+      throw new Error('Docker chưa chạy. Mở Docker Desktop rồi chạy lại.');
     if (!(await imageReady())) await buildImage(say, option(args, '--ca'));
     for (const pack of MODEL_PACKS) {
       say(`Gói mô hình ${pack}: ${MODEL_PACK_INFO[pack].description}`);
       await pullPack(pack, say);
     }
-    say('Media AI đã sẵn sàng. Chạy lại Worker (run) để nhận việc sửa ảnh bằng AI.');
+    const problem = await mediaAiProblem();
+    say(problem ?? 'Media AI đã sẵn sàng. Chạy lại Worker (run) để nhận việc sửa ảnh bằng AI.');
     return;
   }
   if (sub === 'status') {
     say(`Docker: ${(await dockerAvailable()) ? 'đang chạy' : 'chưa chạy'}`);
+    const mem = await dockerMemoryMb();
+    say(
+      `Bộ nhớ Docker: ${mem === null ? 'không rõ' : `${(mem / 1024).toFixed(1)} GB`} (cần ${MEDIA_AI_LIMITS.memoryMb / 1024} GB)`,
+    );
     say(`Ảnh ${MEDIA_AI_IMAGE}: ${(await imageReady()) ? 'có' : 'chưa có'}`);
     for (const pack of MODEL_PACKS)
-      say(`Gói mô hình ${pack}: ${(await packReady(pack)) ? 'đã tải và kiểm' : 'chưa tải'} (${modelsDir()})`);
+      say(
+        `Gói mô hình ${pack}: ${(await packReady(pack)) ? 'đã tải và kiểm' : 'chưa tải'} (${modelsDir()})`,
+      );
     return;
   }
   throw new Error('Dùng: media-ai setup | media-ai status');
