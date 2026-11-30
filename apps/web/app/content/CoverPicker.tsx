@@ -175,8 +175,9 @@ export function CoverPicker({
       {found !== null &&
         (found > 0 ? (
           <p className="text-amber-700">
-            AI tìm thấy {found} vùng có chữ và đã chọn sẵn bên dưới. Hãy xem lại trên hình: bỏ vùng
-            không cần che (ví dụ chữ in trên sản phẩm), hoặc vẽ thêm vùng AI bỏ sót.
+            AI tìm thấy {found} vùng có chữ và đã chọn sẵn bên dưới, mỗi vùng phủ bằng màu nền quanh
+            chữ. Hãy xem lại trên hình: bỏ vùng không cần che (ví dụ chữ in trên sản phẩm), đổi màu
+            hoặc đổi sang Làm mờ, hoặc vẽ thêm vùng AI bỏ sót.
           </p>
         ) : (
           <p className="text-muted">AI không thấy chữ in sẵn nào trong video này.</p>

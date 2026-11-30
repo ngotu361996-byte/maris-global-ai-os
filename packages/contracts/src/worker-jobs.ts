@@ -694,13 +694,22 @@ export const textAreasResultSchema = z.object({
         h: areaPct,
         /** Share of the frames in which the text shows. */
         share: z.number().finite().min(0).max(1),
+        /** The colour of the picture around the text, when the worker measured it. */
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .optional(),
       }),
     )
     .max(16),
 });
 export type TextAreasResult = z.infer<typeof textAreasResultSchema>;
 
-/** The areas a search found, as areas to cover: inside the frame, blurred, at most four. */
+/**
+ * The areas a search found, as areas to cover: inside the frame, at most four. An area whose
+ * surrounding colour is known is filled with it, a plain band the new subtitles read well on; the
+ * others are blurred.
+ */
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
   const r1 = (n: number) => Math.round(n * 10) / 10;
   const out: VideoCover[] = [];
@@ -710,7 +719,11 @@ export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
     const w = r1(Math.min(a.w, 100 - x));
     const h = r1(Math.min(a.h, 100 - y));
     if (w < 1 || h < 1) continue;
-    out.push({ x, y, w, h, mode: 'blur', color: '#000000' });
+    out.push(
+      a.color
+        ? { x, y, w, h, mode: 'color', color: a.color.toLowerCase() }
+        : { x, y, w, h, mode: 'blur', color: '#000000' },
+    );
     if (out.length === FIND_TEXT.areasMax) break;
   }
   return out;

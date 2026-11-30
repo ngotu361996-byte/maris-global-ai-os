@@ -74,7 +74,9 @@ mới cùng vị trí với chữ cũ là gọn nhất.
 
 **AI tự tìm chữ cũ**: bấm nút này để máy Worker xem video và tự chọn các vùng có chữ in sẵn (mất khoảng nửa phút). Các vùng
 tìm được hiện ngay trên hình: bỏ vùng không cần che (AI chọn cả chữ in trên sản phẩm nếu nó đứng yên), sửa cách che, hoặc vẽ
-thêm. Khi có vùng che và đã chọn phụ đề, mục **Vị trí** có thêm **Đè lên vùng che**: phụ đề mới nằm đúng chỗ chữ cũ. Cần máy
+thêm. Mỗi vùng AI tìm được phủ sẵn bằng **màu nền quanh chữ** (một dải màu đặc, che sạch chữ cũ); đổi màu hoặc đổi sang Làm mờ
+nếu muốn. Khi có vùng che và đã chọn phụ đề, mục **Vị trí** có thêm **Đè lên vùng che**: phụ đề mới nằm đúng chỗ chữ cũ và **tự
+co cỡ chữ từng dòng** cho vừa vùng che: dòng ngắn giữ cỡ đã chọn, dòng dài nhỏ lại (không nhỏ hơn một nửa cỡ đã chọn). Cần máy
 Worker đã cài Media AI (`pnpm worker media-ai setup`).
 
 ## 6. Kênh

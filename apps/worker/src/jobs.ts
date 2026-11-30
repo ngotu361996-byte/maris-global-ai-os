@@ -51,8 +51,13 @@ import {
   probeVideo,
   runFfmpeg,
   speechArgs,
+  SUBTITLE_COVER_FILE,
   SUBTITLE_FILE,
+  coverSpot,
+  outputSize,
   textFrameArgs,
+  subtitlesOnCover,
+  surroundColor,
   textFrameSize,
   videoArgs,
 } from './video';
@@ -504,11 +509,24 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         if (ctx.signal.aborted) throw cancelled();
         const label = IMAGE_PRESET_INFO[preset].label;
         const out = join(dir, `${preset}.mp4`);
+        // On a covered area every line is placed and sized for this output's frame.
+        const frame = outputSize(preset, probe);
+        const onCover =
+          shown.length > 0 && input.subtitleStyle.position === 'cover'
+            ? coverSpot(input, preset, probe, frame.width, frame.height)
+            : null;
+        if (onCover)
+          await writeFile(
+            join(dir, SUBTITLE_COVER_FILE),
+            subtitlesOnCover(shown, input.subtitleStyle, frame.width, frame.height, onCover),
+            'utf8',
+          );
         const plan = videoArgs({
           source,
           logo,
           voice,
           subtitles: shown.length > 0,
+          subtitlesOnCover: onCover !== null,
           out,
           preset,
           probe,
@@ -674,7 +692,15 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         throw new JobError('MEDIA_FIND_TEXT_FAILED', `Không tìm được chữ: ${(e as Error).message}`);
       }
       try {
-        const result = textAreasResultSchema.parse(JSON.parse(out.toString('utf8')));
+        const found = textAreasResultSchema.parse(JSON.parse(out.toString('utf8')));
+        // The colour around each area, so the cover can be a plain band of the picture's own colour.
+        const result = {
+          ...found,
+          areas: found.areas.map((a) => {
+            const color = surroundColor(frames, size, count, a);
+            return color ? { ...a, color } : a;
+          }),
+        };
         ctx.report(100, `Tìm thấy ${result.areas.length} vùng có chữ`);
         return result;
       } catch {
