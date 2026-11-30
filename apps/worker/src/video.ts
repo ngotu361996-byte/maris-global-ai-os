@@ -541,6 +541,32 @@ export function parseSilence(log: string, length: number): Part[] {
 }
 
 /**
+ * The silences of a video with a voice laid over its own sound. Between the voice's first and last
+ * sound, a gap in the voice is a silence whatever the original sound does under it: that is where
+ * nothing is read. Before the voice starts and after it ends, only what is silent in the mix counts,
+ * so a short voice-over does not take away the rest of the video.
+ */
+export function voiceSilences(
+  voice: readonly Part[],
+  mixed: readonly Part[],
+  length: number,
+): Part[] {
+  const out: Part[] = [];
+  for (const v of voice) {
+    if (v.start > 0.01 && v.end < length - 0.01) {
+      out.push({ start: v.start, end: v.end });
+      continue;
+    }
+    for (const m of mixed) {
+      const start = Math.max(v.start, m.start);
+      const end = Math.min(v.end, m.end);
+      if (end > start) out.push({ start, end });
+    }
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
  * The parts of the cut to keep once its silences are taken out, or null when nothing is worth
  * cutting. `keepSec` of every silence stays on each side; when there are more parts than
  * `maxParts`, the shortest silences are left in.

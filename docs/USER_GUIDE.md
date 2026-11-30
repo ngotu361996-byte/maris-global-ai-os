@@ -86,8 +86,8 @@ thành một mục ảnh nháp trong kho thành phẩm.
 
 **Cắt khoảng lặng**: ở **Xử lý video**, đánh dấu **Cắt khoảng lặng** để bỏ các đoạn không có tiếng dài hơn 0,7 giây (người nói
 ngừng, chờ, đầu và cuối video). Hình và tiếng được cắt cùng chỗ, phụ đề in lên video tự dời theo. Khi có giọng đọc lồng vào,
-các quãng trống giữa những câu đọc được cắt: chọn **thay tiếng gốc** để cắt theo riêng giọng đọc; ở chế độ trộn, chỉ những chỗ cả
-giọng đọc lẫn tiếng gốc đều lặng mới bị cắt. Video có nhạc nền liên tục thì không có khoảng lặng để cắt.
+các quãng trống giữa những câu đọc được cắt, kể cả khi tiếng gốc trộn bên dưới vẫn còn. Ở chế độ trộn, phần trước câu đọc đầu và
+sau câu đọc cuối chỉ bị cắt khi tiếng gốc ở đó cũng lặng; ở chế độ **thay tiếng gốc** thì cắt theo riêng giọng đọc. Video có nhạc nền liên tục thì không có khoảng lặng để cắt.
 
 **Lồng tiếng theo phụ đề**: ở mục **Phụ đề**, tại bản phụ đề muốn đọc (thường là bản Tiếng Việt), chọn giọng rồi bấm **Lồng tiếng**.
 AI đọc từng dòng đúng thời điểm của nó và lưu thành một bản giọng đọc (bản nháp ở Kho thành phẩm). Sau đó ở **Xử lý video**, ô

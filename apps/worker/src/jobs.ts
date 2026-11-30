@@ -69,6 +69,7 @@ import {
   sceneSheet,
   sceneSheetArgs,
   silenceArgs,
+  voiceSilences,
   type Part,
   SUBTITLE_FILE,
   coverSpot,
@@ -516,29 +517,26 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       if (input.cutSilence && (probe.hasAudio || voice)) {
         ctx.report(3, 'Tìm các khoảng lặng');
         try {
-          const log = await detectSilence(
-            ff.ffmpeg,
-            silenceArgs(
-              source,
-              cut,
-              SILENCE_CUT.noiseDb,
-              SILENCE_CUT.minSec,
-              voice
-                ? {
-                    file: voice,
-                    originalVolume:
-                      input.voiceMix === 'mix' && probe.hasAudio ? input.originalVolume : null,
-                  }
-                : null,
-            ),
-            { signal: ctx.signal, timeoutMs: 10 * 60_000 },
-          );
-          parts = partsToKeep(
-            parseSilence(log, cut.length),
-            cut.length,
-            SILENCE_CUT.keepSec,
-            SILENCE_CUT.maxParts,
-          );
+          const heard = async (over?: { file: string; originalVolume: number | null }) =>
+            parseSilence(
+              await detectSilence(
+                ff.ffmpeg,
+                silenceArgs(source, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec, over ?? null),
+                { signal: ctx.signal, timeoutMs: 10 * 60_000 },
+              ),
+              cut.length,
+            );
+          let silences: Part[];
+          if (!voice) silences = await heard();
+          else if (input.voiceMix === 'mix' && probe.hasAudio)
+            // Mixed with the original sound: the gaps between the read lines are judged by the voice.
+            silences = voiceSilences(
+              await heard({ file: voice, originalVolume: null }),
+              await heard({ file: voice, originalVolume: input.originalVolume }),
+              cut.length,
+            );
+          else silences = await heard({ file: voice, originalVolume: null });
+          parts = partsToKeep(silences, cut.length, SILENCE_CUT.keepSec, SILENCE_CUT.maxParts);
         } catch (e) {
           if (ctx.signal.aborted) throw cancelled();
           throw new JobError(
