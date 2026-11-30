@@ -9,6 +9,7 @@ import type { Readable } from 'node:stream';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  analyzeVideoSchema,
   coversFromTextAreas,
   createItemSchema,
   findTextSchema,
@@ -19,12 +20,17 @@ import {
   OFFLINE_AFTER_SEC,
   processImageSchema,
   processVideoSchema,
+  scenesResultSchema,
   textAreasResultSchema,
   VIDEO_COVER,
+  VIDEO_SCENES,
   WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
+  type AnalyzeVideo,
   type ImagePreset,
   type ProcessVideo,
+  type VideoAnalysisResponse,
+  type VideoAnalysesResponse,
   type MediaJobResponse,
   type MediaJobsResponse,
   type MediaOutputResponse,
@@ -51,6 +57,7 @@ const KINDS: readonly string[] = ['media.image', 'media.video'];
 const KIND = 'media.image';
 const VIDEO = 'media.video';
 const FIND_TEXT_KIND = 'media.find_text';
+const ANALYZE_KIND = 'media.analyze';
 /** A video job's outputs: its sizes and, when asked, one cover picture. */
 type OutputName = ImagePreset | typeof VIDEO_COVER;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
@@ -68,6 +75,27 @@ function textSearch(j: WorkerJobResponse): TextSearchResponse {
     createdAt: j.createdAt,
     finishedAt: j.finishedAt,
     covers: result?.success ? coversFromTextAreas(result.data) : null,
+  };
+}
+/**
+ * An analysis as the content screens show it; what the worker returned is checked again. The
+ * scenes are shown only with their sheet of pictures (`sheetItemId`).
+ */
+function analysis(j: WorkerJobResponse, sheetItemId: string | null): VideoAnalysisResponse {
+  const result = j.status === 'completed' ? scenesResultSchema.safeParse(j.result) : null;
+  return {
+    id: j.id,
+    status: j.status,
+    progress: j.progress,
+    progressNote: j.progressNote,
+    deviceName: j.deviceName,
+    errorMessage:
+      result && !result.success ? 'Worker trả kết quả không đọc được' : j.errorMessage,
+    createdAt: j.createdAt,
+    finishedAt: j.finishedAt,
+    durationSec: result?.success ? result.data.durationSec : null,
+    scenes: result?.success ? result.data.scenes : null,
+    sheet: result?.success && sheetItemId ? { itemId: sheetItemId, ...result.data.sheet } : null,
   };
 }
 const featureText = (features: WorkerFeature[]) =>
@@ -262,6 +290,71 @@ export class ContentMediaService {
     });
   }
 
+  /**
+   * Asks a worker to split a video into scenes (Sprint 58, skill vid.analyze): where the picture
+   * changes, and one picture of every scene on a sheet. Nothing of the video is changed; a person
+   * uses the scenes to choose what to keep.
+   */
+  analyze(ctx: Ctx, assetId: string, raw: AnalyzeVideo): Promise<VideoAnalysisResponse> {
+    const { targetDeviceId } = analyzeVideoSchema.parse(raw);
+    return this.db.withContext(ctx, async (tx) => {
+      const asset = await this.content.assetIn(tx, ctx, assetId);
+      usableFile(asset, 'video', 'Video gốc');
+      const job = await this.jobs.createIn(
+        tx,
+        ctx,
+        {
+          kind: ANALYZE_KIND,
+          title: `Chia cảnh video: ${asset.title}`.slice(0, 120),
+          input: { assetId },
+          targetDeviceId,
+          maxAttempts: 2,
+        },
+        { canRunCode: false, internal: true },
+      );
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.analysis.requested',
+        targetType: 'content_asset',
+        targetId: assetId,
+        metadata: { jobId: job.id },
+        ip: ctx.ip,
+      });
+      return analysis(job, null);
+    });
+  }
+
+  /** The latest analysis of a video, and the workers that can analyse. */
+  analyses(ctx: Ctx, assetId: string): Promise<VideoAnalysesResponse> {
+    return this.db.withContext(ctx, async (tx) => {
+      await this.content.assetIn(tx, ctx, assetId);
+      const [found] = await this.jobs.findByInput(tx, ctx, ANALYZE_KIND, 'assetId', assetId, 1);
+      const workers = await tx
+        .select({ id: devices.id, name: devices.name, lastSeenAt: devices.lastSeenAt })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.tenantId, ctx.tenantId),
+            eq(devices.status, 'active'),
+            isNull(devices.deletedAt),
+            sql`${ANALYZE_KIND} = ANY(${devices.capabilities})`,
+          ),
+        );
+      const now = Date.now();
+      return {
+        analysis: found
+          ? analysis(found.response, await this.output(tx, found.response.id, VIDEO_SCENES))
+          : null,
+        workers: workers.map((w) => ({
+          id: w.id,
+          name: w.name,
+          online: !!w.lastSeenAt && now - w.lastSeenAt.getTime() < OFFLINE_AFTER_SEC * 1000,
+        })),
+      };
+    });
+  }
+
   list(ctx: Ctx, assetId: string): Promise<MediaJobsResponse> {
     return this.db.withContext(ctx, async (tx) => {
       const asset = await this.content.assetIn(tx, ctx, assetId);
@@ -304,12 +397,13 @@ export class ContentMediaService {
   /** The image, video, audio or logo of a job, for the worker running it, and nothing else. */
   async agentFile(deviceKey: string | undefined, jobId: string, assetId: string) {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
-    // An edit plan's job (Sprint 52), a transcription (Sprint 53) and a text search (Sprint 55) may
-    // read only their one source.
+    // An edit plan's job (Sprint 52), a transcription (Sprint 53), a text search (Sprint 55) and an
+    // analysis (Sprint 58) may read only their one source.
     if (
       job.kind === 'media.ai.image' ||
       job.kind === 'media.transcribe' ||
-      job.kind === FIND_TEXT_KIND
+      job.kind === FIND_TEXT_KIND ||
+      job.kind === ANALYZE_KIND
     ) {
       if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
@@ -336,12 +430,19 @@ export class ContentMediaService {
   async agentOutput(
     deviceKey: string | undefined,
     jobId: string,
-    preset: OutputName,
+    preset: OutputName | typeof VIDEO_SCENES,
     rawName: string,
     body: Readable,
   ): Promise<MediaOutputResponse> {
     const { job, device } = await this.jobs.runningJob(deviceKey, jobId);
+    if (job.kind === ANALYZE_KIND) {
+      if (preset !== VIDEO_SCENES)
+        throw bad('MEDIA_PRESET_NOT_IN_JOB', 'Việc này không yêu cầu kết quả đó');
+      return this.agentScenes(job, device, rawName, body);
+    }
     if (!KINDS.includes(job.kind)) throw notFound();
+    if (preset === VIDEO_SCENES)
+      throw bad('MEDIA_PRESET_NOT_IN_JOB', 'Việc này không yêu cầu kết quả đó');
     const video = job.kind === VIDEO;
     const input = job.input as MediaInput | VideoInput;
     const asked =
@@ -422,6 +523,82 @@ export class ContentMediaService {
             kind: job.kind,
             deviceId: device.id,
             preset,
+            mime: file.type.mime,
+            sizeBytes: file.size,
+            sha256: file.sha256,
+          },
+          ip: null,
+        });
+        await file.staged.commit();
+        return { itemId: item.id, duplicate: false };
+      });
+      if (out.duplicate) await file.staged.discard();
+      return out;
+    } catch (e) {
+      await file.staged.discard();
+      throw e;
+    }
+  }
+
+  /**
+   * The sheet of scene pictures from the worker running an analysis: an image item in draft with
+   * the video as its source. Sending it again returns the item made before.
+   */
+  private async agentScenes(
+    job: JobRow,
+    device: Awaited<ReturnType<WorkerJobsService['runningJob']>>['device'],
+    rawName: string,
+    body: Readable,
+  ): Promise<MediaOutputResponse> {
+    const ctx = jobCtx(job);
+    const { assetId } = job.input as { assetId: string };
+    const before = await this.db.withContext(ctx, (tx) => this.output(tx, job.id, VIDEO_SCENES));
+    if (before) return { itemId: before, duplicate: true };
+    const file = await this.content.receiveFile(ctx, rawName, body);
+    try {
+      if (file.type.kind !== 'image')
+        throw new HttpException(
+          { code: 'MEDIA_OUTPUT_NOT_IMAGE', message: 'Kết quả gửi lên không phải ảnh' },
+          415,
+        );
+      const out = await this.db.withContext(ctx, async (tx) => {
+        await this.jobs.lockRunningIn(tx, device, job.id);
+        const again = await this.output(tx, job.id, VIDEO_SCENES);
+        if (again) return { itemId: again, duplicate: true };
+        const source = await this.content.assetIn(tx, ctx, assetId);
+        let item = await this.content.createItemIn(
+          tx,
+          ctx,
+          createItemSchema.parse({
+            title: `${source.title} · Bảng cảnh`.slice(0, 200),
+            kind: 'image',
+            tags: ['media-worker', VIDEO_SCENES],
+          }),
+          null,
+        );
+        item = await this.content.addFileVersionIn(tx, ctx, item, file, {
+          sourceAssetIds: [assetId],
+          workerJobId: job.id,
+          note: `Bảng ảnh các cảnh của video, do Worker “${device.name}” làm bằng FFmpeg`,
+        });
+        await tx.insert(contentMediaOutputs).values({
+          id: uuidv7(),
+          tenantId: ctx.tenantId,
+          jobId: job.id,
+          preset: VIDEO_SCENES,
+          itemId: item.id,
+        });
+        await this.audit.append(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'content.media.output_saved',
+          targetType: 'content_item',
+          targetId: item.id,
+          metadata: {
+            jobId: job.id,
+            kind: job.kind,
+            deviceId: device.id,
+            preset: VIDEO_SCENES,
             mime: file.type.mime,
             sizeBytes: file.size,
             sha256: file.sha256,

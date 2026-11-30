@@ -480,6 +480,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Hai bản Worker chung một khóa thiết bị: `capabilities` của thiết bị là của lần báo cáo gần nhất, nên một bản Worker cũ chạy song
   song có thể xin được việc mà bản mới báo là làm được. Vì vậy mỗi lần xin việc Worker gửi lại `capabilities` của chính nó, và
   `claimCapabilities` lấy phần chung của danh sách đó với danh sách của thiết bị (không kèm danh sách: Worker cũ, không tính năng).
+- Chia cảnh (Sprint 58): việc `media.analyze` cũng không có bảng riêng. Worker tìm chỗ chuyển cảnh bằng FFmpeg (`sceneArgs`,
+  `scenesFromCuts`), gửi một bảng ảnh các cảnh làm kết quả `scenes` (một mục ảnh nháp, `content.media_outputs`) và trả danh sách
+  cảnh trong `result`; API kiểm tra lại bằng `scenesResultSchema` trước khi đưa cho màn hình.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ
