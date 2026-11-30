@@ -42,6 +42,7 @@ export function ScenePicker({
   const [workers, setWorkers] = useState<number | null>(null);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
   const [chosen, setChosen] = useState<{ from: number; to: number } | null>(null);
+  const [describing, setDescribing] = useState(false);
   const running = analysis?.status === 'queued' || analysis?.status === 'running';
   const path = `/content/assets/${asset.id}/analyze`;
 
@@ -94,7 +95,22 @@ export function ScenePicker({
     }
   };
 
+  /** Asks an AI that looks at pictures to describe each scene (Sprint 59). */
+  const describe = async () => {
+    setDescribing(true);
+    try {
+      setAnalysis(
+        await api<VideoAnalysisResponse>(`${path}/describe`, { method: 'POST', body: '{}' }),
+      );
+    } catch (e) {
+      onError?.(e);
+    } finally {
+      setDescribing(false);
+    }
+  };
+
   const scenes = analysis?.scenes ?? null;
+  const notes = analysis?.notes ?? null;
   const sheet = analysis?.sheet ?? null;
   const click = (i: number) => {
     if (!scenes) return;
@@ -111,6 +127,11 @@ export function ScenePicker({
         <button type="button" className={btnGhostCls} onClick={start} disabled={running}>
           {running ? 'Đang chia cảnh…' : scenes ? 'Chia cảnh lại' : 'Chia cảnh'}
         </button>
+        {scenes && sheet ? (
+          <button type="button" className={btnGhostCls} onClick={describe} disabled={describing}>
+            {describing ? 'AI đang xem các cảnh…' : notes ? 'AI mô tả lại' : 'AI mô tả các cảnh'}
+          </button>
+        ) : null}
         {running ? (
           <span className="text-xs text-muted">
             {analysis?.progress ?? 0}%{analysis?.progressNote ? ` · ${analysis.progressNote}` : ''}
@@ -161,7 +182,7 @@ export function ScenePicker({
                   type="button"
                   onClick={() => click(i)}
                   aria-pressed={on}
-                  title={`Cảnh ${i + 1}: ${clock(s.start)} đến ${clock(s.end)}`}
+                  title={`Cảnh ${i + 1}: ${clock(s.start)} đến ${clock(s.end)}${notes ? `. ${notes.scenes[i]}` : ''}`}
                   className={`rounded border p-1 text-left text-xs ${on ? 'border-accent' : 'border-line'}`}
                 >
                   <span
@@ -188,6 +209,25 @@ export function ScenePicker({
               );
             })}
           </div>
+          {notes ? (
+            <div className="mt-3 text-xs">
+              <p className="font-medium">AI mô tả ({notes.model})</p>
+              {notes.summary ? <p className="mt-1 text-muted">{notes.summary}</p> : null}
+              <ol className="mt-1 list-none space-y-1">
+                {notes.scenes.map((t, i) => (
+                  <li key={i}>
+                    <span className="text-muted">
+                      Cảnh {i + 1} · {clock(scenes[i]!.start)}–{clock(scenes[i]!.end)}:
+                    </span>{' '}
+                    {t}
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-1 text-muted">
+                AI chỉ nhìn một ảnh của mỗi cảnh nên có thể tả sai; hãy xem lại trước khi dùng.
+              </p>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

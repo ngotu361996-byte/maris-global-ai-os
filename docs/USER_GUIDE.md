@@ -84,6 +84,11 @@ từng cảnh kèm thời điểm. Bấm một cảnh để giữ riêng cảnh 
 **Đến** tự điền theo, vẫn sửa tay được. Tối đa 24 cảnh; cảnh ngắn hơn 1 giây được gộp vào cảnh bên cạnh. Bảng ảnh các cảnh được lưu
 thành một mục ảnh nháp trong kho thành phẩm.
 
+**AI mô tả các cảnh**: sau khi chia cảnh, bấm **AI mô tả các cảnh** (cần quyền dùng AI và một AI Provider đang bật có model nhìn
+được ảnh). AI xem bảng ảnh các cảnh rồi viết một câu cho mỗi cảnh và một tóm tắt cả video; mô tả hiện dưới các ảnh. Mỗi lần bấm
+là một lần gọi AI có tính phí. AI chỉ thấy một ảnh của mỗi cảnh nên có thể tả sai; hãy xem lại. Chia cảnh lại thì mô tả cũ không
+còn hiện.
+
 **Cắt khoảng lặng**: ở **Xử lý video**, đánh dấu **Cắt khoảng lặng** để bỏ các đoạn không có tiếng dài hơn 0,7 giây (người nói
 ngừng, chờ, đầu và cuối video). Hình và tiếng được cắt cùng chỗ, phụ đề in lên video tự dời theo. Khi có giọng đọc lồng vào,
 các quãng trống giữa những câu đọc được cắt, kể cả khi tiếng gốc trộn bên dưới vẫn còn. Ở chế độ trộn, phần trước câu đọc đầu và

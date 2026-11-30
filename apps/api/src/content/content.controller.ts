@@ -108,6 +108,7 @@ import { RateLimit } from '../ratelimit/rate-limit.guard';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { ContentAiService } from './content-ai.service';
 import { ContentMediaService } from './content-media.service';
+import { ContentScenesService } from './content-scenes.service';
 import { ContentService } from './content.service';
 import { ContentVoiceService } from './content-voice.service';
 import { EditPlansService } from './edit-plans.service';
@@ -172,6 +173,7 @@ export class ContentController {
     private readonly voice: ContentVoiceService,
     private readonly plans: EditPlansService,
     private readonly subtitles: SubtitlesService,
+    private readonly scenes: ContentScenesService,
   ) {}
 
   // ---------------------------------------------------------------- folders
@@ -612,6 +614,19 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<VideoAnalysisResponse> {
     return this.media.analyze(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Post('assets/:id/analyze/describe')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-scenes-describe', limit: 20, windowSec: 60, by: 'ip' })
+  describeScenes(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<VideoAnalysisResponse> {
+    return this.scenes.describe(ctxOf(user, tenant, req), id);
   }
 
   @Get('assets/:id/analyze')
