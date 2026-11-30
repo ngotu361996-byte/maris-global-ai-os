@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import {
   IMAGE_PRESET_INFO,
   type SubtitleStyle,
+  type VideoCover,
   type VideoPreset,
   type WorkerJobInput,
 } from '@maris/contracts';
@@ -231,6 +232,45 @@ export interface VideoPlan {
 }
 
 /**
+ * Filters that hide areas of the source picture (Sprint 54): each area in percent of the frame as
+ * shown, blurred (cropped, box-blurred, laid back) or filled with a colour. Returns the graph
+ * lines and the label of the covered picture, or none when there is nothing to cover.
+ */
+export function coverFilters(
+  covers: readonly VideoCover[],
+  srcW: number,
+  srcH: number,
+): { graph: string[]; label: string } | null {
+  if (covers.length === 0) return null;
+  const even = (n: number) => Math.max(0, Math.floor(n / 2) * 2);
+  const graph: string[] = [];
+  let label = '0:v';
+  covers.forEach((c, i) => {
+    const x = even((srcW * c.x) / 100);
+    const y = even((srcH * c.y) / 100);
+    const w = Math.max(8, Math.min(srcW - x, even((srcW * c.w) / 100)));
+    const h = Math.max(8, Math.min(srcH - y, even((srcH * c.h) / 100)));
+    const out = `cv${i}`;
+    if (c.mode === 'color')
+      graph.push(
+        `[${label}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x${c.color.slice(1)}@1:t=fill[${out}]`,
+      );
+    else {
+      // boxblur's radius may not pass a quarter of the area (its chroma planes are halved).
+      const r = Math.max(1, Math.min(30, Math.floor(Math.min(w, h) / 4) - 1));
+      const cr = Math.max(1, Math.floor(r / 2));
+      graph.push(
+        `[${label}]split[cvb${i}][cva${i}]`,
+        `[cva${i}]crop=${w}:${h}:${x}:${y},boxblur=${r}:3:${cr}:3[cvz${i}]`,
+        `[cvb${i}][cvz${i}]overlay=${x}:${y}[${out}]`,
+      );
+    }
+    label = out;
+  });
+  return { graph, label };
+}
+
+/**
  * The FFmpeg arguments for one output: keep the cut, fit it to the preset's frame (crop to fill,
  * or fit whole on a background), optionally denoise and sharpen, place the logo, and lay the
  * voice-over over the original sound or instead of it. Metadata (such as GPS) is not copied.
@@ -274,18 +314,22 @@ export function videoArgs(o: {
   const subs = o.subtitles ? `${subtitleFilter(input.subtitleStyle, W, H)},` : '';
 
   const graph: string[] = [];
+  // Jobs queued before Sprint 54 have no covers.
+  const covered = coverFilters(input.covers ?? [], probe.width, probe.height);
+  if (covered) graph.push(...covered.graph);
+  const src = covered ? covered.label : '0:v';
   if (o.logo) {
     const margin = Math.round((Math.min(W, H) * input.logo.marginPct) / 100);
     const lw = Math.max(2, Math.round((W * input.logo.sizePct) / 100));
     const lh = Math.max(2, Math.round(H * 0.4));
-    graph.push(`[0:v]${chain.join(',')}[base]`);
+    graph.push(`[${src}]${chain.join(',')}[base]`);
     const opacity = input.logo.opacity < 1 ? `,colorchannelmixer=aa=${input.logo.opacity}` : '';
     graph.push(
       `[${logoIdx}:v]scale=${lw}:${lh}:force_original_aspect_ratio=decrease,format=rgba${opacity}[logo]`,
     );
     const [x, y] = LOGO_AT[input.logo.position].map((e) => e.replace(/M/g, String(margin)));
     graph.push(`[base][logo]overlay=${x}:${y}:format=auto,${subs}format=yuv420p[v]`);
-  } else graph.push(`[0:v]${chain.join(',')},${subs}format=yuv420p[v]`);
+  } else graph.push(`[${src}]${chain.join(',')},${subs}format=yuv420p[v]`);
 
   let audio: string | null = null;
   if (o.voice) {

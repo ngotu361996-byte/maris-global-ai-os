@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 53, phụ đề tự động)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 54, che chữ cũ trên video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B): phụ đề tự động |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54: che chữ cũ trên video |
 
 ## Sprint 1 (đã merge)
 
@@ -139,7 +139,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 53 – Phụ đề tự động (Giai đoạn 15, Sprint B)
+## Sprint 54 – Che chữ cũ trên video (Giai đoạn 15)
+
+- Chủ hệ thống yêu cầu sau khi dùng thật Sprint 53 (video nguồn có sẵn phụ đề tiếng Trung in trên hình) và chọn làm cả hai cách: sprint này làm mờ hoặc phủ màu; AI xóa chữ (vẽ lại hình sau chữ) để sprint sau, khi có GPU
+- `media.video` nhận `covers`: tối đa 4 vùng của hình nguồn, tính theo phần trăm khung hình như đang hiển thị, mỗi vùng `blur` (làm mờ) hoặc `color` (phủ màu `#RRGGBB`). Kiểm bằng Zod: vùng phải nằm trong khung hình. Không có migration, không thêm route, không thêm quyền
+- Worker: `coverFilters` (FFmpeg) che trên hình nguồn trước khi đổi cỡ, gắn logo và in phụ đề mới: phủ màu bằng `drawbox`, làm mờ bằng `crop` + `boxblur` + `overlay`
+- Web: "Che chữ cũ trên video" trong Xử lý video: vẽ vùng bằng chuột ngay trên video (nút Vẽ vùng / Xem video), nút "Thêm dải phụ đề dưới", chọn cách che và màu cho từng vùng
+- Sửa sau Sprint 53 (PR #66): bản dịch giữ được khi AI sót vài dòng (dòng sót giữ chữ gốc, có ghi chú), in phụ đề ở giữa hình, ô chọn phụ đề tự đọc lại danh sách
+- Test: `sprint54.e2e-spec.ts` (3 test: từ chối vùng sai, vùng tới đúng Worker, audit); Worker 2 test mới (bộ lọc, che thật bằng FFmpeg: chữ cũ biến mất khi phủ màu và khi làm mờ). Màn hình chọn vùng đã thử trên trình duyệt thật (vẽ vùng, tọa độ khớp, việc nhận đúng vùng)
+- Để sprint sau: `vid.silence_cut`, `vid.analyze`, agent AI Phụ đề, AI xóa chữ. Giới hạn: vùng che đứng yên suốt video (chưa theo thời điểm); Worker bản cũ từ chối việc có trường mới, nên mọi máy Worker phải cập nhật cùng lúc
+
+## Sprint 53 – Phụ đề tự động (Giai đoạn 15, Sprint B, đã merge)
 
 - Migration `0043`: bảng `content.subtitles` (RLS theo tenant), cột `ai.tasks.subtitle_id`. Không thêm quyền: xem dùng `content.read`, tạo, sửa, xóa dùng `content.manage`, AI dịch dùng `content.generate`
 - `vid.transcribe`: việc Worker `media.transcribe`, Whisper large-v3-turbo (MIT, faster-whisper, CPU int8, bỏ khoảng lặng) trong container Media AI với gói mô hình mới `speech` (1,6 GB, kiểm SHA-256); `media-ai setup --pack <gói>`. Tối đa 120 phút

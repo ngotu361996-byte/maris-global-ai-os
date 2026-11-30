@@ -945,6 +945,7 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
     coverAtSec: null,
     subtitleId: '00000000-0000-4000-8000-000000000009',
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
+    covers: [],
   };
   const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
   const plan = videoArgs({
@@ -1035,6 +1036,7 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
     coverAtSec: null,
     subtitleId: '00000000-0000-4000-8000-000000000009',
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
+    covers: [],
   };
   const bottomBrightness = async (video: string, at: number) => {
     const png = execFileSync(ff.ffmpeg, [
@@ -1089,6 +1091,129 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
   assert.equal(head.readUInt16LE(34), 16, '16 bit');
   const sound = await probeSound(ff.ffprobe, wav);
   assert.ok(Math.abs(sound.durationSec - 3) < 0.1 && sound.hasAudio);
+});
+
+test('covers: an area in percent of the frame is blurred or filled before scaling', async () => {
+  const { coverFilters } = await import('./video');
+  assert.equal(coverFilters([], 640, 360), null);
+  const c = coverFilters(
+    [
+      { x: 0, y: 75, w: 100, h: 25, mode: 'color', color: '#112233' },
+      { x: 10.3, y: 10, w: 20, h: 10, mode: 'blur', color: '#000000' },
+    ],
+    640,
+    360,
+  )!;
+  assert.equal(c.label, 'cv1');
+  assert.equal(c.graph[0], '[0:v]drawbox=x=0:y=270:w=640:h=90:color=0x112233@1:t=fill[cv0]');
+  assert.deepEqual(c.graph.slice(1), [
+    '[cv0]split[cvb1][cva1]',
+    '[cva1]crop=128:36:64:36,boxblur=8:3:4:3[cvz1]',
+    '[cvb1][cvz1]overlay=64:36[cv1]',
+  ]);
+  // A tiny area still gets a valid blur.
+  assert.match(
+    coverFilters([{ x: 99, y: 99, w: 1, h: 1, mode: 'blur', color: '#000000' }], 640, 360)!
+      .graph[1]!,
+    /crop=8:8:.*boxblur=1:3:1:3/,
+  );
+});
+
+test('covers hide old text printed in the video (FFmpeg)', async (t) => {
+  const { findFfmpeg, runFfmpeg, videoArgs } = await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { loadSharp } = await import('./image');
+  const sharp = (await loadSharp())!;
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-cover-test-'));
+  const src = join(dir, 'src.mp4');
+  // A grey picture with a white grid ("old subtitles") in its bottom quarter.
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x404040:size=640x360:rate=25:duration=2,drawgrid=x=0:y=270:w=6:h=6:t=2:c=white,drawbox=x=0:y=0:w=640:h=270:color=0x404040@1:t=fill',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    src,
+  ]);
+  const probe = { durationSec: 2, width: 640, height: 360, hasAudio: false };
+  const bright = async (video: string) => {
+    const png = execFileSync(ff.ffmpeg, [
+      '-v',
+      'error',
+      '-ss',
+      '1',
+      '-i',
+      video,
+      '-frames:v',
+      '1',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'png',
+      '-',
+    ]);
+    const { data, info } = await sharp(png)
+      .extract({ left: 20, top: 280, width: 600, height: 70 })
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return data.reduce((n, v) => n + (v > 180 ? 1 : 0), 0) / (info.width * info.height);
+  };
+  const base = {
+    assetId: '00000000-0000-4000-8000-000000000001',
+    logoAssetId: null,
+    voiceItemId: null,
+    voiceVersion: null,
+    voiceMix: 'mix' as const,
+    originalVolume: 0.25,
+    folderId: null,
+    presets: ['original' as const],
+    fit: 'cover' as const,
+    background: '#000000',
+    logo: { position: 'top-right' as const, sizePct: 15, marginPct: 3, opacity: 1 },
+    startSec: 0,
+    endSec: null,
+    denoise: false,
+    sharpen: false,
+    quality: 'standard' as const,
+    coverAtSec: null,
+    subtitleId: null,
+    subtitleStyle: { size: 'medium' as const, position: 'bottom' as const },
+  };
+  const area = { x: 0, y: 75, w: 100, h: 25 };
+  const results: Record<string, number> = {};
+  for (const [name, covers] of [
+    ['none', []],
+    ['color', [{ ...area, mode: 'color' as const, color: '#000000' }]],
+    ['blur', [{ ...area, mode: 'blur' as const, color: '#000000' }]],
+  ] as const) {
+    const out = join(dir, `${name}.mp4`);
+    const plan = videoArgs({
+      source: src,
+      logo: null,
+      voice: null,
+      out,
+      preset: 'original',
+      probe,
+      cut: { start: 0, length: 2 },
+      input: { ...base, covers: [...covers] },
+    });
+    await runFfmpeg(ff.ffmpeg, plan.args, { signal: new AbortController().signal });
+    results[name] = await bright(out);
+  }
+  assert.ok(results.none! > 0.2, `the old text is there (${results.none})`);
+  assert.ok(results.color! < 0.001, `filled (${results.color})`);
+  assert.ok(results.blur! < 0.02, `blurred (${results.blur})`);
 });
 
 test('real models: speech becomes timed text in the Media AI container', async (t) => {

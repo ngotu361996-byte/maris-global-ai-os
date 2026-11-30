@@ -304,6 +304,36 @@ const logoSchema = z
 
 const seconds = z.number().min(0).max(MEDIA_LIMITS.videoMaxSec);
 
+/** Most areas of the source picture one video job may cover (Sprint 54). */
+export const VIDEO_COVERS_MAX = 4;
+export const VIDEO_COVER_MODES = ['blur', 'color'] as const;
+export const VIDEO_COVER_MODE_LABEL: Record<(typeof VIDEO_COVER_MODES)[number], string> = {
+  blur: 'Làm mờ',
+  color: 'Phủ màu',
+};
+const pct = z.number().min(0).max(100);
+/**
+ * An area of the source picture to hide (old subtitles printed in the video, a watermark), in
+ * percent of the picture as shown: blurred or filled with a colour before anything is added.
+ */
+export const videoCoverSchema = z
+  .object({
+    x: pct,
+    y: pct,
+    w: z.number().min(1).max(100),
+    h: z.number().min(1).max(100),
+    mode: z.enum(VIDEO_COVER_MODES).default('blur'),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB')
+      .default('#000000'),
+  })
+  .strict()
+  .refine((c) => c.x + c.w <= 100.001 && c.y + c.h <= 100.001, {
+    message: 'Vùng che phải nằm trong khung hình',
+  });
+export type VideoCover = z.output<typeof videoCoverSchema>;
+
 export const mediaVideoObject = z
   .object({
     assetId: z.uuid(),
@@ -338,6 +368,11 @@ export const mediaVideoObject = z
     /** Subtitles of this video to print on the picture (Sprint 53). */
     subtitleId: z.uuid().nullable().default(null),
     subtitleStyle: subtitleStyleSchema,
+    /** Areas of the source picture to blur or fill (Sprint 54), e.g. its old subtitles. */
+    covers: z
+      .array(videoCoverSchema)
+      .max(VIDEO_COVERS_MAX, `Tối đa ${VIDEO_COVERS_MAX} vùng che`)
+      .default([]),
   })
   .strict();
 /** The end of a cut must come after its start. */
