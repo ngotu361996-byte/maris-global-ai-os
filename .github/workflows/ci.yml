@@ -145,7 +145,7 @@ jobs:
         working-directory: apps/worker
         env:
           MARIS_REQUIRE_MEDIA_AI: '1'
-        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack|speech|subtitles" dist/worker.test.js
+        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack|speech|subtitles|covers" dist/worker.test.js
 
   # Windows installers of the Worker (spec Part 36): built on Linux with NSIS, tested on Windows.
   windows-installers:
