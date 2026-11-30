@@ -33,6 +33,7 @@ import {
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 import { CoverPicker } from './CoverPicker';
+import { LocalizeBox } from './LocalizeBox';
 import { clock, ScenePicker } from './ScenePicker';
 import { MediaJobList } from './MediaJobList';
 
@@ -359,6 +360,18 @@ export function VideoProcessor({
               </label>
             </div>
           )}
+          <LocalizeBox
+            asset={asset}
+            onError={onError}
+            onReady={(made) => {
+              // The run's subtitle and voice track are chosen; the lists are read again first.
+              void loadSubtitles().then(() => setSubtitleId(made.subtitleId ?? ''));
+              if (made.voiceItemId) {
+                const id = made.voiceItemId;
+                void loadVoices().then(() => setVoiceId(id));
+              }
+            }}
+          />
           <label>
             Giọng đọc lồng vào
             <select

@@ -85,6 +85,10 @@ import {
   SUBTITLE_FORMATS,
   transcriptResultSchema,
   translateSubtitleSchema,
+  localizeSchema,
+  type LocalizeInput,
+  type LocalizationResponse,
+  type LocalizationsResponse,
   updateSubtitleSchema,
   type CreateSubtitle,
   type Cue,
@@ -107,6 +111,7 @@ import { ZodPipe } from '../common/zod.pipe';
 import { RateLimit } from '../ratelimit/rate-limit.guard';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { ContentAiService } from './content-ai.service';
+import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
 import { ContentService } from './content.service';
@@ -174,6 +179,7 @@ export class ContentController {
     private readonly plans: EditPlansService,
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
+    private readonly localize: ContentLocalizeService,
   ) {}
 
   // ---------------------------------------------------------------- folders
@@ -779,6 +785,37 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<SubtitleDetailResponse> {
     return this.subtitles.create(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('assets/:id/localize')
+  @RequirePermission('content.read')
+  localizations(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<LocalizationsResponse> {
+    return this.localize.list(ctxOf(user, tenant, req), id);
+  }
+
+  /** One run: speech to subtitle, AI translation, then a voice reading it (Sprint 60). */
+  @Post('assets/:id/localize')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-localize', limit: 20, windowSec: 60, by: 'ip' })
+  startLocalization(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(localizeSchema)) body: LocalizeInput,
+    @Req() req: Request,
+  ): Promise<LocalizationResponse> {
+    return this.localize.start(
+      ctxOf(user, tenant, req),
+      id,
+      body,
+      tenant.permissions.has('content.manage'),
+    );
   }
 
   @Get('subtitles/:id')

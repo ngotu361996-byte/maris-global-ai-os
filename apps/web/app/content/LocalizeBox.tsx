@@ -1,0 +1,169 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  LOCALIZATION_STATUS_LABEL,
+  SUBTITLE_LANGUAGE_LABEL,
+  SUBTITLE_LANGUAGES,
+  type AssetResponse,
+  type LocalizationResponse,
+  type LocalizationsResponse,
+  type LocalizationStatus,
+  type SubtitleLanguage,
+} from '@maris/contracts';
+import { btnGhostCls, inputCls } from '@/components/ui';
+import { api } from '@/lib/api';
+
+const MOVING: LocalizationStatus[] = ['transcribing', 'translating', 'dubbing'];
+/** The steps of a run in order, as the list under the button shows them. */
+const STEPS: { status: LocalizationStatus; label: string }[] = [
+  { status: 'transcribing', label: 'Nhận dạng lời nói' },
+  { status: 'translating', label: 'AI dịch phụ đề' },
+  { status: 'dubbing', label: 'Lồng tiếng' },
+];
+
+/** Where a step stands for a run that has not failed. */
+export function stepState(
+  run: Pick<LocalizationResponse, 'status' | 'dub'>,
+  step: LocalizationStatus,
+): 'done' | 'running' | 'waiting' | 'skipped' {
+  if (step === 'dubbing' && !run.dub) return 'skipped';
+  if (run.status === 'ready') return 'done';
+  const order = STEPS.map((s) => s.status);
+  const at = order.indexOf(run.status);
+  const i = order.indexOf(step);
+  return i < at ? 'done' : i === at ? 'running' : 'waiting';
+}
+
+const MARK = { done: '✓', running: '…', waiting: '○', skipped: '–' } as const;
+
+/**
+ * One button that makes the video ready for another language (Sprint 60): the speech becomes a
+ * subtitle, the AI translates it, and a voice reads it. When the run is done, the subtitle and
+ * the voice track are chosen in the form around this box.
+ */
+export function LocalizeBox({
+  asset,
+  onReady,
+  onError,
+}: {
+  asset: AssetResponse;
+  onReady: (made: { subtitleId: string | null; voiceItemId: string | null }) => void;
+  onError?: (e: unknown) => void;
+}) {
+  const [run, setRun] = useState<LocalizationResponse | null>(null);
+  const [language, setLanguage] = useState<SubtitleLanguage>('vi');
+  const [dub, setDub] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const path = `/content/assets/${asset.id}/localize`;
+  const moving = !!run && MOVING.includes(run.status);
+  // Only a run seen moving on this page fills in the form when it ends.
+  const watched = useRef<string | null>(null);
+  const ready = useRef(onReady);
+  ready.current = onReady;
+
+  useEffect(() => {
+    watched.current = null;
+    setRun(null);
+    api<LocalizationsResponse>(path)
+      .then((r) => setRun(r.localization))
+      .catch(() => undefined);
+  }, [path]);
+
+  useEffect(() => {
+    if (!run) return;
+    if (MOVING.includes(run.status)) watched.current = run.id;
+    else if (run.status === 'ready' && watched.current === run.id) {
+      watched.current = null;
+      ready.current({ subtitleId: run.subtitleId, voiceItemId: run.voiceItemId });
+    }
+  }, [run]);
+
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setInterval(() => {
+      api<LocalizationsResponse>(path)
+        .then((r) => setRun(r.localization))
+        .catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [moving, path]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const made = await api<LocalizationResponse>(path, {
+        method: 'POST',
+        body: JSON.stringify({ language, dub }),
+      });
+      watched.current = made.id;
+      setRun(made);
+    } catch (e) {
+      onError?.(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded border border-line p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="font-medium">Làm bản theo ngôn ngữ (tự động)</span>
+        <select
+          aria-label="Ngôn ngữ của bản mới"
+          className={`${inputCls} !w-auto`}
+          value={language}
+          disabled={moving}
+          onChange={(e) => setLanguage(e.target.value as SubtitleLanguage)}
+        >
+          {SUBTITLE_LANGUAGES.map((l) => (
+            <option key={l} value={l}>
+              {SUBTITLE_LANGUAGE_LABEL[l]}
+            </option>
+          ))}
+        </select>
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={dub}
+            disabled={moving}
+            onChange={(e) => setDub(e.target.checked)}
+          />
+          Lồng tiếng
+        </label>
+        <button type="button" className={btnGhostCls} onClick={start} disabled={busy || moving}>
+          {moving ? 'Đang làm…' : run ? 'Làm lại' : 'Làm bản tự động'}
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Một lần bấm: máy Worker nghe lời nói thành phụ đề, AI dịch sang ngôn ngữ đã chọn, rồi giọng
+        đọc AI đọc theo đúng thời điểm từng dòng. Phụ đề đã có được dùng lại. Dịch và lồng tiếng là
+        các lần gọi AI có tính phí. Xong thì phụ đề và giọng đọc được chọn sẵn bên dưới; anh/chị xem
+        lại rồi mới bấm xử lý video.
+      </p>
+      {run ? (
+        <div className="mt-2 text-xs">
+          <p>
+            Bản {SUBTITLE_LANGUAGE_LABEL[run.language]}: {LOCALIZATION_STATUS_LABEL[run.status]}
+            {run.note ? ` · ${run.note}` : ''}
+          </p>
+          {run.status !== 'failed' ? (
+            <ul className="mt-1 list-none space-y-0.5">
+              {STEPS.map((s) => {
+                const state = stepState(run, s.status);
+                return state === 'skipped' ? null : (
+                  <li key={s.status} className={state === 'waiting' ? 'text-muted' : ''}>
+                    {MARK[state]} {s.label}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {run.status === 'failed' ? (
+            <p className="mt-1 text-danger">{run.errorMessage ?? 'Lỗi không rõ'}</p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

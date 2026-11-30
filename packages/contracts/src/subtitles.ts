@@ -215,6 +215,81 @@ export interface SubtitlesResponse {
   workers: { id: string; name: string; online: boolean }[];
 }
 
+// ------------------------------------------------------------------------------- localization
+
+/**
+ * A localization run (Sprint 60, the agent "AI Phụ đề và Bản địa hóa"): one request makes a video
+ * ready for another language. It does in order what a person did by hand: the speech becomes a
+ * subtitle on a worker (or a ready one is used), the AI translates it, and a voice reads the
+ * translation at the subtitle's times. The results are an ordinary subtitle and an audio item in
+ * draft, which the video form then uses; nothing is rendered or published by the run.
+ */
+export const LOCALIZATION_STATUSES = [
+  'transcribing',
+  'translating',
+  'dubbing',
+  'ready',
+  'failed',
+] as const;
+export type LocalizationStatus = (typeof LOCALIZATION_STATUSES)[number];
+export const LOCALIZATION_STATUS_LABEL: Record<LocalizationStatus, string> = {
+  transcribing: 'Đang nhận dạng lời nói',
+  translating: 'AI đang dịch phụ đề',
+  dubbing: 'Đang lồng tiếng',
+  ready: 'Xong',
+  failed: 'Lỗi',
+};
+/** A dubbing that has not ended after this long was cut off (the server restarted). */
+export const LOCALIZATION_DUB_STALE_MIN = 20;
+/** The voices a run may read with (those of dubbing), or taking turns. */
+export const LOCALIZATION_VOICES = [
+  'auto',
+  'nova',
+  'coral',
+  'shimmer',
+  'onyx',
+  'ash',
+  'echo',
+] as const;
+
+export const localizeSchema = z
+  .object({
+    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
+    /** Also make a voice track that reads the subtitle. */
+    dub: z.boolean().default(true),
+    voice: z.enum(LOCALIZATION_VOICES).default('auto'),
+    /** The most the AI translation may spend. */
+    budgetUsd: z.number().min(0.01).max(20).default(0.5),
+    /** Only this worker transcribes; null lets any worker with Media AI speech take it. */
+    targetDeviceId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type LocalizeInput = z.input<typeof localizeSchema>;
+
+export interface LocalizationResponse {
+  id: string;
+  assetId: string;
+  language: SubtitleLanguage;
+  dub: boolean;
+  status: LocalizationStatus;
+  /** What is going on in the current step, when there is something to say. */
+  note: string | null;
+  /** The subtitle of the speech the run started from. */
+  speechSubtitleId: string | null;
+  /** The subtitle in the run's language, once there is one. */
+  subtitleId: string | null;
+  /** The voice track (an audio item in draft), once it is made. */
+  voiceItemId: string | null;
+  errorMessage: string | null;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface LocalizationsResponse {
+  /** The latest run for this video or audio, if any. */
+  localization: LocalizationResponse | null;
+}
+
 // ------------------------------------------------------------------------------- file formats
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
