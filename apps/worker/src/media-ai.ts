@@ -194,6 +194,8 @@ export function runMediaAi(op: MediaAiOp, input: Buffer, signal: AbortSignal, ti
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
       if (killed) return reject(new Error(killed));
+      if (code === 137)
+        return reject(new Error(`Media AI hết bộ nhớ (giới hạn ${MEDIA_AI_LIMITS.memoryMb} MB)`));
       if (code !== 0) {
         const msg = err.split('\n').map((l) => l.trim()).filter((l) => l && !l.includes('[W:onnxruntime')).pop();
         return reject(new Error(msg || `Media AI thoát với mã ${code}`));

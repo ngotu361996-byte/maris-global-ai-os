@@ -35,6 +35,10 @@ def session(name):
     if not os.path.isfile(path):
         raise Refused(f"thiếu mô hình {name}: chạy maris-worker media-ai setup")
     opts = ort.SessionOptions()
+    # One run per container: no memory arena or reuse plan, which on CPU can hold several GB more
+    # than the model needs at its peak.
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
     threads = int(os.environ.get("MARIS_THREADS", "0") or 0)
     if threads > 0:
         opts.intra_op_num_threads = threads
@@ -172,6 +176,11 @@ def main(argv):
     img = read_image(sys.stdin.buffer.read())
     out = remove_bg(img) if op == "remove_bg" else upscale(img)
     sys.stdout.buffer.write(png(out))
+    if os.environ.get("MARIS_REPORT_MEM"):
+        import resource
+
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+        print(f"{op}: peak memory {peak} MB", file=sys.stderr)
     return 0
 
 
