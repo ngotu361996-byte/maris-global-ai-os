@@ -57,6 +57,8 @@ const USES_COVERS = sql`(jsonb_array_length(COALESCE(${schema.workerJobs.input}-
   OR ((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
       AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'middle'))`;
 const USES_SILENCE_CUT = sql`(${schema.workerJobs.input}->>'cutSilence') = 'true'`;
+const USES_SILENCE_CUT_VOICE = sql`((${schema.workerJobs.input}->>'cutSilence') = 'true'
+  AND (${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL)`;
 const USES_SUBTITLE_ON_COVER = sql`((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
   AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'cover')`;
 
@@ -383,6 +385,9 @@ export class WorkerJobsService {
             caps.includes('media.video.silence_cut')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SILENCE_CUT})`,
+            caps.includes('media.video.silence_cut_voice')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SILENCE_CUT_VOICE})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

@@ -4,7 +4,7 @@ import { admin, resetDatabase, startApp } from './helpers';
 
 /**
  * Sprint 57 (Media AI): a video job may take out the silent stretches of the video. Only a Worker
- * that knows how gets such a job; a voice laid over the video does not go with it.
+ * that knows how gets such a job (with a voice laid over the video: see sprint56).
  */
 const OWNER = {
   email: 'owner57@example.com',
@@ -113,17 +113,7 @@ describe('Sprint 57 (e2e): cutting the silence out of a video', () => {
     await fail(oldKey, job.id);
   });
 
-  it('does not cut silence under a voice laid over the video', async () => {
-    const r = await http
-      .post(V())
-      .set(as())
-      .send({
-        presets: ['story'],
-        cutSilence: true,
-        voiceItemId: '00000000-0000-4000-8000-000000000001',
-      })
-      .expect(400);
-    expect(JSON.stringify(r.body)).toContain('Không cắt khoảng lặng khi lồng giọng đọc');
+  it('refuses a value that is not yes or no', async () => {
     await http
       .post(V())
       .set(as())

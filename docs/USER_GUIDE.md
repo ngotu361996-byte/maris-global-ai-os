@@ -80,8 +80,9 @@ co cỡ chữ từng dòng** cho vừa vùng che: dòng ngắn giữ cỡ đã c
 Worker đã cài Media AI (`pnpm worker media-ai setup`).
 
 **Cắt khoảng lặng**: ở **Xử lý video**, đánh dấu **Cắt khoảng lặng** để bỏ các đoạn không có tiếng dài hơn 0,7 giây (người nói
-ngừng, chờ, đầu và cuối video). Hình và tiếng được cắt cùng chỗ, phụ đề in lên video tự dời theo. Không dùng cùng lúc với giọng đọc
-lồng vào. Video có nhạc nền liên tục thì không có khoảng lặng để cắt.
+ngừng, chờ, đầu và cuối video). Hình và tiếng được cắt cùng chỗ, phụ đề in lên video tự dời theo. Khi có giọng đọc lồng vào,
+các quãng trống giữa những câu đọc được cắt: chọn **thay tiếng gốc** để cắt theo riêng giọng đọc; ở chế độ trộn, chỉ những chỗ cả
+giọng đọc lẫn tiếng gốc đều lặng mới bị cắt. Video có nhạc nền liên tục thì không có khoảng lặng để cắt.
 
 **Lồng tiếng theo phụ đề**: ở mục **Phụ đề**, tại bản phụ đề muốn đọc (thường là bản Tiếng Việt), chọn giọng rồi bấm **Lồng tiếng**.
 AI đọc từng dòng đúng thời điểm của nó và lưu thành một bản giọng đọc (bản nháp ở Kho thành phẩm). Sau đó ở **Xử lý video**, ô

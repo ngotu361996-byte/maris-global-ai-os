@@ -503,12 +503,24 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       if (typeof cut === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', cut);
       // Silences are looked for once, in the sound of the cut; every output keeps the same parts.
       let parts: Part[] | null = null;
-      if (input.cutSilence && probe.hasAudio && !voice) {
+      if (input.cutSilence && (probe.hasAudio || voice)) {
         ctx.report(3, 'Tìm các khoảng lặng');
         try {
           const log = await detectSilence(
             ff.ffmpeg,
-            silenceArgs(source, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec),
+            silenceArgs(
+              source,
+              cut,
+              SILENCE_CUT.noiseDb,
+              SILENCE_CUT.minSec,
+              voice
+                ? {
+                    file: voice,
+                    originalVolume:
+                      input.voiceMix === 'mix' && probe.hasAudio ? input.originalVolume : null,
+                  }
+                : null,
+            ),
             { signal: ctx.signal, timeoutMs: 10 * 60_000 },
           );
           parts = partsToKeep(
@@ -889,6 +901,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.covers',
   'media.video.subtitle_on_cover',
   'media.video.silence_cut',
+  'media.video.silence_cut_voice',
 ];
 
 /**

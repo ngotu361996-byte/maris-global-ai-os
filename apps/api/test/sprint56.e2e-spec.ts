@@ -25,7 +25,7 @@ describe('Sprint 56 (e2e): a voice track that follows the subtitles', () => {
   const fake = new FakeAi();
   const as = () => ({ Authorization: `Bearer ${token}`, 'X-Tenant-Id': tenantId });
   const C = '/api/v1/content';
-  const ids = { video: '', banned: '', sub: '', bannedSub: '', long: '' };
+  const ids = { video: '', banned: '', sub: '', bannedSub: '', long: '', voice: '' };
   const upload = (path: string, name: string, data: Buffer) =>
     http
       .post(path)
@@ -211,6 +211,78 @@ describe('Sprint 56 (e2e): a voice track that follows the subtitles', () => {
       .set(as())
       .send({ presets: ['story'], voiceItemId: r.itemId, voiceMix: 'replace' })
       .expect(202);
+    ids.voice = r.itemId;
+  });
+
+  it('cuts the gaps between the read lines only on a Worker that knows how', async () => {
+    const agent = (k: string) => ({ 'X-Maris-Device': k });
+    const CUT = ['diagnostics', 'media.video', 'media.video.silence_cut'];
+    const c = (
+      await http
+        .post('/api/v1/devices')
+        .set(as())
+        .send({ name: 'MAY-DUNG', kind: 'media_worker' })
+        .expect(201)
+    ).body;
+    const key = (
+      await http
+        .post('/api/v1/agent/pair')
+        .send({ pairing: c.pairing, info: { hostname: 'MAY-DUNG' } })
+        .expect(200)
+    ).body.token as string;
+    const beat = (capabilities: string[]) =>
+      http
+        .post('/api/v1/agent/heartbeat')
+        .set(agent(key))
+        .send({
+          cpuPct: 10,
+          ramUsedMb: 4000,
+          ramTotalMb: 16000,
+          diskUsedGb: 100,
+          diskTotalGb: 500,
+          gpus: [],
+          cpuTempC: null,
+          capabilities,
+        })
+        .expect(200);
+    await beat(CUT);
+    const claim = async (capabilities: string[]) =>
+      (
+        await http
+          .post('/api/v1/agent/jobs/claim')
+          .set(agent(key))
+          .send({ capabilities })
+          .expect(200)
+      ).body.job;
+    // The plain job of the test before goes first.
+    const plain = await claim(CUT);
+    expect(plain.input.cutSilence).toBe(false);
+    const finish = (id: string) =>
+      http
+        .post(`/api/v1/agent/jobs/${id}/finish`)
+        .set(agent(key))
+        .send({ status: 'failed', errorCode: 'MEDIA_FAILED', errorMessage: 'Thử nghiệm' })
+        .expect(200);
+    await finish(plain.id);
+
+    const job = (
+      await http
+        .post(`${C}/assets/${ids.video}/process-video`)
+        .set(as())
+        .send({ presets: ['story'], voiceItemId: ids.voice, voiceMix: 'replace', cutSilence: true })
+        .expect(202)
+    ).body;
+    expect(job.waitingNote).toContain('cắt khoảng lặng khi có giọng đọc');
+    // A worker from Sprint 57 cuts silence, but not under a voice.
+    expect(await claim(CUT)).toBeNull();
+    // The machine's worker is updated: it now reports the new feature.
+    const VOICE = [...CUT, 'media.video.silence_cut_voice'];
+    await beat(VOICE);
+    expect(await claim(CUT)).toBeNull();
+    const claimed = await claim(VOICE);
+    expect(claimed.id).toBe(job.id);
+    expect(claimed.input).toMatchObject({ cutSilence: true, voiceItemId: ids.voice });
+    await finish(job.id);
   });
 
   it('saves nothing when the voice service fails', async () => {

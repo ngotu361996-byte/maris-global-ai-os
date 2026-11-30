@@ -1808,14 +1808,63 @@ test('silences are found in FFmpeg\'s report and the kept parts carry the subtit
   assert.doesNotMatch(plain.args.join(' '), /select=/);
   assert.equal(plain.durationSec, 10);
 
-  // A voice laid over the video follows the video's own times: the two do not go together.
-  assert.throws(() =>
-    workerJobInputSchemas['media.video'].parse({
-      ...job,
-      cutSilence: true,
-      voiceItemId: '00000000-0000-4000-8000-000000000003',
-    }),
+  // With a voice laid over the video, the silences are those of the sound the output will have.
+  const voiced = workerJobInputSchemas['media.video'].parse({
+    ...job,
+    cutSilence: true,
+    voiceItemId: '00000000-0000-4000-8000-000000000003',
+    voiceVersion: 1,
+    voiceMix: 'replace',
+  });
+  assert.deepEqual(jobFeatures('media.video', voiced), [
+    'media.video.silence_cut',
+    'media.video.silence_cut_voice',
+  ]);
+  const heard = silenceArgs('s.mp4', { start: 2, length: 10 }, -35, 0.7, {
+    file: 'v.wav',
+    originalVolume: null,
+  });
+  assert.equal(
+    heard[heard.indexOf('-filter_complex') + 1],
+    '[1:a]apad,atrim=0:10,silencedetect=noise=-35dB:d=0.7[heard]',
   );
+  assert.equal(
+    silenceArgs('s.mp4', { start: 0, length: 10 }, -35, 0.7, { file: 'v.wav', originalVolume: 0.2 })[
+      heard.indexOf('-filter_complex') + 1
+    ],
+    '[0:a]volume=0.2[orig];[1:a]apad[voice];[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:10,silencedetect=noise=-35dB:d=0.7[heard]',
+  );
+  const dubbed = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: 'v.wav',
+    out: 'o.mp4',
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 10 },
+    input: voiced,
+    parts,
+  });
+  const dubbedGraph = dubbed.args[dubbed.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(dubbedGraph.includes(`[0:v]fps=25,select='${keep}'`), dubbedGraph);
+  assert.ok(
+    dubbedGraph.endsWith(`[1:a]apad,atrim=0:10,aselect='${keep}',asetpts=N/SR/TB[a]`),
+    dubbedGraph,
+  );
+  assert.equal(dubbed.durationSec, 6.644);
+  // Without parts a voice is laid as it always was.
+  const laid = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: 'v.wav',
+    out: 'o.mp4',
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 10 },
+    input: voiced,
+    parts: null,
+  });
+  assert.ok(laid.args[laid.args.indexOf('-filter_complex') + 1]!.endsWith('[1:a]apad[a]'));
   assert.deepEqual(jobFeatures('media.video', input), ['media.video.silence_cut']);
   assert.deepEqual(jobFeatures('media.video', { ...job, cutSilence: false }), []);
   // An older worker refuses a field it does not know, so it is left out for it.
@@ -1901,6 +1950,75 @@ test('a video loses its silent stretches and keeps picture and sound together (F
     made.durationSec,
   );
   assert.deepEqual(after, []);
+
+  // A voice laid over the video: two read lines (0.5–2 s and 4–5.5 s) with gaps around them. The
+  // video's own tone (0–2 s and 5–7 s) is not heard, so the cut follows the voice alone.
+  const voice = join(dir, 'voice.wav');
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    "sine=frequency=300:sample_rate=24000:duration=5.5,volume='if(between(t,0.5,2)+gte(t,4),1,0)':eval=frame",
+    '-ac',
+    '1',
+    voice,
+  ]);
+  for (const mix of ['replace', 'mix'] as const) {
+    const input = workerJobInputSchemas['media.video'].parse({
+      assetId: '00000000-0000-4000-8000-000000000001',
+      presets: ['original'],
+      cutSilence: true,
+      voiceItemId: '00000000-0000-4000-8000-000000000003',
+      voiceVersion: 1,
+      voiceMix: mix,
+      originalVolume: 0,
+    });
+    const heard = parseSilence(
+      await detectSilence(
+        ff.ffmpeg,
+        silenceArgs(src, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec, {
+          file: voice,
+          originalVolume: mix === 'mix' ? 0 : null,
+        }),
+        { signal, timeoutMs: 60_000 },
+      ),
+      cut.length,
+    );
+    // Silent before 0.5 s (too short to count), from 2 to 4 s, and from 5.5 s to the end.
+    assert.equal(heard.length, 2, `${mix}: ${JSON.stringify(heard)}`);
+    assert.ok(Math.abs(heard[0]!.start - 2) < 0.15 && Math.abs(heard[0]!.end - 4) < 0.15);
+    assert.ok(Math.abs(heard[1]!.start - 5.5) < 0.15 && heard[1]!.end === 8);
+    const kept = partsToKeep(heard, cut.length, SILENCE_CUT.keepSec, SILENCE_CUT.maxParts)!;
+    const dubbedOut = join(dir, `dub-${mix}.mp4`);
+    const dubbed = videoArgs({
+      source: src,
+      logo: null,
+      voice,
+      out: dubbedOut,
+      preset: 'original',
+      probe,
+      cut,
+      input,
+      parts: kept,
+    });
+    await runFfmpeg(ff.ffmpeg, dubbed.args, { signal, cwd: dir });
+    // 0–2.15 s and 3.85–5.65 s are kept: about 3.95 seconds.
+    const got = await probeVideo(ff.ffprobe, dubbedOut);
+    assert.ok(Math.abs(got.durationSec - 3.95) < 0.25, `${mix}: the output is ${got.durationSec} s long`);
+    assert.ok(Math.abs(got.durationSec - dubbed.durationSec) < 0.15);
+    assert.ok(got.hasAudio);
+    const left = parseSilence(
+      await detectSilence(
+        ff.ffmpeg,
+        silenceArgs(dubbedOut, { start: 0, length: got.durationSec }, -35, 0.7),
+        { signal, timeoutMs: 60_000 },
+      ),
+      got.durationSec,
+    );
+    assert.deepEqual(left, [], mix);
+  }
 });
 
 test('real models: text printed in a video is found in the Media AI container', async (t) => {

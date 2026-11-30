@@ -479,25 +479,45 @@ export interface Part {
   end: number;
 }
 
-/** FFmpeg arguments that report the silent stretches of the cut on stderr. */
+/** A voice laid over the video: its file, and the volume of the original sound under it (null: replaced). */
+export interface VoiceOver {
+  file: string;
+  originalVolume: number | null;
+}
+
+/** The sound of an output with a voice laid over input 0, before anything is cut from it. */
+function voiceSound(voiceIdx: number, originalVolume: number | null): { graph: string[]; last: string } {
+  if (originalVolume === null) return { graph: [], last: `[${voiceIdx}:a]apad` };
+  return {
+    graph: [`[0:a]volume=${originalVolume}[orig]`, `[${voiceIdx}:a]apad[voice]`],
+    last: '[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0',
+  };
+}
+
+/**
+ * FFmpeg arguments that report the silent stretches of the cut on stderr. With a voice laid over
+ * the video, the silences are those of the sound the output will have: the voice, alone or over
+ * the original sound.
+ */
 export function silenceArgs(
   source: string,
   cut: { start: number; length: number },
   noiseDb: number,
   minSec: number,
+  voice?: VoiceOver | null,
 ): string[] {
+  const head = ['-hide_banner', '-nostdin', '-ss', String(cut.start), '-t', String(cut.length), '-i', source];
+  const detect = `silencedetect=noise=${noiseDb}dB:d=${minSec}`;
+  if (!voice) return [...head, '-vn', '-af', detect, '-f', 'null', '-'];
+  const sound = voiceSound(1, voice.originalVolume);
   return [
-    '-hide_banner',
-    '-nostdin',
-    '-ss',
-    String(cut.start),
-    '-t',
-    String(cut.length),
+    ...head,
     '-i',
-    source,
-    '-vn',
-    '-af',
-    `silencedetect=noise=${noiseDb}dB:d=${minSec}`,
+    voice.file,
+    '-filter_complex',
+    [...sound.graph, `${sound.last},atrim=0:${cut.length},${detect}[heard]`].join(';'),
+    '-map',
+    '[heard]',
     '-f',
     'null',
     '-',
@@ -726,9 +746,8 @@ export function videoArgs(o: {
     : '';
 
   const graph: string[] = [];
-  // With silences taken out: the frames and the sound of the kept parts, laid end to end. A voice
-  // laid over the video keeps the video's own times, so nothing is taken out then.
-  const parts = o.parts?.length && !o.voice ? o.parts : null;
+  // With silences taken out: the frames and the sound of the kept parts, laid end to end.
+  const parts = o.parts?.length ? o.parts : null;
   const keep = parts
     ? parts.map((p) => `between(t,${p.start.toFixed(3)},${p.end.toFixed(3)})`).join('+')
     : '';
@@ -761,11 +780,14 @@ export function videoArgs(o: {
 
   let audio: string | null = null;
   if (o.voice) {
-    if (input.voiceMix === 'mix' && probe.hasAudio) {
-      graph.push(`[0:a]volume=${input.originalVolume}[orig]`);
-      graph.push(`[${voiceIdx}:a]apad[voice]`);
-      graph.push('[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]');
-    } else graph.push(`[${voiceIdx}:a]apad[a]`);
+    const sound = voiceSound(voiceIdx, input.voiceMix === 'mix' && probe.hasAudio ? input.originalVolume : null);
+    graph.push(...sound.graph);
+    // The voice is padded without end, so it is cut to the length before the parts are chosen.
+    graph.push(
+      parts
+        ? `${sound.last},atrim=0:${o.cut.length},aselect='${keep}',asetpts=N/SR/TB[a]`
+        : `${sound.last}[a]`,
+    );
     audio = '[a]';
   } else if (probe.hasAudio && parts) {
     graph.push(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB[a]`);
