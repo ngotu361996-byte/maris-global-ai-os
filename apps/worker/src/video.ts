@@ -205,6 +205,100 @@ export function subtitleFilter(
   return `subtitles=${SUBTITLE_FILE}:charenc=UTF-8:force_style='${force}'`;
 }
 
+/** The largest covered area as it lands in an output, in percent of the output's frame. */
+export interface CoverSpot {
+  /** The middle of the area, from the top. */
+  mid: number;
+  /** The middle of the part of the area inside the frame, from the left. */
+  midX: number;
+  w: number;
+  h: number;
+}
+
+/** File name of the subtitles laid on a covered area, one line at a time (ASS). */
+export const SUBTITLE_COVER_FILE = 'subtitles.ass';
+/**
+ * About how wide a line of Arial is, in font sizes: narrow letters, capitals and wide scripts
+ * counted apart, a little on the generous side so the text stays inside its area.
+ */
+export function lineWidth(text: string): number {
+  let w = 0;
+  for (const ch of text.normalize('NFD')) {
+    const code = ch.codePointAt(0)!;
+    if (code >= 0x300 && code <= 0x36f) continue; // an accent on the letter before
+    if (code >= 0x2e80) w += 1; // Chinese, Japanese, Korean
+    else if (ch === ' ') w += 0.28;
+    else if ("iljtfIrJ.,:;'!|()[]-".includes(ch)) w += 0.3;
+    else if ('mwMW@%'.includes(ch)) w += 0.85;
+    else if (ch !== ch.toLowerCase()) w += 0.68;
+    else w += 0.52;
+  }
+  return w;
+}
+
+const assTime = (sec: number) => {
+  const cs = Math.max(0, Math.round(sec * 100));
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  return `${Math.floor(cs / 360000)}:${p2(Math.floor(cs / 6000) % 60)}:${p2(Math.floor(cs / 100) % 60)}.${p2(cs % 100)}`;
+};
+
+/**
+ * Subtitles laid on a covered area of an output `width` x `height`, as an ASS file: every line is
+ * centred on the area and sized on its own, as large as the chosen size allows and small enough
+ * for its text to stay inside the area, but never below half the chosen size (then it runs over
+ * the area's sides, still outlined).
+ */
+export function subtitlesOnCover(
+  cues: readonly { start: number; end: number; text: string }[],
+  style: SubtitleStyle,
+  width: number,
+  height: number,
+  spot: CoverSpot,
+): string {
+  const units = Math.max(
+    8,
+    Math.round(SUBTITLE_FONT_SIZE[style.size] * Math.min(1, width / height / (16 / 9) + 0.25)),
+  );
+  // The size the subtitles filter gives the same style, in pixels (288 units to the height).
+  const normal = (units * height) / 288;
+  const boxW = (spot.w / 100) * width;
+  const boxH = (spot.h / 100) * height;
+  const x = Math.round((spot.midX / 100) * width);
+  const y = Math.round((spot.mid / 100) * height);
+  const head = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 2',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,Arial,${Math.round(normal)},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,5,0,0,0,1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+  const lines = cues.map((c) => {
+    // Plain text only: SRT markup is dropped, and braces and backslashes would be read as ASS codes.
+    const rows = c.text
+      .replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi, '')
+      .replace(/[{]/g, '(')
+      .replace(/[}]/g, ')')
+      .replace(/\\/g, '/')
+      .split(/\r?\n/)
+      .map((r) => r.trim())
+      .filter(Boolean);
+    const widest = Math.max(0.5, ...rows.map(lineWidth));
+    const fit = Math.min((boxH * 0.85) / Math.max(1, rows.length), (boxW * 0.96) / widest);
+    const size = Math.round(Math.max(normal / 2, Math.min(normal, fit)));
+    const border = Math.max(1, Math.round(size * 0.09 * 10) / 10);
+    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${rows.join('\\N')}`;
+  });
+  return [...head, ...lines, ''].join('\n');
+}
+
 /** The part of the video to keep, in seconds, or an error message. */
 export function cutRange(
   input: Pick<VideoInput, 'startSec' | 'endSec'>,
@@ -239,9 +333,40 @@ const LOGO_AT: Record<VideoInput['logo']['position'], [string, string]> = {
 };
 
 /**
- * Where the middle of the largest covered area lands in an output, in percent of its height, or
- * null when the job covers nothing or the area is cut away by the output's frame.
+ * Where the largest covered area lands in an output, in percent of its frame, or null when the
+ * job covers nothing or the area's middle is cut away by the output's frame.
  */
+export function coverSpot(
+  input: Pick<VideoInput, 'covers' | 'fit'>,
+  preset: VideoPreset,
+  probe: Pick<Probe, 'width' | 'height'>,
+  W: number,
+  H: number,
+): CoverSpot | null {
+  const covers = input.covers ?? [];
+  if (covers.length === 0) return null;
+  const c = covers.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+  const mid = (c.y + c.h / 2) / 100;
+  if (preset === 'original') return { mid: mid * 100, midX: c.x + c.w / 2, w: c.w, h: c.h };
+  const sx = W / probe.width;
+  const sy = H / probe.height;
+  const s = input.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+  // The scaled picture is centred: cropped (cover) or padded (contain).
+  const y = mid * probe.height * s + (H - probe.height * s) / 2;
+  if (y < 0 || y > H) return null;
+  const left = (c.x / 100) * probe.width * s + (W - probe.width * s) / 2;
+  const right = left + (c.w / 100) * probe.width * s;
+  const from = Math.max(0, left);
+  const w = Math.max(0, Math.min(W, right) - from);
+  return {
+    mid: (y / H) * 100,
+    midX: ((from + w / 2) / W) * 100,
+    w: (w / W) * 100,
+    h: (((c.h / 100) * probe.height * s) / H) * 100,
+  };
+}
+
+/** The middle of the largest covered area in an output, in percent of its height, or null. */
 export function coverMidPct(
   input: Pick<VideoInput, 'covers' | 'fit'>,
   preset: VideoPreset,
@@ -249,17 +374,59 @@ export function coverMidPct(
   W: number,
   H: number,
 ): number | null {
-  const covers = input.covers ?? [];
-  if (covers.length === 0) return null;
-  const c = covers.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
-  const mid = (c.y + c.h / 2) / 100;
-  if (preset === 'original') return mid * 100;
-  const sx = W / probe.width;
-  const sy = H / probe.height;
-  const s = input.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
-  // The scaled picture is centred: cropped (cover) or padded (contain).
-  const y = mid * probe.height * s + (H - probe.height * s) / 2;
-  return y < 0 || y > H ? null : (y / H) * 100;
+  return coverSpot(input, preset, probe, W, H)?.mid ?? null;
+}
+
+/**
+ * The colour of the picture just around an area (percent of the frame), as #rrggbb: the middle
+ * value of each channel over a ring around the area in every frame. `frames` holds `count` raw
+ * RGB frames of `size`. Null when the area leaves no room around it.
+ */
+export function surroundColor(
+  frames: Buffer,
+  size: { width: number; height: number },
+  count: number,
+  area: { x: number; y: number; w: number; h: number },
+): string | null {
+  const { width: W, height: H } = size;
+  const x0 = Math.max(0, Math.floor((area.x / 100) * W));
+  const y0 = Math.max(0, Math.floor((area.y / 100) * H));
+  const x1 = Math.min(W, Math.ceil(((area.x + area.w) / 100) * W));
+  const y1 = Math.min(H, Math.ceil(((area.y + area.h) / 100) * H));
+  const t = Math.max(2, Math.round((y1 - y0) * 0.4));
+  const ox0 = Math.max(0, x0 - t);
+  const oy0 = Math.max(0, y0 - t);
+  const ox1 = Math.min(W, x1 + t);
+  const oy1 = Math.min(H, y1 + t);
+  const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let n = 0;
+  for (let f = 0; f < count; f++) {
+    const base = f * W * H * 3;
+    for (let y = oy0; y < oy1; y++) {
+      const inRows = y >= y0 && y < y1;
+      for (let x = ox0; x < ox1; x++) {
+        if (inRows && x >= x0 && x < x1) {
+          x = x1 - 1;
+          continue;
+        }
+        const i = base + (y * W + x) * 3;
+        hist[0]![frames[i]!]!++;
+        hist[1]![frames[i + 1]!]!++;
+        hist[2]![frames[i + 2]!]!++;
+        n++;
+      }
+    }
+  }
+  if (n === 0) return null;
+  const median = (h: Uint32Array) => {
+    let seen = 0;
+    for (let v = 0; v < 256; v++) {
+      seen += h[v]!;
+      if (seen * 2 >= n) return v;
+    }
+    return 255;
+  };
+  return `#${hist.map((h) => median(h).toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** The size of the frames a text search looks at: at most `maxSide`, both sides multiples of 32. */
@@ -356,6 +523,8 @@ export function videoArgs(o: {
   voice: string | null;
   /** Print SUBTITLE_FILE (in FFmpeg's working folder) on the picture. */
   subtitles?: boolean;
+  /** The subtitles are in SUBTITLE_COVER_FILE, already placed and sized on the covered area. */
+  subtitlesOnCover?: boolean;
   out: string;
   preset: VideoPreset;
   probe: Probe;
@@ -386,7 +555,9 @@ export function videoArgs(o: {
   if (input.sharpen) chain.push('unsharp=5:5:0.8:5:5:0');
   chain.push('setsar=1');
   const subs = o.subtitles
-    ? `${subtitleFilter(input.subtitleStyle, W, H, coverMidPct(input, o.preset, probe, W, H))},`
+    ? o.subtitlesOnCover
+      ? `subtitles=${SUBTITLE_COVER_FILE}:charenc=UTF-8,`
+      : `${subtitleFilter(input.subtitleStyle, W, H, coverMidPct(input, o.preset, probe, W, H))},`
     : '';
 
   const graph: string[] = [];

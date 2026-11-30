@@ -1419,6 +1419,126 @@ test('text search: frames sized for the detector, found areas become covers, sub
   ]);
 });
 
+test('a found area is filled with the colour around it and each subtitle line is sized to fit it', async () => {
+  const { surroundColor, subtitlesOnCover, coverSpot, videoArgs, lineWidth } = await import(
+    './video'
+  );
+  // Capitals and wide scripts take more room than small letters; accents take none.
+  assert.ok(lineWidth('PHỤ ĐỀ') > lineWidth('phụ đề') && lineWidth('phụ đề') === lineWidth('phu de'));
+  assert.equal(lineWidth('你好'), 2);
+  const { coversFromTextAreas } = await import('@maris/contracts');
+
+  // Two frames 40 x 20: orange everywhere, white letters inside the area, one odd pixel beside it.
+  const W = 40;
+  const H = 20;
+  const frames = Buffer.alloc(W * H * 3 * 2);
+  for (let i = 0; i < frames.length; i += 3) frames.set([240, 120, 16], i);
+  const area = { x: 25, y: 40, w: 50, h: 20 };
+  for (let f = 0; f < 2; f++)
+    for (let y = 8; y < 12; y++)
+      for (let x = 10; x < 30; x++) frames.set([255, 255, 255], f * W * H * 3 + (y * W + x) * 3);
+  frames.set([0, 0, 0], (7 * W + 9) * 3);
+  assert.equal(surroundColor(frames, { width: W, height: H }, 2, area), '#f07810');
+  assert.equal(
+    surroundColor(frames, { width: W, height: H }, 2, { x: 0, y: 0, w: 100, h: 100 }),
+    null,
+    'an area that fills the frame has nothing around it',
+  );
+
+  const covers = coversFromTextAreas({
+    frames: 24,
+    areas: [
+      { ...area, share: 1, color: '#F07810' },
+      { x: 1, y: 1, w: 10, h: 5, share: 0.5 },
+    ],
+  });
+  assert.deepEqual(covers[0], { ...area, mode: 'color', color: '#f07810' });
+  assert.equal(covers[1]!.mode, 'blur');
+
+  // 1920 x 1080, medium: the usual size is 18 units of 288, 67.5 px. Each line gets its own size.
+  const style = { size: 'medium' as const, position: 'cover' as const };
+  const ass = subtitlesOnCover(
+    [
+      { start: 0.3, end: 3.8, text: 'Xin chào' },
+      { start: 4, end: 3661.25, text: 'Dòng này dài hơn hẳn dòng chữ cũ ở trong video {\\an8}' },
+      { start: 5, end: 6, text: '<i>Hai dòng</i>\nở đây' },
+      { start: 6, end: 7, text: 'Một dòng dài tới mức không thể nào nằm gọn trong vùng che nhỏ như thế này được đâu' },
+    ],
+    style,
+    1920,
+    1080,
+    { mid: 75, midX: 40, w: 50, h: 10 },
+  );
+  assert.match(ass, /^PlayResX: 1920$/m);
+  assert.match(ass, /^PlayResY: 1080$/m);
+  assert.match(ass, /^Style: Default,Arial,68,/m);
+  const said = ass.split('\n').filter((l) => l.startsWith('Dialogue:'));
+  // A short line keeps the usual size, centred on the area.
+  assert.equal(
+    said[0],
+    'Dialogue: 0,0:00:00.30,0:00:03.80,Default,,0,0,0,,{\\pos(768,810)\\fs68\\bord6.1}Xin chào',
+  );
+  // The line is about 23.8 sizes wide: 960 x 0.96 / 23.8 = 39 px. Braces and backslashes cannot act as codes.
+  assert.equal(
+    said[1],
+    'Dialogue: 0,0:00:04.00,1:01:01.25,Default,,0,0,0,,{\\pos(768,810)\\fs39\\bord3.5}Dòng này dài hơn hẳn dòng chữ cũ ở trong video (/an8)',
+  );
+  // Two lines share the area's height (108 px): 108 x 0.85 / 2 = 46 px. SRT markup is dropped.
+  assert.match(said[2]!, /\\fs46\\bord4\.1\}Hai dòng\\Nở đây$/);
+  // Never below half the usual size, so the text stays readable.
+  assert.match(said[3]!, /\\fs34\\bord3\.1\}/);
+
+  // The area in each output: a 1080 x 1920 picture cropped to a square keeps the area's width and
+  // makes it taller in percent of the frame.
+  const band = { x: 10, y: 45, w: 80, h: 10, mode: 'color' as const, color: '#f07810' };
+  const tall = { width: 1080, height: 1920 };
+  assert.deepEqual(coverSpot({ covers: [band], fit: 'cover' }, 'story', tall, 1080, 1920), {
+    mid: 50,
+    midX: 50,
+    w: 80,
+    h: 10,
+  });
+  const sq = coverSpot({ covers: [band], fit: 'cover' }, 'feed_square', tall, 1080, 1080)!;
+  assert.ok(Math.abs(sq.w - 80) < 0.01 && Math.abs(sq.h - (192 / 1080) * 100) < 0.01);
+  const padded = coverSpot({ covers: [band], fit: 'contain' }, 'feed_square', tall, 1080, 1080)!;
+  assert.ok(Math.abs(padded.w - 45) < 0.01 && Math.abs(padded.h - 10) < 0.01);
+  // A wide picture cropped to a tall frame: only the part of the area inside the frame counts.
+  const side = coverSpot(
+    { covers: [{ ...band, x: 0, w: 50 }], fit: 'cover' },
+    'story',
+    { width: 1920, height: 1080 },
+    1080,
+    1920,
+  )!;
+  // The picture is 3413 px wide in the frame and starts 1167 px left of it: 540 px of the area show.
+  assert.ok(Math.abs(side.w - 50) < 0.1 && Math.abs(side.midX - 25) < 0.1, JSON.stringify(side));
+
+  const { workerJobInputSchemas } = await import('@maris/contracts');
+  const input = workerJobInputSchemas['media.video'].parse({
+    assetId: '00000000-0000-4000-8000-000000000001',
+    presets: ['story'],
+    subtitleId: '00000000-0000-4000-8000-000000000009',
+    subtitleStyle: { size: 'medium', position: 'cover' },
+    covers: [{ x: 20, y: 78, w: 60, h: 4, mode: 'color', color: '#f07810' }],
+  });
+  const plan = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: null,
+    subtitles: true,
+    subtitlesOnCover: true,
+    out: 'o.mp4',
+    preset: 'story',
+    probe: { width: 1080, height: 1920, durationSec: 8, hasAudio: false } as never,
+    cut: { start: 0, length: 8 },
+    input,
+  });
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  assert.match(graph, /drawbox=x=216:y=1496:w=648:h=76:color=0xf07810@1:t=fill/);
+  assert.match(graph, /,subtitles=subtitles\.ass:charenc=UTF-8,/);
+  assert.doesNotMatch(graph, /subtitles\.srt/);
+});
+
 test('subtitles are printed on the covered area of the video (FFmpeg)', async (t) => {
   const { findFfmpeg, runFfmpeg, videoArgs, captureFfmpeg, textFrameArgs, SUBTITLE_FILE } =
     await import('./video');
@@ -1489,6 +1609,62 @@ test('subtitles are printed on the covered area of the video (FFmpeg)', async (t
     rows[0]! >= band[0] && rows.at(-1)! <= band[1],
     `the text (rows ${rows[0]}–${rows.at(-1)}) is inside the covered band (${band[0]}–${band[1]})`,
   );
+
+  // A small area on the left: the line is placed on it and shrunk until it fits inside.
+  const { subtitlesOnCover, coverSpot, SUBTITLE_COVER_FILE } = await import('./video');
+  const small = workerJobInputSchemas['media.video'].parse({
+    ...input,
+    covers: [{ x: 10, y: 60, w: 40, h: 12, mode: 'color', color: '#000000' }],
+  });
+  const spot = coverSpot(small, 'original', probe, 640, 360)!;
+  writeFileSync(
+    join(dir, SUBTITLE_COVER_FILE),
+    subtitlesOnCover(
+      [{ start: 0, end: 2, text: 'PHỤ ĐỀ MỚI DÀI HƠN CHỮ CŨ' }],
+      small.subtitleStyle,
+      640,
+      360,
+      spot,
+    ),
+    'utf8',
+  );
+  const out2 = join(dir, 'out2.mp4');
+  const plan2 = videoArgs({
+    source: src,
+    logo: null,
+    voice: null,
+    subtitles: true,
+    subtitlesOnCover: true,
+    out: out2,
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 2 },
+    input: small,
+  });
+  await runFfmpeg(ff.ffmpeg, plan2.args, { signal, cwd: dir });
+  const frame2 = await captureFfmpeg(ff.ffmpeg, textFrameArgs(out2, size, 2, 1), {
+    signal,
+    maxBytes: size.width * size.height * 3,
+    timeoutMs: 60_000,
+  });
+  let left = size.width;
+  let right = -1;
+  let top = size.height;
+  let bottom = -1;
+  for (let y = 0; y < size.height; y++)
+    for (let x = 0; x < size.width; x++)
+      if (frame2[(y * size.width + x) * 3]! > 200) {
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+  const where = `text at x ${left}–${right}, y ${top}–${bottom}`;
+  assert.ok(right - left > 100, `white text is printed: ${where}`);
+  assert.ok(left >= 0.1 * size.width && right <= 0.5 * size.width, `inside the area's sides: ${where}`);
+  assert.ok(top >= 0.6 * size.height && bottom <= 0.72 * size.height, `inside its height: ${where}`);
+  // Centred on the area, not on the frame.
+  assert.ok(Math.abs((left + right) / 2 - 0.3 * size.width) < 12, where);
 });
 
 test('real models: text printed in a video is found in the Media AI container', async (t) => {
@@ -1563,5 +1739,10 @@ test('real models: text printed in a video is found in the Media AI container', 
   assert.ok(mark, `the watermark is found: ${JSON.stringify(result.areas)}`);
   assert.ok(mark.x + mark.w >= 30 && mark.y + mark.h >= 5 && mark.h < 5, JSON.stringify(mark));
   assert.ok(covers.length <= 3, 'the moving picture itself is not text');
+  // Each area comes with the colour of the picture around it, and is covered with that colour.
+  for (const c of [line, mark]) {
+    assert.equal(c.mode, 'color', JSON.stringify(c));
+    assert.match(c.color, /^#[0-9a-f]{6}$/);
+  }
   assert.ok(notes.some((n) => /khung hình/.test(n)));
 });

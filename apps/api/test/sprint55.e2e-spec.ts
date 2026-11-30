@@ -157,7 +157,7 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
       result: {
         frames: 24,
         areas: [
-          { x: 21.1, y: 78.2, w: 59.3, h: 6.1, share: 0.75 },
+          { x: 21.1, y: 78.2, w: 59.3, h: 6.1, share: 0.75, color: '#F07810' },
           { x: 90, y: 95, w: 20, h: 9, share: 1 },
           { x: 5, y: 5, w: 0.4, h: 3, share: 1 },
           { x: 1, y: 1, w: 10, h: 5, share: 0.5 },
@@ -168,8 +168,9 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
     });
     const { search } = (await http.get(F()).set(as()).expect(200)).body;
     expect(search.status).toBe('completed');
+    // An area that comes with the colour around it is filled with that colour; the others are blurred.
     expect(search.covers).toEqual([
-      { x: 21.1, y: 78.2, w: 59.3, h: 6.1, mode: 'blur', color: '#000000' },
+      { x: 21.1, y: 78.2, w: 59.3, h: 6.1, mode: 'color', color: '#f07810' },
       { x: 90, y: 95, w: 10, h: 5, mode: 'blur', color: '#000000' },
       { x: 1, y: 1, w: 10, h: 5, mode: 'blur', color: '#000000' },
       { x: 50, y: 1, w: 10, h: 5, mode: 'blur', color: '#000000' },
