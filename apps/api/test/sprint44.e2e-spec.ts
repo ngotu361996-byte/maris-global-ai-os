@@ -1,7 +1,4 @@
 import type { INestApplication } from '@nestjs/common';
-import { RequestMethod } from '@nestjs/common';
-import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { ModulesContainer } from '@nestjs/core';
 import Redis from 'ioredis';
 import postgres from 'postgres';
 import request from 'supertest';
@@ -9,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_URL, REDIS_URL, admin, resetDatabase, startApp } from './helpers';
+import { routes, type Route } from './routes';
 
 /**
  * Security test (spec Part 38, 40): sweeps every route and every table instead of sampling, so a new
@@ -16,14 +14,6 @@ import { APP_URL, REDIS_URL, admin, resetDatabase, startApp } from './helpers';
  */
 const OWNER = { email: 'owner44@example.com', password: 'mat-khau-rat-dai-123', displayName: 'Chủ hệ thống', tenantName: 'Maris' };
 type Row = Record<string, any>;
-
-interface Route {
-  method: string;
-  path: string;
-  handler: string;
-  guards: string;
-  permission: string | null;
-}
 
 /**
  * Routes reachable without a user session, each with what protects it instead. Adding a public
@@ -54,37 +44,11 @@ const PUBLIC: Record<string, string> = {
   'GET agent/desktop/update/:id/file': 'device key',
 };
 /** Signed in, but not inside a tenant: the user's own session and MFA. */
-const USER_ONLY = ['GET auth/me', 'POST auth/logout', 'POST auth/mfa/totp/setup', 'POST auth/mfa/totp/verify'];
+const USER_ONLY = ['GET auth/me', 'POST auth/logout', 'POST auth/tenants', 'POST auth/mfa/totp/setup', 'POST auth/mfa/totp/verify'];
 /** Device-authenticated: without the X-Maris-Device key they answer 401. */
 const DEVICE = Object.keys(PUBLIC).filter((k) => / agent\/(?!pair)/.test(k));
 /** Not a user table: the permission catalogue, users (global accounts) and their sessions. */
 const NO_RLS = ['identity.permissions', 'identity.sessions', 'identity.users'];
-
-function routes(app: INestApplication): Route[] {
-  const out: Route[] = [];
-  for (const m of app.get(ModulesContainer).values())
-    for (const c of m.controllers.values()) {
-      const cls = c.metatype as any;
-      if (!cls?.prototype) continue;
-      const base = Reflect.getMetadata(PATH_METADATA, cls) ?? '';
-      const classGuards = (Reflect.getMetadata(GUARDS_METADATA, cls) ?? []) as { name: string }[];
-      for (const key of Object.getOwnPropertyNames(cls.prototype)) {
-        const d = Object.getOwnPropertyDescriptor(cls.prototype, key);
-        if (key === 'constructor' || typeof d?.value !== 'function') continue;
-        const path = Reflect.getMetadata(PATH_METADATA, d.value);
-        if (path === undefined) continue;
-        const guards = [...classGuards, ...((Reflect.getMetadata(GUARDS_METADATA, d.value) ?? []) as { name: string }[])];
-        out.push({
-          method: RequestMethod[Reflect.getMetadata(METHOD_METADATA, d.value)]!,
-          path: `${base}/${path}`.replace(/\/+/g, '/').replace(/^\/|\/$/g, ''),
-          handler: `${cls.name}.${key}`,
-          guards: guards.map((g) => g.name).join('+'),
-          permission: Reflect.getMetadata('maris:permission', d.value) ?? Reflect.getMetadata('maris:permission', cls) ?? null,
-        });
-      }
-    }
-  return out.sort((a, b) => `${a.path} ${a.method}`.localeCompare(`${b.path} ${b.method}`));
-}
 
 const ID = '01900000-0000-7000-8000-00000000f044';
 const url = (r: Route) => `/api/v1/${r.path.replace(/:[A-Za-z]+/g, ID)}`;

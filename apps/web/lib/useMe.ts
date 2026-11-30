@@ -12,7 +12,9 @@ export function useMe(): MeResponse | null {
   useEffect(() => {
     api<MeResponse>('/auth/me')
       .then((m) => {
-        if (m.memberships[0] && !session.tenant()) session.setTenant(m.memberships[0].tenantId);
+        // Keep the chosen tenant while the person is still a member of it; otherwise the first one.
+        const chosen = session.tenant();
+        if (m.memberships[0] && !m.memberships.some((x) => x.tenantId === chosen)) session.setTenant(m.memberships[0].tenantId);
         setMe(m);
       })
       .catch(() => {

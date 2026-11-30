@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 46, khôi phục sau sự cố)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 47, hồi quy và nghiệm thu)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -15,7 +15,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
-| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật), 45 (kiểm thử tải) đã merge; Sprint 46 (khôi phục sau sự cố) chờ merge; còn hồi quy 32 tình huống và báo cáo (S47) |
+| 12. Bảo mật và Kiểm thử | Sprint 44–46 đã merge; Sprint 47 (hồi quy 32 tình huống, nghiệm thu) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -137,7 +137,16 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 46 – Sao lưu, khôi phục, Disaster Recovery (Giai đoạn 12)
+## Sprint 47 – Hồi quy 32 tình huống, hợp đồng API, nghiệm thu Giai đoạn 12
+
+- `apps/api/test/part40.ts`: 32 tình huống bắt buộc của Phần 40, mỗi tình huống trỏ tới đúng tên test hoặc bước CI chứng minh nó. `sprint47.e2e-spec.ts` kiểm bảng này: test hoặc bước CI được nhắc tới mà bị đổi tên, bị xóa thì đỏ
+- Test mới cho tình huống còn thiếu: đăng ký tenant mới và cách ly với tenant cũ (1, 2), giao việc từ chat chạy sau khi duyệt và giữ liên kết với cuộc trò chuyện (6), tắt một AI Provider thì việc sang AI kế tiếp, bật lại thì về AI chính (15, 16)
+- Tạo doanh nghiệp mới: `POST /auth/tenants`, người đã đăng nhập tạo tenant với vai trò có sẵn và trở thành Owner, ghi audit; tối đa 20 tenant mỗi người, 10 lần mỗi giờ mỗi địa chỉ. Web: ô chọn doanh nghiệp ở thanh trên cùng, kèm "+ Tạo doanh nghiệp mới"
+- Hợp đồng API: `apps/api/test/api-contract.json` ghim mọi route (410) với quyền của nó; thêm, bớt route hay đổi quyền thì test đỏ cho tới khi chạy `UPDATE_API_CONTRACT=1` và người duyệt xem thay đổi. Mọi route nhận body (138) kiểm bằng schema Zod, trừ 2 webhook kiểm chữ ký trên nội dung gốc; body sai nhận 400 `VALIDATION_FAILED` cùng một dạng lỗi
+- Sửa lỗi: công việc AI gắn được với cuộc trò chuyện của người khác hoặc tenant khác (khóa ngoại của Postgres không đi qua RLS). Nay trả 404 `AI_CONVERSATION_NOT_FOUND`
+- `docs/phases/phase-12-security-testing.md`: báo cáo nghiệm thu Giai đoạn 12
+
+## Sprint 46 – Sao lưu, khôi phục, Disaster Recovery (Giai đoạn 12, đã merge)
 
 - Bản sao lưu (`maris.sh backup`) thêm mã nguồn phiên bản đang chạy và `SHA256SUMS`; ghi vào `.partial` rồi mới đổi tên. Sau mỗi lần sao lưu, khôi phục thử cơ sở dữ liệu vào một database tạm và ghi `verify.txt` (bảng, tenant, người dùng, migration); không khôi phục được thì báo lỗi. `maris.sh verify <thư mục>` kiểm lại một bản bất kỳ; bản bị sửa bị từ chối
 - Sao lưu định kỳ: `maris.sh backup-schedule 02:30 --keep 14` (cron mỗi ngày, giữ N bản; bản trước khi cập nhật không bị xoay vòng). `maris.sh status` cho biết bản gần nhất và đã khôi phục thử được chưa

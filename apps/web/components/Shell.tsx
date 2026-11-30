@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { TASK_STATUS_LABEL, type AiActivityResponse, type MeResponse } from '@maris/contracts';
+import { TASK_STATUS_LABEL, type AiActivityResponse, type MeResponse, type TenantResponse } from '@maris/contracts';
 import { api, session } from '@/lib/api';
 import { NAV_GROUPS } from '@/lib/navigation';
 import { ChatPanel } from '@/components/ChatPanel';
@@ -22,7 +22,7 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
   const [chatOpen, setChatOpen] = useState(true);
   // Bumping the key starts a fresh conversation in the side panel; full history lives on /chat.
   const [sideKey, setSideKey] = useState(0);
-  const tenant = me.memberships[0];
+  const tenant = me.memberships.find((m) => m.tenantId === session.tenant()) ?? me.memberships[0];
   const canChat = !!tenant;
   const [activity, setActivity] = useState<AiActivityResponse | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
@@ -63,6 +63,22 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
     loadActivity();
   }
 
+  function switchTenant(id: string) {
+    session.setTenant(id);
+    window.location.assign('/');
+  }
+
+  async function createTenant() {
+    const name = prompt('Tên doanh nghiệp mới (bạn sẽ là Owner):');
+    if (!name?.trim()) return;
+    try {
+      const t = await api<TenantResponse>('/auth/tenants', { method: 'POST', body: JSON.stringify({ name: name.trim() }) });
+      switchTenant(t.id);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Không tạo được doanh nghiệp');
+    }
+  }
+
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
@@ -79,7 +95,20 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
           placeholder="Tìm lệnh (Ctrl+K)"
           aria-label="Tìm lệnh"
         />
-        <span className="ml-auto text-sm text-muted">{tenant ? `${tenant.tenantName} · ${tenant.role}` : 'Chưa có Tenant'}</span>
+        <select
+          className="ml-auto max-w-56 rounded-md border border-line bg-bg px-2 py-1 text-sm text-muted"
+          aria-label="Doanh nghiệp"
+          value={tenant?.tenantId ?? ''}
+          onChange={(e) => (e.target.value === 'new' ? void createTenant() : switchTenant(e.target.value))}
+        >
+          {!tenant && <option value="">Chưa có Tenant</option>}
+          {me.memberships.map((m) => (
+            <option key={m.tenantId} value={m.tenantId}>
+              {m.tenantName} · {m.role}
+            </option>
+          ))}
+          <option value="new">+ Tạo doanh nghiệp mới</option>
+        </select>
         <span className="flex items-center gap-1 text-xs text-muted" title="Trạng thái hệ thống">
           <span className="h-2 w-2 rounded-full bg-green-500" /> API
         </span>

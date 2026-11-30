@@ -1,6 +1,9 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
 import {
   bootstrapRequestSchema,
+  createTenantRequestSchema,
+  type CreateTenantRequest,
+  type TenantResponse,
   loginRequestSchema,
   totpVerifyRequestSchema,
   type BootstrapRequest,
@@ -60,6 +63,18 @@ export class AuthController {
   @UseGuards(AuthGuard)
   me(@CurrentUser() user: AuthUser): Promise<MeResponse> {
     return this.auth.me(user.id);
+  }
+
+  /** Any signed-in person may start a tenant of their own; a customer install still needs a license for it. */
+  @Post('tenants')
+  @UseGuards(AuthGuard)
+  @RateLimit({ name: 'tenant-create', limit: 10, windowSec: 3600, by: 'ip' })
+  createTenant(
+    @CurrentUser() user: AuthUser,
+    @Body(new ZodPipe(createTenantRequestSchema)) body: CreateTenantRequest,
+    @Req() req: Request,
+  ): Promise<TenantResponse> {
+    return this.auth.createTenant(user, body.name, client(req));
   }
 
   @Post('mfa/totp/setup')

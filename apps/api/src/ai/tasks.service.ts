@@ -20,7 +20,7 @@ import { CostGovernorService } from './cost-governor.service';
 import { MemoryService } from './memory.service';
 import { applyRegistry, ModelsService } from './models.service';
 
-const { aiTasks, aiProviderCalls } = schema;
+const { aiTasks, aiProviderCalls, aiConversations } = schema;
 type TaskRow = typeof aiTasks.$inferSelect;
 
 export const TASKS_QUEUE = 'maris-tasks';
@@ -132,6 +132,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const requiredLevel = body.requiredLevel ?? 'prepare';
     if (body.agentId) assertLevel(await this.agents.get(tx, ctx.tenantId, body.agentId), requiredLevel);
     if (body.projectId) await this.memory.project(tx, ctx.tenantId, body.projectId);
+    if (body.conversationId) {
+      // A task given from the chat links to the person's own conversation in this tenant. The foreign
+      // key alone would accept any tenant's conversation id (Postgres checks it without RLS).
+      const [conv] = await tx
+        .select({ id: aiConversations.id })
+        .from(aiConversations)
+        .where(and(eq(aiConversations.id, body.conversationId), eq(aiConversations.tenantId, ctx.tenantId), eq(aiConversations.userId, ctx.userId)));
+      if (!conv) throw new NotFoundException({ code: 'AI_CONVERSATION_NOT_FOUND', message: 'Không tìm thấy cuộc trò chuyện' });
+    }
     const [row] = await tx
       .insert(aiTasks)
       .values({

@@ -25,6 +25,7 @@
 | Sandbox, Command Permission, Resource Limit | Plugin trong sandbox; Code Runner chạy Docker không đặc quyền, không mạng ở bước kiểm thử; Worker chỉ nhận việc theo khả năng | Sprint 15, 37 |
 | Approval Engine, Release Signing, Update Verification | Cấp 3 bắt buộc duyệt; ký Ed25519; máy chủ và Desktop kiểm chữ ký, SHA-256 | Sprint 38, 40, 43 |
 | Emergency Stop | Dừng mọi AI của tenant | Sprint 5 |
+| Kiểm tra đầu vào | Mọi body qua schema Zod (`ZodPipe`), trừ 2 webhook kiểm chữ ký trên nội dung gốc | Sprint 47: mọi route nhận body trả 400 `VALIDATION_FAILED` với body sai; danh sách route và quyền ghim trong `api-contract.json` |
 
 ## Route không cần phiên đăng nhập
 
