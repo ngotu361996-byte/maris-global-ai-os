@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { DEV_TEST_LIMITS, devTestProfileSaveSchema, type DevErrorEntry, type DevTestProfileSave, type DevTestProfile, type DevTestRun } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
@@ -57,6 +57,26 @@ export class TestsController {
     return this.tests.get(ctxOf(u, t, req), id);
   }
 
+  /** A screenshot of the run's DEMO build (spec Part 30, step 15). */
+  @Get('test-runs/:id/previews/:index')
+  @RequirePermission('dev.read')
+  async preview(
+    @CurrentUser() u: AuthUser,
+    @CurrentTenant() t: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Res() res: Response,
+  ): Promise<void> {
+    const png = await this.tests.previewFile(ctxOf(u, t, req), id, index);
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Length', String(png.length));
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.end(png);
+  }
+
   @Post('test-runs/:id/cancel')
   @HttpCode(200)
   @RequirePermission('dev.write')
@@ -71,7 +91,10 @@ export class TestsController {
   }
 }
 
-/** The workspace snapshot of a dev.test job, for the Code Runner running it (device key, no session). */
+/**
+ * For the Code Runner running a dev.test job (device key, no session): the workspace snapshot, and
+ * the DEMO screenshots it sends back.
+ */
 @Controller('agent/jobs')
 export class TestsAgentController {
   constructor(private readonly tests: TestsService) {}
@@ -91,5 +114,16 @@ export class TestsAgentController {
       }
     });
     stream.pipe(res);
+  }
+
+  @Post(':id/previews/:index')
+  @RateLimit({ name: 'agent-output', limit: 120, windowSec: 60, by: 'ip' })
+  preview(
+    @Headers('x-maris-device') key: string | undefined,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Req() req: Request,
+  ): Promise<{ index: number; duplicate: boolean }> {
+    return this.tests.agentPreview(key, id, index, req);
   }
 }

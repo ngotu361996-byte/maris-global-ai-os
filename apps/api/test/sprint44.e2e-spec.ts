@@ -37,6 +37,7 @@ const PUBLIC: Record<string, string> = {
   'POST agent/jobs/:id/progress': 'device key',
   'POST agent/jobs/:id/finish': 'device key',
   'POST agent/jobs/:id/outputs': 'device key',
+  'POST agent/jobs/:id/previews/:index': 'device key',
   'GET agent/jobs/:id/files/:assetId': 'device key',
   'GET agent/jobs/:id/items/:itemId': 'device key',
   'GET agent/jobs/:id/workspace': 'device key',

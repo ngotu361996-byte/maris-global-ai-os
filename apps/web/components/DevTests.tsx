@@ -12,6 +12,7 @@ import {
   type DevTestStatus,
   type DevTestStepResult,
 } from '@maris/contracts';
+import { DemoPreview } from '@/components/DemoPreview';
 import { when } from '@/components/finance';
 import { btnCls, btnGhostCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -120,6 +121,7 @@ export function TestRunView({ run, onCancel, onFix, busy }: { run: DevTestRun; o
           </button>
         )}
       </div>
+      {run.demo && (run.demo.some((p) => p.hasImage || p.status !== null) || !activeRun(run)) && <DemoPreview runId={run.id} pages={run.demo} />}
       {run.errors.length > 0 && (
         <section className="grid gap-1">
           <h3 className="text-sm font-semibold">Lỗi đọc được ({run.errorCount})</h3>
@@ -209,6 +211,11 @@ export function DevTests({ wsId, repoId, onFix }: { wsId: string; repoId: string
                     {s.name}: <code className="break-all">{s.command}</code>
                   </li>
                 ))}
+                {profile.demo && (
+                  <li>
+                    Build DEMO: <code className="break-all">{profile.demo.command}</code>, chụp {profile.demo.pages.join(', ')}
+                  </li>
+                )}
               </ol>
               <button
                 className={btnCls}

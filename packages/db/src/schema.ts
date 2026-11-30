@@ -2064,10 +2064,24 @@ export const devTestRuns = dev.table('test_runs', {
   errorCount: integer('error_count').notNull().default(0),
   note: text('note'),
   durationMs: integer('duration_ms'),
+  /** Build DEMO: [{index, page, status, ok, error}], null when the run had no DEMO. */
+  demo: jsonb('demo').$type<unknown[]>(),
   createdBy: uuid('created_by').notNull(),
   createdAt: ts('created_at').notNull().defaultNow(),
   finishedAt: ts('finished_at'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** Screenshots of a DEMO build, one per page of the run. */
+export const devTestPreviews = dev.table('test_previews', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  runId: uuid('run_id').notNull(),
+  idx: integer('idx').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
 });
 
 export type DevUpgradeStatus = 'review' | 'approved' | 'rejected' | 'released' | 'rolled_back' | 'withdrawn';

@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 47, hồi quy và nghiệm thu)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 48, Build DEMO và bản xem trước)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -15,8 +15,9 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
-| 12. Bảo mật và Kiểm thử | Sprint 44–46 đã merge; Sprint 47 (hồi quy 32 tình huống, nghiệm thu) chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
-| 13–14 | Chưa bắt đầu |
+| 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
+| 13. DEMO | Sprint 48 (Build DEMO và bản xem trước) chờ merge; còn bản cài DEMO có dữ liệu mẫu (S49), tài liệu bàn giao và nghiệm thu (S50) |
+| 14. Release | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
 
@@ -137,7 +138,16 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 47 – Hồi quy 32 tình huống, hợp đồng API, nghiệm thu Giai đoạn 12
+## Sprint 48 – Build DEMO và bản xem trước (Giai đoạn 13)
+
+- Migration `0040`: cột `dev.test_runs.demo`, bảng `dev.test_previews` (ảnh chụp, RLS theo tenant)
+- Cấu hình kiểm thử của kho có thêm "Build DEMO": lệnh chạy ứng dụng, cổng, tối đa 8 trang cần chụp, thời gian chờ. Sau khi các bước đạt, máy Code Runner chạy ứng dụng đã build trong sandbox (không Internet) và một trình duyệt Chromium không giao diện, trong container riêng chỉ thấy ứng dụng, chụp từng trang (Phần 30 bước 14–15)
+- Ảnh chụp và mã HTTP từng trang hiện trong tab Kiểm thử của nhánh làm việc và trong Approval Center, ngay dưới phần Kiểm tra. Bản nâng cấp có thêm kiểm tra "Bản DEMO"; trang lỗi (HTTP 400 trở lên, không trả lời, ứng dụng không chạy) làm lần kiểm thử lỗi nên bản đó không phát hành được, và mỗi trang lỗi là một dòng trong Error Center
+- Máy chủ chỉ nhận ảnh PNG, tối đa 5 MB, đúng trang trong cấu hình, từ đúng máy đang chạy việc đó; ảnh trả về với `Content-Security-Policy: sandbox` và `nosniff`, chỉ cho người có `dev.read`
+- CI tải ảnh `node:22-alpine` và trình duyệt, nên bài kiểm thử chạy thật trong Docker của Worker (kiểm thử và Build DEMO) chạy ở mỗi PR thay vì bị bỏ qua
+- Giới hạn: ảnh chụp cố định 1280×800, chưa có bản xem trước tương tác (mở ứng dụng thật trong trình duyệt của người duyệt); ứng dụng cần database thì dùng dịch vụ PostgreSQL, Redis của cấu hình kiểm thử
+
+## Sprint 47 – Hồi quy 32 tình huống, hợp đồng API, nghiệm thu Giai đoạn 12 (đã merge)
 
 - `apps/api/test/part40.ts`: 32 tình huống bắt buộc của Phần 40, mỗi tình huống trỏ tới đúng tên test hoặc bước CI chứng minh nó. `sprint47.e2e-spec.ts` kiểm bảng này: test hoặc bước CI được nhắc tới mà bị đổi tên, bị xóa thì đỏ
 - Test mới cho tình huống còn thiếu: đăng ký tenant mới và cách ly với tenant cũ (1, 2), giao việc từ chat chạy sau khi duyệt và giữ liên kết với cuộc trò chuyện (6), tắt một AI Provider thì việc sang AI kế tiếp, bật lại thì về AI chính (15, 16)

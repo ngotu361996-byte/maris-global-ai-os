@@ -113,7 +113,7 @@ export function runErrors(steps: DevTestStepResult[]): DevTestError[] {
   for (const s of steps) {
     if (s.skipped) continue;
     const failed = s.exitCode !== 0;
-    const found = failed ? parseErrors(s.name, s.output) : [];
+    const found = failed ? (s.phase === 'demo' ? demoErrors(s.name, s.output) : parseErrors(s.name, s.output)) : [];
     all.push(...found);
     if (failed && !found.length) {
       const last = clean(s.output).trim().split('\n').filter(Boolean).slice(-1)[0] ?? '';
@@ -132,19 +132,40 @@ export function runErrors(steps: DevTestStepResult[]): DevTestError[] {
   return all.slice(0, DEV_TEST_LIMITS.maxErrors);
 }
 
+/**
+ * The DEMO step's report has one line per page ("/path: 200", "/path: 500", "/path: - (ECONNREFUSED)")
+ * and says when the application never answered: each bad page is one error.
+ */
+export function demoErrors(step: string, output: string): DevTestError[] {
+  const out: DevTestError[] = [];
+  const err = (code: string | null, message: string) =>
+    out.push({ step, kind: 'runtime', file: null, line: null, column: null, code, message: message.slice(0, 500) });
+  for (const l of clean(output).split('\n')) {
+    if (l.startsWith('Ứng dụng không trả lời')) err('DEMO_NOT_READY', l.trim());
+    const m = /^(\/\S*): (\d{3}|-)(?: \((.+)\))?$/.exec(l.trim());
+    if (!m) continue;
+    const status = m[2] === '-' ? null : Number(m[2]);
+    if (status !== null && status < 400 && !m[3]) continue;
+    err(status ? `HTTP_${status}` : 'DEMO_PAGE', `Trang ${m[1]}: ${status ? `HTTP ${status}` : 'không trả lời'}${m[3] ? ` (${m[3]})` : ''}`);
+  }
+  return out;
+}
+
 /** Passed when every step that ran exited with 0. */
 export function runStatus(steps: DevTestStepResult[]): DevTestStatus {
   const ran = steps.filter((s) => !s.skipped);
   if (!ran.length) return 'error';
   const bad = ran.find((s) => s.exitCode !== 0);
   if (!bad) return 'passed';
-  // Starting services or the set-up failing is "could not run"; a step failing is a test failure.
-  return bad.phase === 'step' ? 'failed' : 'error';
+  // Starting services or the set-up failing is "could not run"; a step (or the DEMO) failing is a test failure.
+  return bad.phase === 'step' || bad.phase === 'demo' ? 'failed' : 'error';
 }
 
 /** The worker job's time limit: every step at its limit, plus time for images and services. */
 export function jobTimeoutSec(p: DevTestProfile): number {
-  return Math.min(4 * 3600, (p.steps.length + (p.setup ? 1 : 0)) * p.stepMinutes * 60 + 15 * 60);
+  // Build DEMO: the first pull of the browser image, waiting for the app, two minutes a page.
+  const demo = p.demo ? 30 * 60 + p.demo.readySeconds + p.demo.pages.length * 120 : 0;
+  return Math.min(4 * 3600 + (p.demo ? 3600 : 0), (p.steps.length + (p.setup ? 1 : 0)) * p.stepMinutes * 60 + 15 * 60 + demo);
 }
 
 /** For the coding AI: one line per step, the errors, and the end of the first failing step. */

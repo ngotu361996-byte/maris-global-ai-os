@@ -94,6 +94,8 @@ Cùng máy Code Runner đó cũng nhận việc kiểm thử của AI Developmen
 
 Lần đầu Worker tải ảnh Docker của cấu hình (ví dụ `node:22`, khoảng 400 MB; `postgres:16-alpine`, `redis:7-alpine`). Nên để trống ít nhất 10 GB ổ đĩa cho Docker.
 
+**Build DEMO (bản xem trước):** khi cấu hình kiểm thử của kho bật "Build DEMO", sau khi các bước đạt, Worker chạy ứng dụng đã build trong một container như các bước (không Internet, mạng nội bộ của lần chạy, tên máy `app`, cổng qua biến `PORT`). Một container khác chạy trình duyệt Chromium không giao diện (ảnh `mcr.microsoft.com/playwright:v1.49.1-noble`, khoảng 3,5 GB, tải một lần) với người dùng không đặc quyền, chỉ thấy ứng dụng, chụp từng trang 1280×800 rồi gửi ảnh PNG về MARIS. Trang trả lỗi (HTTP 400 trở lên), không trả lời, hoặc ứng dụng không chạy trong thời gian chờ thì lần chạy là lỗi và bản nâng cấp không phát hành được. Với Build DEMO nên để trống ít nhất 15 GB cho Docker.
+
 ## Địa chỉ máy chủ
 
 - Máy chủ trên Internet phải dùng `https://`. Worker từ chối `http://` để khóa không bị lộ trên đường truyền.

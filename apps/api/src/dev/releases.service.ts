@@ -171,6 +171,30 @@ export class ReleasesService {
               ? { key: 'tests', status: 'warn', label: 'Kiểm thử', detail: 'Lần chạy trên bản này đã dừng giữa chừng' }
               : { key: 'tests', status: 'fail', label: 'Kiểm thử', detail: `Lỗi${run.errorCount ? ` (${run.errorCount} lỗi)` : ''} trên đúng bản này` },
     );
+    // Build DEMO and its preview (Part 30, steps 14-15): part of the same run; a failing page fails the tests too.
+    const demo = run?.demo ?? null;
+    if (demo || (repo?.profile as { demo?: unknown } | null)?.demo) {
+      const bad = demo?.filter((d) => !d.ok) ?? [];
+      checks.push(
+        !demo || !run || run.status === 'queued' || run.status === 'running'
+          ? { key: 'demo', status: 'warn', label: 'Bản DEMO', detail: 'Chưa có bản DEMO của đúng bản này. Chạy kiểm thử để dựng bản DEMO.' }
+          : run.status === 'cancelled'
+            ? { key: 'demo', status: 'warn', label: 'Bản DEMO', detail: 'Lần chạy đã dừng trước khi dựng xong bản DEMO' }
+            : !bad.length
+              ? { key: 'demo', status: 'ok', label: 'Bản DEMO', detail: `${demo.length} trang chạy được; xem ảnh chụp trước khi duyệt` }
+              : demo.every((d) => d.status === null && !d.hasImage) && run.status !== 'passed'
+                ? { key: 'demo', status: 'warn', label: 'Bản DEMO', detail: 'Chưa dựng bản DEMO vì kiểm thử chưa đạt' }
+                : {
+                    key: 'demo',
+                    status: 'fail',
+                    label: 'Bản DEMO',
+                    detail: bad
+                      .slice(0, 8)
+                      .map((d) => `${d.page}: ${d.status ? `HTTP ${d.status}` : (d.error ?? 'không trả lời')}`)
+                      .join('; '),
+                  },
+      );
+    }
 
     // Coding by AI, the cross-check by a second AI, and what it cost.
     const tasks = await tx

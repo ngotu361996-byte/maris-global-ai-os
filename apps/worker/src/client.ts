@@ -204,6 +204,24 @@ export async function downloadJobFileTo(
   return size;
 }
 
+/** Sends one DEMO screenshot (PNG) of a dev.test job; sending the same page again is safe. */
+export async function uploadDemoPreview(
+  server: string,
+  token: string,
+  jobId: string,
+  index: number,
+  data: Buffer,
+  signal: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`${server}/agent/jobs/${jobId}/previews/${index}`, {
+    method: 'POST',
+    headers: { 'X-Maris-Device': token, 'Content-Type': 'image/png' },
+    body: new Uint8Array(data),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+  });
+  if (!res.ok) return fail(res);
+}
+
 /** Sends one output file of a job from disk; sending the same preset again is safe. */
 export async function uploadJobOutputFile(
   server: string,
