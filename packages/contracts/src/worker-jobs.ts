@@ -390,13 +390,6 @@ export const mediaVideoObject = z
  * on each side so speech does not run together; at most `maxParts` parts are kept apart.
  */
 export const SILENCE_CUT = { noiseDb: -35, minSec: 0.7, keepSec: 0.15, maxParts: 200 } as const;
-/** A voice laid over the video follows the video's own times, so the two do not go together. */
-export const silenceCutHasNoVoice = (v: { cutSilence?: boolean; voiceItemId?: string | null }) =>
-  !v.cutSilence || !v.voiceItemId;
-export const SILENCE_CUT_NO_VOICE = {
-  message: 'Không cắt khoảng lặng khi lồng giọng đọc: giọng đọc đi theo thời gian của video gốc',
-  path: ['cutSilence'],
-};
 /** The end of a cut must come after its start. */
 export const endAfterStart = (v: { startSec: number; endSec: number | null }) =>
   v.endSec === null || v.endSec > v.startSec;
@@ -466,8 +459,7 @@ export const workerJobInputSchemas = {
       message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
       path: ['endSec'],
     })
-    .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER)
-    .refine(silenceCutHasNoVoice, SILENCE_CUT_NO_VOICE),
+    .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER),
   'dev.test': z.object({ runId: z.uuid(), profile: devTestProfileSchema }).strict(),
   'media.ai.image': z
     .object({
@@ -642,6 +634,7 @@ export const WORKER_FEATURES = [
   'media.video.covers',
   'media.video.subtitle_on_cover',
   'media.video.silence_cut',
+  'media.video.silence_cut_voice',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -649,6 +642,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.covers': 'che chữ cũ, phụ đề ở giữa hình',
   'media.video.subtitle_on_cover': 'đặt phụ đề đè lên vùng che',
   'media.video.silence_cut': 'cắt khoảng lặng',
+  'media.video.silence_cut_voice': 'cắt khoảng lặng khi có giọng đọc',
 };
 
 type Loose = Record<string, unknown>;
@@ -668,7 +662,11 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');
   if (usesSubtitleOnCover(i)) need.push('media.video.subtitle_on_cover');
-  if (i.cutSilence === true) need.push('media.video.silence_cut');
+  if (i.cutSilence === true) {
+    need.push('media.video.silence_cut');
+    // With a voice laid over the video, the silences are those of the voice (after Sprint 57).
+    if (typeof i.voiceItemId === 'string') need.push('media.video.silence_cut_voice');
+  }
   return need;
 }
 
