@@ -46,6 +46,7 @@ import {
   type DubResponse,
   type DubSubtitleInput,
   VIDEO_COVER,
+  VIDEO_ASSEMBLED,
   VIDEO_SCENES,
   type AnalyzeVideo,
   type VideoAnalysisResponse,
@@ -85,6 +86,10 @@ import {
   SUBTITLE_FORMATS,
   transcriptResultSchema,
   translateSubtitleSchema,
+  assembleVideoSchema,
+  type AssembleVideo,
+  type AssembliesResponse,
+  type AssemblyResponse,
   localizeSchema,
   type LocalizeInput,
   type LocalizationResponse,
@@ -111,6 +116,7 @@ import { ZodPipe } from '../common/zod.pipe';
 import { RateLimit } from '../ratelimit/rate-limit.guard';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { ContentAiService } from './content-ai.service';
+import { ContentAssembleService } from './content-assemble.service';
 import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
@@ -180,6 +186,7 @@ export class ContentController {
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
     private readonly localize: ContentLocalizeService,
+    private readonly assembler: ContentAssembleService,
   ) {}
 
   // ---------------------------------------------------------------- folders
@@ -787,6 +794,43 @@ export class ContentController {
     return this.subtitles.create(ctxOf(user, tenant, req), id, body);
   }
 
+  /** The latest assembled videos and the workers that can assemble (Sprint 61). */
+  @Get('assemble')
+  @RequirePermission('content.read')
+  assemblies(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+  ): Promise<AssembliesResponse> {
+    return this.assembler.list(ctxOf(user, tenant, req));
+  }
+
+  /** Parts of videos of the library laid end to end into one video, with music under it. */
+  @Post('assemble')
+  @HttpCode(202)
+  @RequirePermission('content.manage')
+  @RateLimit({ name: 'content-assemble', limit: 20, windowSec: 60, by: 'ip' })
+  assemble(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(assembleVideoSchema)) body: AssembleVideo,
+    @Req() req: Request,
+  ): Promise<AssemblyResponse> {
+    return this.assembler.assemble(ctxOf(user, tenant, req), body);
+  }
+
+  @Post('assemble/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('content.manage')
+  cancelAssembly(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<AssemblyResponse> {
+    return this.assembler.cancel(ctxOf(user, tenant, req), id);
+  }
+
   @Get('assets/:id/localize')
   @RequirePermission('content.read')
   localizations(
@@ -908,7 +952,9 @@ export class ContentController {
 }
 
 
-const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER, VIDEO_SCENES]) });
+const outputQuery = z.object({
+  preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER, VIDEO_SCENES, VIDEO_ASSEMBLED]),
+});
 const stageQuery = z.object({ stage: z.enum(EDIT_RESULT_STAGES) });
 
 /**

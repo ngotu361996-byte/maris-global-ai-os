@@ -7,6 +7,7 @@ import {
   JOB_POLL_SEC,
   MEDIA_LIMITS,
   FIND_TEXT,
+  ASSEMBLE_LIMITS,
   SCENE_LIMITS,
   SILENCE_CUT,
   scenesFromCuts,
@@ -17,6 +18,7 @@ import {
   toSrt,
   transcriptResultSchema,
   VIDEO_COVER,
+  VIDEO_ASSEMBLED,
   VIDEO_SCENES,
   workerJobInputSchemas,
   type Cue,
@@ -52,6 +54,8 @@ import {
   coverArgs,
   cutRange,
   findFfmpeg,
+  assembleArgs,
+  assembleParts,
   probeSound,
   probeVideo,
   runFfmpeg,
@@ -71,6 +75,7 @@ import {
   silenceArgs,
   voiceSilences,
   type Part,
+  type Probe,
   SUBTITLE_FILE,
   coverSpot,
   outputSize,
@@ -114,7 +119,7 @@ export interface JobContext {
   ): Promise<number>;
   /** Sends one output file of this job from disk. */
   uploadFile(
-    preset: ImagePreset | typeof VIDEO_COVER | typeof VIDEO_SCENES,
+    preset: ImagePreset | typeof VIDEO_COVER | typeof VIDEO_SCENES | typeof VIDEO_ASSEMBLED,
     fileName: string,
     file: string,
   ): Promise<{ itemId: string }>;
@@ -772,6 +777,139 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     }
   },
 
+  async 'media.assemble'(raw, ctx) {
+    const input = workerJobInputSchemas['media.assemble'].parse(raw);
+    const ff = await findFfmpeg();
+    if (!ff)
+      throw new JobError(
+        'MEDIA_UNAVAILABLE',
+        'Máy này chưa cài FFmpeg (cài bằng: winget install --id Gyan.FFmpeg -e, rồi mở lại cửa sổ)',
+      );
+    const cancelled = () => new JobError('CANCELLED', 'Đã dừng');
+    const dir = await mkdtemp(join(os.tmpdir(), 'maris-assemble-'));
+    try {
+      const maxBytes = MEDIA_LIMITS.videoMaxMb * 1024 * 1024;
+      const fetched = new Map<string, string>();
+      const fetchTo = async (assetId: string, label: string) => {
+        const had = fetched.get(assetId);
+        if (had) return had;
+        const dest = join(dir, `in-${fetched.size}`);
+        try {
+          await ctx.downloadTo({ assetId }, dest, maxBytes);
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_DOWNLOAD_FAILED',
+            `Không tải được ${label}: ${(e as Error).message}`,
+          );
+        }
+        fetched.set(assetId, dest);
+        return dest;
+      };
+      // A video used for several parts is fetched and read once.
+      const probes = new Map<string, Probe>();
+      const files: { file: string; durationSec: number; hasAudio: boolean }[] = [];
+      for (const [i, c] of input.clips.entries()) {
+        ctx.report(2 + Math.round((i / input.clips.length) * 8), `Tải đoạn ${i + 1}`);
+        const file = await fetchTo(c.assetId, `video của đoạn ${i + 1}`);
+        let probe = probes.get(file);
+        if (!probe) {
+          try {
+            probe = await probeVideo(ff.ffprobe, file);
+          } catch (e) {
+            throw new JobError(
+              'MEDIA_VIDEO_INVALID',
+              `Không đọc được video của đoạn ${i + 1}: ${(e as Error).message}`,
+            );
+          }
+          probes.set(file, probe);
+        }
+        files.push({ file, durationSec: probe.durationSec, hasAudio: probe.hasAudio });
+      }
+      const parts = assembleParts(input.clips, files, ASSEMBLE_LIMITS);
+      if (typeof parts === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', parts);
+      let music: { file: string; volume: number } | null = null;
+      if (input.musicAssetId && input.musicVolume > 0) {
+        ctx.report(11, 'Tải nhạc nền');
+        const file = await fetchTo(input.musicAssetId, 'nhạc nền');
+        try {
+          if (!(await probeSound(ff.ffprobe, file)).hasAudio) throw new Error('Tệp không có tiếng');
+        } catch (e) {
+          throw new JobError(
+            'MEDIA_AUDIO_INVALID',
+            `Không đọc được nhạc nền: ${(e as Error).message}`,
+          );
+        }
+        music = { file, volume: input.musicVolume };
+      }
+      // The result's frame: the chosen one, or the first part's own.
+      const size = outputSize(input.preset, probes.get(files[0]!.file)!);
+      const out = join(dir, 'assembled.mp4');
+      const plan = assembleArgs({
+        parts,
+        music,
+        clipVolume: input.clipVolume,
+        ...size,
+        fit: input.fit,
+        background: input.background,
+        quality: input.quality,
+        out,
+      });
+      ctx.report(
+        12,
+        `Dựng ${parts.length} đoạn`,
+        `Video dựng ${size.width}×${size.height}, ${parts.length} đoạn, ${Math.round(plan.durationSec * 10) / 10} giây${music ? ', có nhạc nền' : ''}`,
+      );
+      try {
+        await runFfmpeg(ff.ffmpeg, plan.args, {
+          signal: ctx.signal,
+          onProgress: (sec) =>
+            ctx.report(
+              Math.min(94, Math.round(12 + Math.min(1, sec / plan.durationSec) * 82)),
+              `Dựng video: ${Math.min(100, Math.round((sec / plan.durationSec) * 100))}%`,
+            ),
+        });
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_VIDEO_FAILED',
+          `FFmpeg không dựng được video: ${(e as Error).message}`,
+        );
+      }
+      const { size: sizeBytes } = await stat(out);
+      ctx.report(95, 'Gửi video đã dựng');
+      let saved: { itemId: string };
+      try {
+        saved = await ctx.uploadFile(
+          VIDEO_ASSEMBLED,
+          `assembled-${size.width}x${size.height}.mp4`,
+          out,
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_UPLOAD_FAILED',
+          `Không gửi được video đã dựng: ${(e as Error).message}`,
+        );
+      }
+      ctx.report(100, 'Xong', `Đã gửi video dựng (${Math.round(sizeBytes / 1024 / 1024)} MB)`);
+      return {
+        outputs: [
+          {
+            preset: VIDEO_ASSEMBLED,
+            itemId: saved.itemId,
+            ...size,
+            sizeBytes,
+            durationSec: plan.durationSec,
+          },
+        ],
+        ffmpeg: ff.version,
+      };
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  },
+
   async 'media.find_text'(raw, ctx) {
     const input = workerJobInputSchemas['media.find_text'].parse(raw);
     const ff = await findFfmpeg();
@@ -1029,7 +1167,7 @@ export async function capabilities(opts: {
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');
-  if (await findFfmpeg()) kinds.push('media.analyze');
+  if (await findFfmpeg()) kinds.push('media.analyze', 'media.assemble');
   return kinds;
 }
 

@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 60, AI Phụ đề làm bản theo ngôn ngữ)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 61, dựng video từ nhiều đoạn)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60: agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61: dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,18 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 61 – Dựng video từ nhiều đoạn (Giai đoạn 15)
+
+- Kỹ năng `vid.assemble` trong bản thiết kế Media AI, phần nối đoạn và nhạc nền; chủ hệ thống bảo làm tiếp sau Sprint 60 (mục AI xóa chữ cần GPU nên để sau). Không thêm quyền, không có migration, không đổi `run.py`
+- Loại việc Worker mới `media.assemble` (việc nội bộ, tối đa 3600 giây): tối đa 12 đoạn, mỗi đoạn là một video trong kho nội dung gốc kèm điểm bắt đầu và kết thúc (để trống là từ đầu, tới hết), mỗi đoạn dài ít nhất 0,5 giây, tổng không quá 10 phút. Cùng một video dùng được cho nhiều đoạn
+- Worker (`assembleParts`, `assembleArgs` trong `apps/worker/src/video.ts`): tải mỗi video một lần, đưa mọi đoạn về cùng khung hình (cắt cho vừa hoặc thêm nền), 30 hình/giây, nối thẳng theo thứ tự bằng FFmpeg. Đoạn không có tiếng được thêm tiếng lặng. Nhạc nền là một tệp âm thanh trong kho: tự lặp khi ngắn hơn video, nhỏ dần ở cuối, trộn dưới tiếng gốc (mặc định nhạc 20%, tiếng gốc 100%; tiếng gốc đặt 0 là tắt)
+- `POST /content/assemble` (`content.manage`, 202, tối đa 20 lần/phút), `GET /content/assemble` (`content.read`: 10 lần dựng mới nhất và các Worker làm được), `POST /content/assemble/:id/cancel` (`content.manage`). Audit `content.media.requested` ghi trên video của đoạn đầu, kèm danh sách đoạn
+- MARIS kiểm tra từng video và tệp nhạc trước khi giao việc: đúng loại, chưa lưu trữ, không bị đánh dấu "Không được dùng". Worker chỉ tải được đúng các video và tệp nhạc của việc đó. Kết quả gửi về (`assembled`) phải là video, chỉ nhận một lần, thành một mục video **bản nháp** ghi nguồn là mọi video và tệp nhạc đã dùng (audit `content.media.output_saved`); người duyệt vẫn duyệt như mọi thành phẩm
+- Worker cũ không nhận việc này: Worker phải ghi `media.assemble` trong tính năng và gửi lại khi xin việc
+- Web: khung "Dựng video từ nhiều đoạn" ở trang Kho nội dung gốc (thêm đoạn, đổi thứ tự, Từ/Đến, khung hình, nhạc nền, âm lượng, tên video; danh sách lần dựng kèm tiến độ, nút Hủy và đường tới video mới)
+- Test: `sprint61.e2e-spec.ts` (5 test: mặc định và giới hạn; quyền và các trường hợp từ chối; Worker cũ không nhận, Worker mới chỉ tải đúng tệp; lưu một lần thành mục nháp đủ nguồn; hủy và đặt tên). Worker: 2 test mới, trong đó một test dựng video thật bằng FFmpeg từ hai đoạn và nhạc
+- Giới hạn: chưa có hiệu ứng chuyển cảnh, lớp chữ, lời kêu gọi cuối video và tự giảm nhạc khi có giọng đọc (phần còn lại của `vid.assemble`); chưa chọn đoạn bằng cách bấm vào cảnh đã chia; trong môi trường phát triển đã thử trên trình duyệt với Worker và FFmpeg thật (ba đoạn từ hai video khác khung, một video không có tiếng, có nhạc: ra video 1080x1920 dài 9 giây), chưa thử trên máy Windows thật
 
 ## Sprint 60 – AI Phụ đề làm bản theo ngôn ngữ (Giai đoạn 15)
 

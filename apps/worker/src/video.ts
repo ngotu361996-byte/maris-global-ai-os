@@ -961,6 +961,125 @@ export function videoArgs(o: {
   return { args, width: W, height: H, durationSec: length };
 }
 
+// ------------------------------------------------------------------------------ media.assemble
+
+export type AssembleInput = WorkerJobInput<'media.assemble'>;
+/** One part of an assembled video as FFmpeg reads it: a file, where the part starts, how long. */
+export interface AssemblePart {
+  file: string;
+  start: number;
+  length: number;
+  hasAudio: boolean;
+}
+
+/**
+ * The parts to lay end to end, from the clips asked for and what each file really holds. A clip
+ * that ends past its video ends with the video. Returns a reason when a clip cannot be used.
+ */
+export function assembleParts(
+  clips: readonly { startSec: number; endSec: number | null }[],
+  files: readonly { file: string; durationSec: number; hasAudio: boolean }[],
+  limits: { clipMinSec: number; totalMaxSec: number },
+): AssemblePart[] | string {
+  const parts: AssemblePart[] = [];
+  for (const [i, c] of clips.entries()) {
+    const f = files[i]!;
+    const end = Math.min(c.endSec ?? f.durationSec, f.durationSec);
+    const length = Math.round((end - c.startSec) * 1000) / 1000;
+    if (length < limits.clipMinSec)
+      return `Đoạn ${i + 1} bắt đầu ở giây ${c.startSec} nhưng video chỉ dài ${Math.round(f.durationSec * 10) / 10} giây`;
+    parts.push({ file: f.file, start: c.startSec, length, hasAudio: f.hasAudio });
+  }
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  if (total > limits.totalMaxSec)
+    return `Video dựng dài ${Math.round(total)} giây, tối đa ${limits.totalMaxSec} giây`;
+  return parts;
+}
+
+/** Frames a second of an assembled video: its parts may differ, the result has one rate. */
+export const ASSEMBLE_FPS = 30;
+const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
+
+/**
+ * FFmpeg arguments that lay the parts end to end in one frame size and rate, each part's sound
+ * under its picture (silence where a part has none), and the music under the whole, repeated
+ * when it is shorter and faded out over the last second.
+ */
+export function assembleArgs(o: {
+  parts: readonly AssemblePart[];
+  music: { file: string; volume: number } | null;
+  clipVolume: number;
+  width: number;
+  height: number;
+  fit: AssembleInput['fit'];
+  background: string;
+  quality: AssembleInput['quality'];
+  out: string;
+}): { args: string[]; durationSec: number } {
+  const { width: W, height: H } = o;
+  const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error'];
+  for (const p of o.parts) args.push('-ss', String(p.start), '-t', String(p.length), '-i', p.file);
+  if (o.music) args.push('-stream_loop', '-1', '-i', o.music.file);
+  const frame =
+    o.fit === 'cover'
+      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
+      : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=0x${o.background.slice(1)}`;
+  const graph: string[] = [];
+  const total = Math.round(o.parts.reduce((n, p) => n + p.length, 0) * 1000) / 1000;
+  for (const [i, p] of o.parts.entries()) {
+    // A part whose picture ends early holds its last frame, so picture and sound stay together.
+    graph.push(
+      `[${i}:v:0]${frame},setsar=1,fps=${ASSEMBLE_FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=${p.length},trim=0:${p.length},setpts=PTS-STARTPTS[v${i}]`,
+    );
+    graph.push(
+      p.hasAudio && o.clipVolume > 0
+        ? `[${i}:a:0]${ASSEMBLE_SOUND},volume=${o.clipVolume},apad,atrim=0:${p.length},asetpts=PTS-STARTPTS[a${i}]`
+        : `anullsrc=r=48000:cl=stereo,atrim=0:${p.length}[a${i}]`,
+    );
+  }
+  const laid = o.parts.map((_, i) => `[v${i}][a${i}]`).join('');
+  graph.push(`${laid}concat=n=${o.parts.length}:v=1:a=1[v][sound]`);
+  if (o.music) {
+    const fade = Math.min(1, total / 2);
+    graph.push(
+      `[${o.parts.length}:a:0]${ASSEMBLE_SOUND},volume=${o.music.volume},atrim=0:${total},afade=t=out:st=${Math.round((total - fade) * 1000) / 1000}:d=${fade}[music]`,
+      '[sound][music]amix=inputs=2:duration=first:normalize=0[a]',
+    );
+  }
+  args.push(
+    '-filter_complex',
+    graph.join(';'),
+    '-map',
+    '[v]',
+    '-map',
+    o.music ? '[a]' : '[sound]',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ac',
+    '2',
+    '-c:v',
+    'libx264',
+    '-preset',
+    o.quality === 'high' ? 'slow' : 'veryfast',
+    '-crf',
+    o.quality === 'high' ? '18' : '23',
+    '-pix_fmt',
+    'yuv420p',
+    '-t',
+    String(total),
+    '-map_metadata',
+    '-1',
+    '-movflags',
+    '+faststart',
+    '-progress',
+    'pipe:1',
+    o.out,
+  );
+  return { args, durationSec: total };
+}
+
 /** FFmpeg arguments to save one frame of a finished output as a JPEG cover picture. */
 export function coverArgs(
   video: string,

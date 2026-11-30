@@ -23,6 +23,7 @@ import {
   scenesResultSchema,
   textAreasResultSchema,
   VIDEO_COVER,
+  VIDEO_ASSEMBLED,
   VIDEO_SCENES,
   WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
@@ -58,6 +59,8 @@ const KIND = 'media.image';
 const VIDEO = 'media.video';
 const FIND_TEXT_KIND = 'media.find_text';
 const ANALYZE_KIND = 'media.analyze';
+const ASSEMBLE_KIND = 'media.assemble';
+type AssembleInput = z.output<(typeof workerJobInputSchemas)['media.assemble']>;
 /** A video job's outputs: its sizes and, when asked, one cover picture. */
 type OutputName = ImagePreset | typeof VIDEO_COVER;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
@@ -418,6 +421,13 @@ export class ContentMediaService {
       if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }
+    // An assembly (Sprint 61) may read the videos of its parts and its music.
+    if (job.kind === ASSEMBLE_KIND) {
+      const a = job.input as AssembleInput;
+      if (assetId !== a.musicAssetId && !a.clips.some((c) => c.assetId === assetId))
+        throw notFound();
+      return this.content.assetFile(jobCtx(job), assetId);
+    }
     if (!KINDS.includes(job.kind)) throw notFound();
     const input = job.input as MediaInput | VideoInput;
     if (assetId !== input.assetId && assetId !== input.logoAssetId) throw notFound();
@@ -440,18 +450,23 @@ export class ContentMediaService {
   async agentOutput(
     deviceKey: string | undefined,
     jobId: string,
-    preset: OutputName | typeof VIDEO_SCENES,
+    preset: OutputName | typeof VIDEO_SCENES | typeof VIDEO_ASSEMBLED,
     rawName: string,
     body: Readable,
   ): Promise<MediaOutputResponse> {
     const { job, device } = await this.jobs.runningJob(deviceKey, jobId);
+    if (job.kind === ASSEMBLE_KIND) {
+      if (preset !== VIDEO_ASSEMBLED)
+        throw bad('MEDIA_PRESET_NOT_IN_JOB', 'Việc này không yêu cầu kết quả đó');
+      return this.agentAssembled(job, device, rawName, body);
+    }
     if (job.kind === ANALYZE_KIND) {
       if (preset !== VIDEO_SCENES)
         throw bad('MEDIA_PRESET_NOT_IN_JOB', 'Việc này không yêu cầu kết quả đó');
       return this.agentScenes(job, device, rawName, body);
     }
     if (!KINDS.includes(job.kind)) throw notFound();
-    if (preset === VIDEO_SCENES)
+    if (preset === VIDEO_SCENES || preset === VIDEO_ASSEMBLED)
       throw bad('MEDIA_PRESET_NOT_IN_JOB', 'Việc này không yêu cầu kết quả đó');
     const video = job.kind === VIDEO;
     const input = job.input as MediaInput | VideoInput;
@@ -609,6 +624,94 @@ export class ContentMediaService {
             kind: job.kind,
             deviceId: device.id,
             preset: VIDEO_SCENES,
+            mime: file.type.mime,
+            sizeBytes: file.size,
+            sha256: file.sha256,
+          },
+          ip: null,
+        });
+        await file.staged.commit();
+        return { itemId: item.id, duplicate: false };
+      });
+      if (out.duplicate) await file.staged.discard();
+      return out;
+    } catch (e) {
+      await file.staged.discard();
+      throw e;
+    }
+  }
+
+  /**
+   * The video from the worker running an assembly (Sprint 61): a video item in draft whose sources
+   * are every video of its parts and its music. Sending it again returns the item made before.
+   */
+  private async agentAssembled(
+    job: JobRow,
+    device: Awaited<ReturnType<WorkerJobsService['runningJob']>>['device'],
+    rawName: string,
+    body: Readable,
+  ): Promise<MediaOutputResponse> {
+    const ctx = jobCtx(job);
+    const input = job.input as AssembleInput;
+    const before = await this.db.withContext(ctx, (tx) => this.output(tx, job.id, VIDEO_ASSEMBLED));
+    if (before) return { itemId: before, duplicate: true };
+    const file = await this.content.receiveFile(ctx, rawName, body);
+    try {
+      if (file.type.kind !== 'video')
+        throw new HttpException(
+          { code: 'MEDIA_OUTPUT_NOT_VIDEO', message: 'Kết quả gửi lên không phải video' },
+          415,
+        );
+      const out = await this.db.withContext(ctx, async (tx) => {
+        await this.jobs.lockRunningIn(tx, device, job.id);
+        const again = await this.output(tx, job.id, VIDEO_ASSEMBLED);
+        if (again) return { itemId: again, duplicate: true };
+        const first = await this.content.assetIn(tx, ctx, input.clips[0]!.assetId);
+        const folderId = input.folderId
+          ? await this.content
+              .folderIn(tx, ctx, input.folderId, 'output')
+              .then((f) => f.id)
+              .catch(() => null)
+          : null;
+        let item = await this.content.createItemIn(
+          tx,
+          ctx,
+          createItemSchema.parse({
+            title: (input.title ?? `${first.title} · Video dựng`).slice(0, 200),
+            kind: 'video',
+            folderId,
+            tags: ['media-worker', VIDEO_ASSEMBLED],
+          }),
+          null,
+        );
+        item = await this.content.addFileVersionIn(tx, ctx, item, file, {
+          sourceAssetIds: [
+            ...new Set([
+              ...input.clips.map((c) => c.assetId),
+              ...(input.musicAssetId ? [input.musicAssetId] : []),
+            ]),
+          ],
+          workerJobId: job.id,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+        });
+        await tx.insert(contentMediaOutputs).values({
+          id: uuidv7(),
+          tenantId: ctx.tenantId,
+          jobId: job.id,
+          preset: VIDEO_ASSEMBLED,
+          itemId: item.id,
+        });
+        await this.audit.append(tx, {
+          tenantId: ctx.tenantId,
+          actorUserId: ctx.userId,
+          action: 'content.media.output_saved',
+          targetType: 'content_item',
+          targetId: item.id,
+          metadata: {
+            jobId: job.id,
+            kind: job.kind,
+            deviceId: device.id,
+            preset: VIDEO_ASSEMBLED,
             mime: file.type.mime,
             sizeBytes: file.size,
             sha256: file.sha256,
@@ -830,11 +933,13 @@ export function usableImage(a: AssetRow, what: string): void {
 }
 
 /** A file of the library, of that kind, that may be used for new content. */
-function usableFile(a: AssetRow, kind: 'image' | 'video', what: string): void {
+export function usableFile(a: AssetRow, kind: 'image' | 'video' | 'audio', what: string): void {
   if (a.kind !== kind || !a.storageKey)
     throw kind === 'image'
       ? bad('MEDIA_NOT_IMAGE', `${what} phải là ảnh đã tải lên kho nội dung gốc`)
-      : bad('MEDIA_NOT_VIDEO', `${what} phải là video đã tải lên kho nội dung gốc`);
+      : kind === 'audio'
+        ? bad('MEDIA_NOT_AUDIO', `${what} phải là tệp âm thanh đã tải lên kho nội dung gốc`)
+        : bad('MEDIA_NOT_VIDEO', `${what} phải là video đã tải lên kho nội dung gốc`);
   if (a.archivedAt)
     throw new ConflictException({ code: 'CONTENT_STATE', message: `${what} đã được lưu trữ` });
   if (a.rightsStatus === 'restricted')

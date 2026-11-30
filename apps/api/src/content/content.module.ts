@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AiModule } from '../ai/ai.module';
 import { DevicesModule } from '../devices/devices.module';
 import { ContentAiService } from './content-ai.service';
+import { ContentAssembleService } from './content-assemble.service';
 import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
@@ -17,7 +18,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 @Module({
   imports: [AiModule, DevicesModule, SecretsModule],
   controllers: [ContentController, ContentAgentController],
-  providers: [ContentService, ContentAiService, ContentLocalizeService, ContentMediaService, ContentScenesService, ContentVoiceService, EditPlansService, SubtitlesService],
+  providers: [ContentService, ContentAiService, ContentAssembleService, ContentLocalizeService, ContentMediaService, ContentScenesService, ContentVoiceService, EditPlansService, SubtitlesService],
   exports: [ContentService],
 })
 export class ContentModule {}

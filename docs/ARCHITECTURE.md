@@ -490,6 +490,12 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   (`content.localizations`). Nó không làm bước nào, chỉ gọi dịch vụ sẵn có rồi chờ `SubtitlesService.onSettled`; chuyển bước
   bằng UPDATE có điều kiện theo trạng thái (`move`) để hai nơi gọi không chạy trùng. `GET .../localize` cũng thử chuyển bước,
   nên một lần báo bị lỡ (máy chủ khởi động lại) được bù khi có người xem.
+- Dựng video từ nhiều đoạn (Sprint 61): việc `media.assemble` không có bảng riêng; đầu vào của việc là danh sách đoạn
+  (`clips`), nhạc (`musicAssetId`) và khung hình. `ContentAssembleService` kiểm tra từng video và tệp nhạc (`usableFile`) rồi
+  xếp việc; `ContentMediaService.agentFile` chỉ cho Worker tải các tệp có trong đầu vào đó, và `agentAssembled` lưu video gửi về
+  một lần thành mục nháp có nguồn là tất cả các tệp đã dùng (`content.media_outputs`, preset `assembled`). Worker đưa mọi đoạn
+  về cùng khung và 30 hình/giây rồi nối bằng bộ lọc `concat` của FFmpeg (`assembleArgs`), nên các đoạn khác cỡ, khác tốc độ
+  hình hay không có tiếng vẫn nối được.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ
