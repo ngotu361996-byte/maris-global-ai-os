@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 54, che chữ cũ trên video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 54 đã merge, che chữ cũ trên video; đang sửa việc giao cho Worker chưa cập nhật)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -147,7 +147,8 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: "Che chữ cũ trên video" trong Xử lý video: vẽ vùng bằng chuột ngay trên video (nút Vẽ vùng / Xem video), nút "Thêm dải phụ đề dưới", chọn cách che và màu cho từng vùng
 - Sửa sau Sprint 53 (PR #66): bản dịch giữ được khi AI sót vài dòng (dòng sót giữ chữ gốc, có ghi chú), in phụ đề ở giữa hình, ô chọn phụ đề tự đọc lại danh sách
 - Test: `sprint54.e2e-spec.ts` (3 test: từ chối vùng sai, vùng tới đúng Worker, audit); Worker 2 test mới (bộ lọc, che thật bằng FFmpeg: chữ cũ biến mất khi phủ màu và khi làm mờ). Màn hình chọn vùng đã thử trên trình duyệt thật (vẽ vùng, tọa độ khớp, việc nhận đúng vùng)
-- Để sprint sau: `vid.silence_cut`, `vid.analyze`, agent AI Phụ đề, AI xóa chữ. Giới hạn: vùng che đứng yên suốt video (chưa theo thời điểm); Worker bản cũ từ chối việc có trường mới, nên mọi máy Worker phải cập nhật cùng lúc
+- Sửa sau khi dùng thật (Worker chưa cập nhật từ chối việc có trường mới với lỗi khó hiểu): Worker gửi kèm khả năng các **tính năng** nó hiểu (`WORKER_FEATURES`: `media.video.subtitles`, `media.video.covers`). MARIS chỉ giao việc video dùng một tính năng cho Worker có ghi tính năng đó, và bỏ các trường của tính năng Worker chưa biết khỏi dữ liệu giao đi, nên Worker cũ vẫn chạy việc video thường. Chọn đích danh một máy có Worker cũ thì bị từ chối ngay (`409 MEDIA_WORKER_OUTDATED`, ghi tên máy); việc đang chờ mà chưa máy nào đủ tính năng thì ghi "Worker cần cập nhật…" (`waitingNote`). Test: `sprint54-workers.e2e-spec.ts` (4 test), Worker 1 test mới
+- Để sprint sau: `vid.silence_cut`, `vid.analyze`, agent AI Phụ đề, AI xóa chữ. Giới hạn: vùng che đứng yên suốt video (chưa theo thời điểm)
 
 ## Sprint 53 – Phụ đề tự động (Giai đoạn 15, Sprint B, đã merge)
 

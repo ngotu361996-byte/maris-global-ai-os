@@ -472,6 +472,11 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Che chữ cũ (Sprint 54): `media.video` nhận `covers` (tối đa 4 vùng, phần trăm của hình nguồn như đang hiển thị, `blur` hoặc
   `color`). `coverFilters` trong `apps/worker/src/video.ts` thêm các bước che vào đầu `filter_complex`, trước khi đổi cỡ, nên vùng
   che đi theo hình ở mọi tỉ lệ khung; logo và phụ đề mới nằm trên vùng đã che. Việc cũ không có `covers` vẫn chạy.
+- Tính năng của Worker: schema dữ liệu việc ở Worker là `.strict()`, nên Worker cũ từ chối trường nó chưa biết. Vì vậy
+  Worker gửi trong `capabilities` cả loại việc lẫn tính năng nó hiểu (`WORKER_FEATURES` trong `packages/contracts`). Khi giao
+  việc (`WorkerJobsService.claim`), MARIS bỏ qua việc `media.video` dùng tính năng mà Worker không ghi, và `jobInputFor` bỏ
+  các trường của tính năng đó khỏi dữ liệu giao đi. Thêm trường mới cho một loại việc thì thêm một tính năng, phép thử
+  trong `jobFeatures` (và điều kiện SQL tương ứng trong `worker-jobs.service.ts`), và phần bỏ trường trong `jobInputFor`.
 
 ## Kiểm thử bảo mật (Giai đoạn 12)
 

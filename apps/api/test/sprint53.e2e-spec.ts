@@ -149,7 +149,15 @@ describe('Sprint 53 (e2e): subtitles from speech, by hand and by AI translation'
     ids.photo = (
       await upload(`${C}/assets/upload?rightsStatus=owned`, 'anh.png', png('d'))
     ).body.id;
-    Object.assign(W, await device('SPEECH-01', ['diagnostics', 'media.video', 'media.transcribe']));
+    Object.assign(
+      W,
+      await device('SPEECH-01', [
+        'diagnostics',
+        'media.video',
+        'media.video.subtitles',
+        'media.transcribe',
+      ]),
+    );
     const roles = (await http.get('/api/v1/roles').set(as()).expect(200)).body as {
       id: string;
       key: string;

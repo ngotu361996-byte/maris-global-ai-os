@@ -11,6 +11,7 @@ import {
   type DevicePairingResponse,
   type DeviceResponse,
   type ServerStatusResponse,
+  WORKER_FEATURES,
   WORKER_JOB_KIND_INFO,
   type WorkerJobKind,
 } from '@maris/contracts';
@@ -524,6 +525,8 @@ export default function InfraPage() {
                 current.pairedAt &&
                   (current.capabilities.length
                     ? current.capabilities
+                        // Features (what the Worker understands of a kind) are not kinds of work.
+                        .filter((k) => !(WORKER_FEATURES as readonly string[]).includes(k))
                         .map((k) => WORKER_JOB_KIND_INFO[k as WorkerJobKind]?.label ?? k)
                         .join(', ')
                     : 'Không (chỉ báo cáo tài nguyên)'),

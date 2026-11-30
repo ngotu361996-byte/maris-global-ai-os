@@ -584,6 +584,8 @@ export interface MediaJobResponse {
   voiceItemId: string | null;
   deviceName: string | null;
   errorMessage: string | null;
+  /** A waiting job no worker can take yet: what has to be done first (update the Worker). */
+  waitingNote: string | null;
   cancelRequested: boolean;
   createdByName: string;
   createdAt: string;

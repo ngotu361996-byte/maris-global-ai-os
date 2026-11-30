@@ -18,6 +18,7 @@ import {
   OFFLINE_AFTER_SEC,
   PAIRING_PREFIX,
   PAIRING_TTL_MIN,
+  WORKER_FEATURES,
   WORKER_JOB_KINDS,
   type CreateDevice,
   type DeviceEventResponse,
@@ -451,9 +452,11 @@ export class DevicesService {
             ? {
                 capabilities: body.capabilities.filter(
                   (c) =>
-                    (WORKER_JOB_KINDS as readonly string[]).includes(c) &&
-                    // Code runs only on devices an admin registered as Code Runner.
-                    (!isCodeJobKind(c) || row.kind === 'code_runner'),
+                    // Features (what the worker understands of a job kind) are kept beside the kinds.
+                    (WORKER_FEATURES as readonly string[]).includes(c) ||
+                    ((WORKER_JOB_KINDS as readonly string[]).includes(c) &&
+                      // Code runs only on devices an admin registered as Code Runner.
+                      (!isCodeJobKind(c) || row.kind === 'code_runner')),
                 ),
               }
             : {}),

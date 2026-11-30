@@ -134,9 +134,12 @@ export function MediaJobList({
           {j.status === 'running' && j.progressNote && (
             <p className="mt-1 text-xs text-muted">{j.progressNote}</p>
           )}
-          {j.status === 'queued' && (
-            <p className="mt-1 text-xs text-muted">Đang chờ một Worker nhận việc.</p>
-          )}
+          {j.status === 'queued' &&
+            (j.waitingNote ? (
+              <p className="mt-1 text-xs text-amber-700">{j.waitingNote}</p>
+            ) : (
+              <p className="mt-1 text-xs text-muted">Đang chờ một Worker nhận việc.</p>
+            ))}
           {j.errorMessage && <p className="mt-1 text-xs text-danger">{j.errorMessage}</p>}
           {j.outputs.length > 0 && (
             <ul className="mt-2 grid gap-2 sm:grid-cols-2">

@@ -105,6 +105,9 @@ test('the machine check reports this machine and never fails when MARIS or a GPU
   const caps = await capabilities({ allowCode: false });
   assert.ok(caps.includes('diagnostics') && caps.includes('test.wait'));
   assert.ok(!caps.includes('code.run'), 'code runs only when the owner adds --allow-code');
+  // A worker that takes video jobs says which newer parts of them it understands.
+  for (const f of ['media.video.subtitles', 'media.video.covers'] as const)
+    assert.equal(caps.includes(f), caps.includes('media.video'));
 });
 
 test('the sandbox runs code with no network, no capabilities, an unprivileged user and limits', async () => {
@@ -1306,4 +1309,36 @@ test('real models: speech becomes timed text in the Media AI container', async (
   assert.match(text, /test/);
   assert.match(text, /subtitle/);
   assert.ok(sent.segments.every((s) => s.end > s.start && s.start >= 0));
+});
+
+test('features: a job names what it needs, and an older worker gets no field it would refuse', async () => {
+  const { jobFeatures, jobInputFor } = await import('@maris/contracts');
+  const plain = { assetId: 'a', presets: ['story'], covers: [], subtitleStyle: { position: 'bottom' } };
+  const sub = { ...plain, subtitleId: 's' };
+  const band = { x: 0, y: 78, w: 100, h: 16, mode: 'blur', color: '#000000' };
+  assert.deepEqual(jobFeatures('media.video', plain), []);
+  assert.deepEqual(jobFeatures('media.video', sub), ['media.video.subtitles']);
+  assert.deepEqual(jobFeatures('media.video', { ...plain, covers: [band] }), ['media.video.covers']);
+  assert.deepEqual(
+    jobFeatures('media.video', { ...sub, subtitleStyle: { position: 'middle' } }),
+    ['media.video.subtitles', 'media.video.covers'],
+  );
+  assert.deepEqual(jobFeatures('media.image', sub), []);
+  // Before subtitles and covers existed: neither field is handed over.
+  assert.deepEqual(jobInputFor('media.video', plain, ['media.video']), {
+    assetId: 'a',
+    presets: ['story'],
+  });
+  // With subtitles but before covers: the subtitle stays, `covers` goes.
+  assert.deepEqual(jobInputFor('media.video', sub, ['media.video', 'media.video.subtitles']), {
+    assetId: 'a',
+    presets: ['story'],
+    subtitleId: 's',
+    subtitleStyle: { position: 'bottom' },
+  });
+  const all = ['media.video', 'media.video.subtitles', 'media.video.covers'];
+  assert.deepEqual(jobInputFor('media.video', { ...sub, covers: [band] }, all), {
+    ...sub,
+    covers: [band],
+  });
 });
