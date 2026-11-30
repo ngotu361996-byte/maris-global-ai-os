@@ -28,7 +28,12 @@ import {
   type WorkerJobResponse,
   type WorkerJobStatus,
 } from '@maris/contracts';
-import { createWorkerJobSchema, finishJobSchema, jobProgressSchema } from '@maris/contracts';
+import {
+  createWorkerJobSchema,
+  finishJobSchema,
+  jobInputFor,
+  jobProgressSchema,
+} from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
 import { DbService, type Tx } from '../db/db.service';
@@ -40,6 +45,14 @@ type LogLevel = 'info' | 'warning' | 'error';
 
 /** A device that lost a job may take it back after it has waited this long for another worker. */
 const EXCLUDE_SEC = 60;
+/**
+ * The same tests as `jobFeatures` in contracts, in SQL, for choosing a job a worker can run:
+ * a video job prints subtitles; it covers areas or prints its subtitles in the middle.
+ */
+const USES_SUBTITLES = sql`(${schema.workerJobs.input}->>'subtitleId') IS NOT NULL`;
+const USES_COVERS = sql`(jsonb_array_length(COALESCE(${schema.workerJobs.input}->'covers', '[]'::jsonb)) > 0
+  OR ((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
+      AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'middle'))`;
 
 export interface JobCreateOptions {
   /** May this person queue code.run jobs (the infra.code permission)? */
@@ -350,6 +363,13 @@ export class WorkerJobsService {
             sql`(${workerJobs.targetDeviceId} IS NULL OR ${workerJobs.targetDeviceId} = ${d.id})`,
             sql`(cardinality(${workerJobs.targetKinds}) = 0 OR ${d.kind} = ANY(${workerJobs.targetKinds}))`,
             gpuOk ? sql`true` : eq(workerJobs.needGpu, false),
+            // A job that uses a feature goes only to a worker that lists it (see WORKER_FEATURES).
+            d.capabilities.includes('media.video.subtitles')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SUBTITLES})`,
+            d.capabilities.includes('media.video.covers')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_COVERS})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}
@@ -386,7 +406,8 @@ export class WorkerJobsService {
         job: {
           id: row!.id,
           kind: row!.kind as WorkerJobKind,
-          input: row!.input,
+          // An older worker refuses fields it does not know; this job uses none of them.
+          input: jobInputFor(row!.kind, row!.input, d.capabilities) as typeof row.input,
           timeoutSec: row!.timeoutSec,
           leaseSec: JOB_LEASE_SEC,
         },

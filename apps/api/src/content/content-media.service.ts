@@ -12,11 +12,13 @@ import {
   createItemSchema,
   IMAGE_PRESET_INFO,
   IMAGE_PRESETS,
+  jobFeatures,
   MEDIA_LIMITS,
   OFFLINE_AFTER_SEC,
   processImageSchema,
   processVideoSchema,
   VIDEO_COVER,
+  WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
   type ImagePreset,
   type ProcessVideo,
@@ -24,6 +26,7 @@ import {
   type MediaJobsResponse,
   type MediaOutputResponse,
   type ProcessImage,
+  type WorkerFeature,
   type WorkerJobResponse,
 } from '@maris/contracts';
 import type { z } from 'zod';
@@ -44,6 +47,10 @@ const VIDEO = 'media.video';
 /** A video job's outputs: its sizes and, when asked, one cover picture. */
 type OutputName = ImagePreset | typeof VIDEO_COVER;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
+const featureText = (features: WorkerFeature[]) =>
+  features.map((f) => WORKER_FEATURE_LABEL[f]).join(', ');
+const UPDATE_HINT =
+  'Trên máy đó: cập nhật MARIS (git pull, pnpm install, pnpm build) rồi chạy lại Worker.';
 
 /** The person who queued the job, acting through the worker that runs it. */
 const jobCtx = (job: JobRow): Ctx => ({ tenantId: job.tenantId, userId: job.createdBy, ip: null });
@@ -119,6 +126,20 @@ export class ContentMediaService {
       if (rest.voiceItemId) voiceVersion = (await this.voice(tx, ctx, rest.voiceItemId)).version;
       if (rest.subtitleId) await this.subtitle(tx, ctx, rest.subtitleId, assetId);
       if (rest.folderId) await this.content.folderIn(tx, ctx, rest.folderId, 'output');
+      // A chosen machine whose Worker is older than what the job asks for would never take it.
+      const need = jobFeatures(VIDEO, rest);
+      if (targetDeviceId && need.length) {
+        const [d] = await tx
+          .select({ name: devices.name, capabilities: devices.capabilities })
+          .from(devices)
+          .where(and(eq(devices.tenantId, ctx.tenantId), eq(devices.id, targetDeviceId)));
+        const lacks = d ? need.filter((f) => !d.capabilities.includes(f)) : [];
+        if (d && lacks.length)
+          throw new ConflictException({
+            code: 'MEDIA_WORKER_OUTDATED',
+            message: `Worker trên máy "${d.name}" cần cập nhật để ${featureText(lacks)}. ${UPDATE_HINT}`,
+          });
+      }
       const job = await this.jobs.createIn(
         tx,
         ctx,
@@ -417,6 +438,32 @@ export class ContentMediaService {
       .where(inArray(users.id, creators));
     const name = new Map(people.map((p) => [p.id, p.name]));
     const order = (p: string) => (p === VIDEO_COVER ? 99 : IMAGE_PRESETS.indexOf(p as ImagePreset));
+    // A waiting job that asks for something no Worker here understands yet says so.
+    const waiting = jobs.filter(
+      (j) => j.response.status === 'queued' && jobFeatures(j.response.kind, j.response.input).length,
+    );
+    const workers = waiting.length
+      ? await tx
+          .select({ id: devices.id, capabilities: devices.capabilities })
+          .from(devices)
+          .where(
+            and(
+              eq(devices.tenantId, ctx.tenantId),
+              eq(devices.status, 'active'),
+              isNull(devices.deletedAt),
+              sql`${VIDEO} = ANY(${devices.capabilities})`,
+            ),
+          )
+      : [];
+    const waitingNote = (j: WorkerJobResponse) => {
+      const need = jobFeatures(j.kind, j.input);
+      if (j.status !== 'queued' || !need.length) return null;
+      const able = workers.filter((w) => !j.targetDeviceId || w.id === j.targetDeviceId);
+      if (!able.length || able.some((w) => need.every((f) => w.capabilities.includes(f))))
+        return null;
+      const lacks = need.filter((f) => !able.some((w) => w.capabilities.includes(f)));
+      return `Worker cần cập nhật để ${featureText(lacks.length ? lacks : need)}. ${UPDATE_HINT}`;
+    };
     return jobs.map(({ row, response: j }) => {
       const input = j.input as MediaInput | VideoInput;
       const video = j.kind === VIDEO;
@@ -432,6 +479,7 @@ export class ContentMediaService {
         voiceItemId: ('voiceItemId' in input ? input.voiceItemId : null) ?? null,
         deviceName: j.deviceName,
         errorMessage: j.errorMessage,
+        waitingNote: waitingNote(j),
         cancelRequested: j.cancelRequested,
         createdByName: name.get(row?.createdBy ?? ctx.userId) ?? '',
         createdAt: j.createdAt,

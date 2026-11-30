@@ -72,7 +72,7 @@ describe('Sprint 54 (e2e): a video job covers areas of the source picture', () =
     await http
       .post('/api/v1/agent/heartbeat')
       .set(agent(key))
-      .send(beat(['diagnostics', 'media.video']))
+      .send(beat(['diagnostics', 'media.video', 'media.video.subtitles', 'media.video.covers']))
       .expect(200);
   });
 

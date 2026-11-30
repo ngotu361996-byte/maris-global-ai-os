@@ -70,6 +70,8 @@ Worker chỉ làm các loại việc có sẵn trong chương trình, không ch�
 | Chạy mã trong sandbox | Chạy Python hoặc Node.js trong container Docker cách ly. Chỉ trên máy Code Runner có `--allow-code` (xem bên dưới) |
 | Kiểm thử kho mã nguồn | Chạy cài đặt, build và kiểm thử của một nhánh làm việc trong AI Development Studio, trong Docker. Chỉ trên máy Code Runner có `--allow-code` (xem bên dưới) |
 
+Sau mỗi lần cập nhật MARIS (`git pull`, `pnpm install`, `pnpm build`), hãy dừng Worker bằng Ctrl+C rồi chạy lại `pnpm worker run`. Worker chưa cập nhật vẫn nhận việc video thường, nhưng không nhận việc dùng tính năng mới hơn nó (in phụ đề, che chữ cũ): việc đó chờ và ghi "Worker cần cập nhật" cho tới khi có một Worker đã cập nhật.
+
 Giao việc ở **Hạ tầng → Việc của Worker**. Máy nhận việc khi đang hoạt động, còn chỗ trống, RAM và ổ đĩa chưa đầy. Máy tắt hay mất mạng quá 60 giây thì việc tự chuyển sang máy khác, tối đa 3 lần. Bấm Ctrl+C khi đang chạy việc thì việc cũng được trả về hàng đợi.
 
 ## Media AI (sửa ảnh bằng AI)

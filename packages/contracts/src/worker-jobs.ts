@@ -582,3 +582,57 @@ export interface WorkerJobLogResponse {
   deviceId: string | null;
   createdAt: string;
 }
+
+// ------------------------------------------------------------------ worker features (after Sprint 54)
+
+/**
+ * What a worker understands beyond the job kinds, sent with its capabilities. A worker installed
+ * before a feature existed does not list it: MARIS then gives it only jobs that do not use the
+ * feature, and leaves the feature's fields out of the input it hands over (older workers refuse
+ * fields they do not know).
+ */
+export const WORKER_FEATURES = ['media.video.subtitles', 'media.video.covers'] as const;
+export type WorkerFeature = (typeof WORKER_FEATURES)[number];
+export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
+  'media.video.subtitles': 'in phụ đề lên video',
+  'media.video.covers': 'che chữ cũ, phụ đề ở giữa hình',
+};
+
+type Loose = Record<string, unknown>;
+const usesSubtitles = (i: Loose) => typeof i.subtitleId === 'string';
+const usesCovers = (i: Loose) =>
+  (Array.isArray(i.covers) && i.covers.length > 0) ||
+  (usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'middle');
+
+/** The features a job needs from the worker that runs it. */
+export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
+  if (kind !== 'media.video' || !input || typeof input !== 'object') return [];
+  const i = input as Loose;
+  const need: WorkerFeature[] = [];
+  if (usesSubtitles(i)) need.push('media.video.subtitles');
+  if (usesCovers(i)) need.push('media.video.covers');
+  return need;
+}
+
+/**
+ * A job's input as a worker with these capabilities understands it: fields of features it does
+ * not list are left out. Only for a job the worker may run (it uses none of those features).
+ */
+export function jobInputFor(
+  kind: string,
+  input: unknown,
+  capabilities: readonly string[],
+): unknown {
+  if (kind !== 'media.video' || !input || typeof input !== 'object') return input;
+  const out = { ...(input as Loose) };
+  if (!capabilities.includes('media.video.covers')) {
+    delete out.covers;
+    const style = out.subtitleStyle as Loose | undefined;
+    if (style?.position === 'middle') out.subtitleStyle = { ...style, position: 'bottom' };
+  }
+  if (!capabilities.includes('media.video.subtitles')) {
+    delete out.subtitleId;
+    delete out.subtitleStyle;
+  }
+  return out;
+}

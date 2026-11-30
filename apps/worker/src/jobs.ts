@@ -17,6 +17,7 @@ import {
   type ImagePreset,
   type MediaOutput,
   type AgentJob,
+  type WorkerFeature,
   type WorkerJobKind,
 } from '@maris/contracts';
 import {
@@ -721,18 +722,24 @@ export async function ollamaModels(): Promise<string[] | null> {
   }
 }
 
+/** What this version of the worker understands of a video job, beyond the job kind. */
+export const VIDEO_FEATURES: WorkerFeature[] = ['media.video.subtitles', 'media.video.covers'];
+
 /**
  * Job kinds this machine can run now. Code runs only when the owner of the machine started the
  * worker with --allow-code and Docker is running.
  */
-export async function capabilities(opts: { allowCode: boolean }): Promise<WorkerJobKind[]> {
-  const kinds: WorkerJobKind[] = ['diagnostics', 'test.wait'];
+export async function capabilities(opts: {
+  allowCode: boolean;
+}): Promise<(WorkerJobKind | WorkerFeature)[]> {
+  const kinds: (WorkerJobKind | WorkerFeature)[] = ['diagnostics', 'test.wait'];
   const models = await ollamaModels();
   if (models && models.length > 0) kinds.push('ollama.generate');
   // Test runs of the Development Studio also run code (a repository's), in Docker.
   if (opts.allowCode && (await dockerAvailable())) kinds.push('code.run', 'dev.test');
   if (await loadSharp()) kinds.push('media.image');
-  if (await findFfmpeg()) kinds.push('media.video');
+  // The features tell MARIS this worker knows the newer fields of a video job (WORKER_FEATURES).
+  if (await findFfmpeg()) kinds.push('media.video', ...VIDEO_FEATURES);
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   return kinds;
