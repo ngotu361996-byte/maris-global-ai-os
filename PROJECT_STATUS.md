@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 45, kiểm thử tải)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và Kiểm thử (Sprint 46, khôi phục sau sự cố)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -15,7 +15,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 | 9. Business Intelligence | Xong: Sprint 31–34 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-9-business-intelligence.md) |
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
-| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật) đã merge; Sprint 45 (kiểm thử tải) chờ merge; còn phục hồi (S46), hồi quy 32 tình huống và báo cáo (S47) |
+| 12. Bảo mật và Kiểm thử | Sprint 44 (quét bảo mật), 45 (kiểm thử tải) đã merge; Sprint 46 (khôi phục sau sự cố) chờ merge; còn hồi quy 32 tình huống và báo cáo (S47) |
 | 13–14 | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -137,7 +137,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **12 – Bảo mật và 
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 45 – Kiểm thử tải 10, 100, 1.000 tenant (Giai đoạn 12)
+## Sprint 46 – Sao lưu, khôi phục, Disaster Recovery (Giai đoạn 12)
+
+- Bản sao lưu (`maris.sh backup`) thêm mã nguồn phiên bản đang chạy và `SHA256SUMS`; ghi vào `.partial` rồi mới đổi tên. Sau mỗi lần sao lưu, khôi phục thử cơ sở dữ liệu vào một database tạm và ghi `verify.txt` (bảng, tenant, người dùng, migration); không khôi phục được thì báo lỗi. `maris.sh verify <thư mục>` kiểm lại một bản bất kỳ; bản bị sửa bị từ chối
+- Sao lưu định kỳ: `maris.sh backup-schedule 02:30 --keep 14` (cron mỗi ngày, giữ N bản; bản trước khi cập nhật không bị xoay vòng). `maris.sh status` cho biết bản gần nhất và đã khôi phục thử được chưa
+- Cập nhật bị ngắt giữa chừng: `maris.sh update` ghi lại lần cập nhật trước khi đổi gì; máy dừng giữa chừng thì `status` báo, `start`, `update`, `backup`, `restore` từ chối, `maris.sh recover` đưa về bản cũ với dữ liệu lúc trước khi cập nhật
+- Mất máy chủ: `maris.sh install --from-backup <thư mục>` dựng lại trên máy mới cùng phiên bản, cùng `.env` (Secret Vault, MFA còn mở được), cùng dữ liệu; đổi được địa chỉ. Khôi phục bản sao lưu của phiên bản mới hơn bản đang chạy bị từ chối
+- `deploy/test-recovery.sh` (CI, job `server-package`): sao lưu, bản hỏng, khôi phục, cập nhật rồi quay về, cập nhật có migration hỏng tự quay về, cập nhật bị `kill -9` rồi `recover`, xóa hết rồi dựng lại từ bản sao lưu. Mỗi bước kiểm dữ liệu thật (khách hàng, tệp tải lên, phiên đăng nhập, đăng nhập MFA). Trên máy thử: khôi phục 8 giây, quay về bản trước 15 giây, dựng lại máy mới 16 giây (chưa tính dựng image)
+- `docs/RECOVERY.md`: bản sao lưu có gì (theo Phần 39), quy trình an toàn cho Secret Vault, xử lý từng sự cố, RPO (khoảng giữa hai lần sao lưu, đề xuất 24 giờ) và RTO đo được
+- Giới hạn: sao lưu chụp toàn bộ (chưa có WAL, point-in-time); bản sao lưu nằm trên máy chủ cho tới khi quản trị viên chép ra ngoài; công việc đang chạy lúc sao lưu không tự chạy tiếp sau khi khôi phục; Windows chưa có lệnh đặt lịch
+
+## Sprint 45 – Kiểm thử tải 10, 100, 1.000 tenant (Giai đoạn 12, đã merge)
 
 - `packages/loadtest` (`pnpm loadtest -- --tenants 100 --seconds 60`): tạo tenant mô phỏng trong database thử nghiệm (Owner, vai trò có sẵn, phiên đăng nhập), mỗi tenant có người dùng thao tác rồi nghỉ, từ địa chỉ riêng; đo thao tác/giây, p50, p95, p99, lỗi theo từng thao tác; sau đó kiểm mỗi tenant chỉ thấy khách hàng của mình. Từ chối chạy khi database không phải database thử nghiệm hoặc API không ở máy này, trừ khi được nêu rõ
 - Kết quả trên một máy 4 CPU, một tiến trình API: 10, 100, 300 và 1.000 tenant đều 0 lỗi máy chủ, 0 rò rỉ dữ liệu giữa tenant. 100 tenant: p95 30 ms. Một tiến trình phục vụ khoảng 300 thao tác/giây; 1.000 người bấm mỗi 5 giây: p95 67 ms; bấm mỗi giây: quá tải, p95 khoảng 3 giây nhưng không lỗi. Chi tiết: `docs/LOAD_TEST.md`
