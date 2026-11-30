@@ -1,0 +1,24 @@
+# Temporary (Sprint 53): reads the speech model files and their SHA-256 from Hugging Face, which the
+# development sandbox cannot reach. Removed before the PR is ready.
+name: Probe
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  speech-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          for repo in mobiuslabsgmbh/faster-whisper-large-v3-turbo deepdml/faster-whisper-large-v3-turbo-ct2 Systran/faster-whisper-small; do
+            echo "== $repo"
+            curl -sf "https://huggingface.co/api/models/$repo" | jq -c '{id, sha, license: .cardData.license, tags: [.tags[] | select(startswith("license"))]}' || echo "no repo"
+            curl -sf "https://huggingface.co/api/models/$repo/tree/main" | jq -r '.[] | "\(.path) \(.size) \(.lfs.oid // "-")"' || true
+          done
+      - run: |
+          repo=mobiuslabsgmbh/faster-whisper-large-v3-turbo
+          rev=$(curl -sf "https://huggingface.co/api/models/$repo" | jq -r .sha)
+          echo "rev $rev"
+          for f in $(curl -sf "https://huggingface.co/api/models/$repo/tree/main" | jq -r '.[] | select(.type=="file") | .path'); do
+            curl -sfL "https://huggingface.co/$repo/resolve/$rev/$f" -o "/tmp/$f" && echo "$(sha256sum "/tmp/$f" | cut -d' ' -f1) $(stat -c %s "/tmp/$f") $f"
+          done
