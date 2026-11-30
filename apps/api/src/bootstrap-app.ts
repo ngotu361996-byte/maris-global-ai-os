@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -6,11 +7,14 @@ import { ApiErrorFilter } from './common/errors.filter';
 import type { AppConfig } from './config';
 
 export async function createApp(config: AppConfig): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule.register(config), {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config), {
     logger: ['error', 'warn', 'log'],
     // Meta signs its webhook over the exact bytes it sent (spec Part 26, signature verification).
     rawBody: true,
   });
+  // JSON bodies up to 1 MB (Express's default is 100 kB): a long item's text (CONTENT_LIMITS) or the
+  // cues of a subtitle (SUBTITLE_LIMITS) are larger. Files are uploaded as raw bodies, not JSON.
+  app.useBodyParser('json', { limit: '1mb' });
   app.use(helmet());
   app.enableCors({
     origin: config.WEB_ORIGIN,

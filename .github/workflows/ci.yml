@@ -102,11 +102,12 @@ jobs:
         if: failure()
         run: "$RUNNER_TEMP/maris/maris.sh logs || true"
 
-  # Media AI (Sprint 52): build the container, its self test, then the real model pack (downloaded
-  # and checked against its SHA-256) on a sample image, locked down as for jobs.
+  # Media AI (Sprint 52, speech since Sprint 53): build the container, its self test, then the real
+  # model packs (downloaded and checked against their SHA-256) on a sample image and a spoken
+  # sentence, locked down as for jobs.
   media-ai:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -116,28 +117,35 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @maris/contracts --filter @maris/worker build
+      - name: FFmpeg and a speech synthesizer for the sample sentence
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
       - uses: actions/cache@v4
         with:
           path: ~/.maris-worker/models
           key: media-ai-models-${{ hashFiles('packages/contracts/src/media-ai.ts') }}
-      - name: Build the image and download the model pack
+      - name: Build the image and download the model packs
         run: node apps/worker/dist/cli.js media-ai setup
       - name: Peak memory of each operation (must stay under the job limit)
         working-directory: apps/worker
         run: |
+          image=$(node -p "require('./dist/media-ai.js').MEDIA_AI_IMAGE")
           node -e "const s=require('sharp');s({create:{width:1600,height:1200,channels:3,background:'#808080'}}).png().toFile('/tmp/bg.png');s({create:{width:256,height:192,channels:3,background:'#808080'}}).png().toFile('/tmp/up.png')"
-          for op in remove_bg upscale; do
-            img=/tmp/bg.png; [ "$op" = upscale ] && img=/tmp/up.png
+          espeak-ng -v en -w /tmp/say.wav "Hello everyone. Today we show a new fishing rod for the sea."
+          ffmpeg -loglevel error -y -i /tmp/say.wav -ac 1 -ar 16000 -c:a pcm_s16le /tmp/speech.wav
+          run() {
             docker run --rm -i --network none --read-only --tmpfs /tmp:rw,size=512m --user 65534:65534 \
               --env HOME=/tmp --env MARIS_REPORT_MEM=1 \
-              --mount "type=bind,src=$HOME/.maris-worker/models/image-basic,dst=/models,readonly" \
-              "maris/media-ai:$(node -p "require('./package.json').version")" "$op" < "$img" > /dev/null
-          done
+              --mount "type=bind,src=$HOME/.maris-worker/models/$1,dst=/models,readonly" \
+              "$image" "${@:2}" > /dev/null
+          }
+          run image-basic remove_bg < /tmp/bg.png
+          run image-basic upscale < /tmp/up.png
+          run speech transcribe en < /tmp/speech.wav
       - name: Self test and the real models
         working-directory: apps/worker
         env:
           MARIS_REQUIRE_MEDIA_AI: '1'
-        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack" dist/worker.test.js
+        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack|speech|subtitles" dist/worker.test.js
 
   # Windows installers of the Worker (spec Part 36): built on Linux with NSIS, tested on Windows.
   windows-installers:

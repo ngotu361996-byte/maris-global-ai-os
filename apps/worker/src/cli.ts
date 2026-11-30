@@ -5,7 +5,7 @@ import { configPath, loadConfig, normalizeServer, saveConfig } from './config';
 import { capabilities, JobRunner } from './jobs';
 import { dockerAvailable, prepareImages } from './sandbox';
 import { AGENT_VERSION, collectInfo, Sampler } from './metrics';
-import { MODEL_PACK_INFO, MODEL_PACKS } from '@maris/contracts';
+import { MODEL_PACK_INFO, MODEL_PACKS, type ModelPack } from '@maris/contracts';
 import {
   buildImage,
   dockerMemoryMb,
@@ -26,8 +26,9 @@ const HELP = `MARIS Worker ${AGENT_VERSION}
   run --allow-code                                   Nhận cả việc chạy mã và kiểm thử trong sandbox Docker
                                                      (chỉ trên máy Code Runner, cần Docker đang chạy)
   status                                             Xem máy này đã ghép nối với đâu
-  media-ai setup                                     Cài Media AI (sửa ảnh bằng AI): dựng ảnh Docker và tải
-                                                     gói mô hình (kiểm SHA-256). Cần Docker và Internet
+  media-ai setup                                     Cài Media AI (sửa ảnh, phụ đề bằng AI): dựng ảnh Docker và
+                                                     tải gói mô hình (kiểm SHA-256). Cần Docker và Internet
+  media-ai setup --pack <image-basic|speech>         Chỉ tải một gói mô hình
   media-ai status                                    Xem Media AI đã sẵn sàng chưa
 
 Worker chỉ kết nối ra máy chủ MARIS. Nó không mở cổng và không chạy lệnh nào từ máy chủ:
@@ -92,6 +93,10 @@ async function cmdRun(args: string[]): Promise<void> {
     );
   if (jobsOn && !caps.includes('media.ai.image'))
     say(`Máy này chưa nhận việc sửa ảnh bằng AI. ${(await mediaAiProblem()) ?? ''}`.trim());
+  if (jobsOn && !caps.includes('media.transcribe'))
+    say(
+      `Máy này chưa nhận việc làm phụ đề (nhận dạng lời nói). ${(await mediaAiProblem('speech')) ?? (caps.includes('media.video') ? '' : 'Cần FFmpeg.')}`.trim(),
+    );
   let capsCheckedAt = Date.now();
   let intervalSec = HEARTBEAT_INTERVAL_SEC;
   let failures = 0;
@@ -164,13 +169,20 @@ async function cmdMediaAi(args: string[]): Promise<void> {
   if (sub === 'setup') {
     if (!(await dockerAvailable()))
       throw new Error('Docker chưa chạy. Mở Docker Desktop rồi chạy lại.');
+    const only = option(args, '--pack');
+    if (only && !(MODEL_PACKS as readonly string[]).includes(only))
+      throw new Error(`Gói mô hình không có: ${only}. Dùng: ${MODEL_PACKS.join(', ')}`);
     if (!(await imageReady())) await buildImage(say, option(args, '--ca'));
-    for (const pack of MODEL_PACKS) {
+    const packs = only ? [only as ModelPack] : [...MODEL_PACKS];
+    for (const pack of packs) {
       say(`Gói mô hình ${pack}: ${MODEL_PACK_INFO[pack].description}`);
       await pullPack(pack, say);
     }
-    const problem = await mediaAiProblem();
-    say(problem ?? 'Media AI đã sẵn sàng. Chạy lại Worker (run) để nhận việc sửa ảnh bằng AI.');
+    const problems = (await Promise.all(packs.map((p) => mediaAiProblem(p)))).filter(Boolean);
+    say(
+      problems[0] ??
+        'Media AI đã sẵn sàng. Chạy lại Worker (run) để nhận việc sửa ảnh và làm phụ đề bằng AI.',
+    );
     return;
   }
   if (sub === 'status') {

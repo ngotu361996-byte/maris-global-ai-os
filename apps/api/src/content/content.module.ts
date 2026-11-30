@@ -5,16 +5,17 @@ import { ContentAiService } from './content-ai.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentAgentController, ContentController } from './content.controller';
 import { EditPlansService } from './edit-plans.service';
+import { SubtitlesService } from './subtitles.service';
 import { ContentService } from './content.service';
 import { ContentVoiceService } from './content-voice.service';
 import { SecretsModule } from '../secrets/secrets.module';
 
 /** Phase 6: content libraries (spec Part 11), AI content writing and image and video processing on
- * Media Workers (Part 13) and AI voice-over (Part 12). */
+ * Media Workers (Part 13) and AI voice-over (Part 12); Media AI edit plans and subtitles (Phase 15). */
 @Module({
   imports: [AiModule, DevicesModule, SecretsModule],
   controllers: [ContentController, ContentAgentController],
-  providers: [ContentService, ContentAiService, ContentMediaService, ContentVoiceService, EditPlansService],
+  providers: [ContentService, ContentAiService, ContentMediaService, ContentVoiceService, EditPlansService, SubtitlesService],
   exports: [ContentService],
 })
 export class ContentModule {}

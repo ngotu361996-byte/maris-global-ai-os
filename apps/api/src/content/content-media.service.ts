@@ -33,7 +33,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { WorkerJobsService, type JobRow } from '../devices/worker-jobs.service';
 import { ContentService, type AssetRow } from './content.service';
 
-const { contentMediaOutputs, contentItems, contentItemVersions, devices, users } = schema;
+const { contentMediaOutputs, contentItems, contentItemVersions, contentSubtitles, devices, users } = schema;
 type MediaInput = z.output<(typeof workerJobInputSchemas)['media.image']>;
 type VideoInput = z.output<(typeof workerJobInputSchemas)['media.video']>;
 type MediaKind = 'media.image' | 'media.video';
@@ -117,6 +117,7 @@ export class ContentMediaService {
         usableImage(await this.content.assetIn(tx, ctx, rest.logoAssetId), 'Logo');
       let voiceVersion: number | null = null;
       if (rest.voiceItemId) voiceVersion = (await this.voice(tx, ctx, rest.voiceItemId)).version;
+      if (rest.subtitleId) await this.subtitle(tx, ctx, rest.subtitleId, assetId);
       if (rest.folderId) await this.content.folderIn(tx, ctx, rest.folderId, 'output');
       const job = await this.jobs.createIn(
         tx,
@@ -143,6 +144,7 @@ export class ContentMediaService {
           logoAssetId: rest.logoAssetId,
           voiceItemId: rest.voiceItemId,
           voiceVersion,
+          subtitleId: rest.subtitleId,
           startSec: rest.startSec,
           endSec: rest.endSec,
         },
@@ -191,11 +193,11 @@ export class ContentMediaService {
 
   // ---------------------------------------------------------------- worker side (device key)
 
-  /** The image, video or logo of a job, for the worker running it, and nothing else. */
+  /** The image, video, audio or logo of a job, for the worker running it, and nothing else. */
   async agentFile(deviceKey: string | undefined, jobId: string, assetId: string) {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
-    // An edit plan's job (Sprint 52) may read only its one source image.
-    if (job.kind === 'media.ai.image') {
+    // An edit plan's job (Sprint 52) and a transcription (Sprint 53) may read only their one source.
+    if (job.kind === 'media.ai.image' || job.kind === 'media.transcribe') {
       if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }
@@ -349,6 +351,18 @@ export class ContentMediaService {
     return version;
   }
 
+  /** Subtitles a video job may print: of this video, ready, with text (Sprint 53). */
+  private async subtitle(tx: Tx, ctx: Ctx, id: string, assetId: string): Promise<void> {
+    const [s] = await tx
+      .select({ assetId: contentSubtitles.assetId, status: contentSubtitles.status, cues: contentSubtitles.cues })
+      .from(contentSubtitles)
+      .where(and(eq(contentSubtitles.tenantId, ctx.tenantId), eq(contentSubtitles.id, id)));
+    if (!s || s.assetId !== assetId)
+      throw bad('MEDIA_SUBTITLE_INVALID', 'Phụ đề phải là phụ đề của chính video này');
+    if (s.status !== 'ready' || s.cues.length === 0)
+      throw bad('MEDIA_SUBTITLE_INVALID', 'Phụ đề chưa sẵn sàng hoặc chưa có dòng nào');
+  }
+
   /** The voice-over's title and the sources of the version used, so rights carry over. */
   private async voiceSources(tx: Tx, ctx: Ctx, input: VideoInput) {
     const item = await this.content.itemIn(tx, ctx, input.voiceItemId!);
@@ -458,6 +472,7 @@ function outputNote(
       parts.push(
         `giọng đọc “${voiceTitle}” (${video.voiceMix === 'replace' ? 'thay tiếng gốc' : 'trộn tiếng gốc'})`,
       );
+    if (video.subtitleId) parts.push('in phụ đề');
     if (video.denoise) parts.push('giảm nhiễu');
     if (video.sharpen) parts.push('tăng nét');
   }

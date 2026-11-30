@@ -11,6 +11,8 @@ const noFiles = {
   uploadFile: () => Promise.reject(new Error('không gửi tệp')),
   uploadPreview: () => Promise.reject(new Error('không gửi ảnh')),
   uploadEdit: () => Promise.reject(new Error('không gửi ảnh')),
+  sendTranscript: () => Promise.reject(new Error('không gửi phụ đề')),
+  subtitle: () => Promise.reject(new Error('không có phụ đề')),
 };
 
 test('parses nvidia-smi output, keeping unreadable values as null', () => {
@@ -766,7 +768,7 @@ test('Build DEMO starts the built app and sends a screenshot of each page', asyn
 
 test('Media AI runs with no network, read-only, no capabilities, as nobody, models read-only', async () => {
   const { mediaAiArgs } = await import('./media-ai');
-  const a = mediaAiArgs('remove_bg', 'x', 'image-basic');
+  const a = mediaAiArgs('remove_bg', 'x');
   const at = (flag: string) => a[a.indexOf(flag) + 1];
   assert.equal(at('--network'), 'none');
   assert.ok(a.includes('--read-only'));
@@ -775,7 +777,7 @@ test('Media AI runs with no network, read-only, no capabilities, as nobody, mode
   assert.equal(at('--user'), '65534:65534');
   assert.match(at('--mount')!, /^type=bind,src=.*image-basic,dst=\/models,readonly$/);
   assert.equal(a[a.length - 1], 'remove_bg');
-  assert.throws(() => mediaAiArgs('sh' as never, 'x', 'image-basic'));
+  assert.throws(() => mediaAiArgs('sh' as never, 'x'));
 });
 
 test('a model pack is kept only when every file matches its SHA-256', async (t) => {
@@ -872,7 +874,7 @@ test('the Media AI container passes its self test, locked down as for jobs', asy
   process.env.MARIS_MODELS_DIR = mkdtempSync(join(tmpdir(), 'maris-models-'));
   const { mkdirSync } = await import('node:fs');
   mkdirSync(join(process.env.MARIS_MODELS_DIR, 'image-basic'));
-  const args = mediaAiArgs('remove_bg', `maris-media-ai-test-${process.pid}`, 'image-basic');
+  const args = mediaAiArgs('remove_bg', `maris-media-ai-test-${process.pid}`);
   args[args.length - 1] = 'selftest';
   delete process.env.MARIS_MODELS_DIR;
   assert.match(execFileSync('docker', args, { encoding: 'utf8', input: '' }), /selftest ok/);
@@ -900,4 +902,282 @@ test('real models: background removal and upscaling in the Media AI container', 
   const big = await runMediaAi('upscale', src, signal, 300_000);
   const b = await sharp(big).metadata();
   assert.deepEqual([b.width, b.height], [640, 480]);
+});
+
+test('speech runs in Media AI with the speech pack and only a known language', async () => {
+  const { mediaAiArgs } = await import('./media-ai');
+  const a = mediaAiArgs('transcribe', 'x', 'vi');
+  assert.match(a[a.indexOf('--mount') + 1]!, /^type=bind,src=.*speech,dst=\/models,readonly$/);
+  assert.equal(a[a.indexOf('--network') + 1], 'none');
+  assert.deepEqual(a.slice(-2), ['transcribe', 'vi']);
+  assert.deepEqual(mediaAiArgs('transcribe', 'x').slice(-2), ['transcribe', 'auto']);
+  assert.throws(() => mediaAiArgs('transcribe', 'x', 'vi; rm' as never));
+  assert.equal(mediaAiArgs('remove_bg', 'x', 'vi').at(-1), 'remove_bg');
+});
+
+test('subtitles: the filter scales to the frame and sits at the bottom or the top', async () => {
+  const { subtitleFilter, videoArgs } = await import('./video');
+  const wide = subtitleFilter({ size: 'medium', position: 'bottom' }, 1920, 1080);
+  assert.match(
+    wide,
+    /^subtitles=subtitles\.srt:charenc=UTF-8:force_style='.*FontSize=18,.*Alignment=2,/,
+  );
+  const tall = subtitleFilter({ size: 'medium', position: 'top' }, 1080, 1920);
+  assert.match(tall, /FontSize=10,.*Alignment=8/);
+  const input = {
+    assetId: '00000000-0000-4000-8000-000000000001',
+    logoAssetId: null,
+    voiceItemId: null,
+    voiceVersion: null,
+    voiceMix: 'mix' as const,
+    originalVolume: 0.25,
+    folderId: null,
+    presets: ['story' as const],
+    fit: 'cover' as const,
+    background: '#000000',
+    logo: { position: 'top-right' as const, sizePct: 15, marginPct: 3, opacity: 1 },
+    startSec: 0,
+    endSec: null,
+    denoise: false,
+    sharpen: false,
+    quality: 'standard' as const,
+    coverAtSec: null,
+    subtitleId: '00000000-0000-4000-8000-000000000009',
+    subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
+  };
+  const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
+  const plan = videoArgs({
+    source: 's',
+    logo: null,
+    voice: null,
+    subtitles: true,
+    out: 'o',
+    preset: 'story',
+    probe,
+    cut: { start: 0, length: 4 },
+    input,
+  });
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  assert.match(
+    graph,
+    /crop=1080:1920,setsar=1,subtitles=subtitles\.srt:.*FontSize=14,.*,format=yuv420p\[v\]$/,
+  );
+  const none = videoArgs({
+    source: 's',
+    logo: null,
+    voice: null,
+    out: 'o',
+    preset: 'story',
+    probe,
+    cut: { start: 0, length: 4 },
+    input,
+  });
+  assert.doesNotMatch(none.args.join(' '), /subtitles=/);
+});
+
+test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV', async (t) => {
+  const { findFfmpeg, probeSound, runFfmpeg, speechArgs, videoArgs, SUBTITLE_FILE } =
+    await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { toSrt, shiftCues } = await import('@maris/contracts');
+  const { loadSharp } = await import('./image');
+  const sharp = (await loadSharp())!;
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-subs-test-'));
+  const src = join(dir, 'src.mp4');
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x404040:size=640x360:rate=25:duration=4',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:duration=4',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    '-shortest',
+    src,
+  ]);
+  // A cue from 2 s to 6 s of the source; the cut starts at 1 s, so it shows from 1 s to 3 s.
+  const cues = shiftCues([{ start: 2, end: 6, text: 'XIN CHÀO MARIS ĐÂY LÀ PHỤ ĐỀ' }], 1, 3);
+  assert.deepEqual(cues, [{ start: 1, end: 3, text: 'XIN CHÀO MARIS ĐÂY LÀ PHỤ ĐỀ' }]);
+  writeFileSync(join(dir, SUBTITLE_FILE), toSrt(cues), 'utf8');
+  const probe = { durationSec: 4, width: 640, height: 360, hasAudio: true };
+  const input = {
+    assetId: '00000000-0000-4000-8000-000000000001',
+    logoAssetId: null,
+    voiceItemId: null,
+    voiceVersion: null,
+    voiceMix: 'mix' as const,
+    originalVolume: 0.25,
+    folderId: null,
+    presets: ['original' as const],
+    fit: 'cover' as const,
+    background: '#000000',
+    logo: { position: 'top-right' as const, sizePct: 15, marginPct: 3, opacity: 1 },
+    startSec: 1,
+    endSec: null,
+    denoise: false,
+    sharpen: false,
+    quality: 'standard' as const,
+    coverAtSec: null,
+    subtitleId: '00000000-0000-4000-8000-000000000009',
+    subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
+  };
+  const bottomBrightness = async (video: string, at: number) => {
+    const png = execFileSync(ff.ffmpeg, [
+      '-v',
+      'error',
+      '-ss',
+      String(at),
+      '-i',
+      video,
+      '-frames:v',
+      '1',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'png',
+      '-',
+    ]);
+    const { data, info } = await sharp(png)
+      .extract({ left: 0, top: 270, width: 640, height: 90 })
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    return data.reduce((n, v) => n + (v > 200 ? 1 : 0), 0) / (info.width * info.height);
+  };
+  for (const subtitles of [true, false]) {
+    const out = join(dir, `out-${subtitles}.mp4`);
+    const plan = videoArgs({
+      source: src,
+      logo: null,
+      voice: null,
+      subtitles,
+      out,
+      preset: 'original',
+      probe,
+      cut: { start: 1, length: 3 },
+      input,
+    });
+    await runFfmpeg(ff.ffmpeg, plan.args, { signal: new AbortController().signal, cwd: dir });
+    const lit = await bottomBrightness(out, 2);
+    if (subtitles) assert.ok(lit > 0.01, `white text at the bottom (${lit})`);
+    else assert.ok(lit < 0.001, `no text without subtitles (${lit})`);
+    if (subtitles)
+      assert.ok((await bottomBrightness(out, 0.3)) < 0.001, 'nothing before the cue starts');
+  }
+
+  const wav = join(dir, 'speech.wav');
+  await runFfmpeg(ff.ffmpeg, speechArgs(src, wav, 3), { signal: new AbortController().signal });
+  const head = readFileSync(wav);
+  assert.equal(head.toString('latin1', 0, 4), 'RIFF');
+  assert.equal(head.readUInt16LE(22), 1, 'one channel');
+  assert.equal(head.readUInt32LE(24), 16000, '16 kHz');
+  assert.equal(head.readUInt16LE(34), 16, '16 bit');
+  const sound = await probeSound(ff.ffprobe, wav);
+  assert.ok(Math.abs(sound.durationSec - 3) < 0.1 && sound.hasAudio);
+});
+
+test('real models: speech becomes timed text in the Media AI container', async (t) => {
+  const { mediaAiReady } = await import('./media-ai');
+  const { findFfmpeg } = await import('./video');
+  const ff = await findFfmpeg();
+  const { execFileSync } = await import('node:child_process');
+  let espeak = false;
+  try {
+    execFileSync('espeak-ng', ['--version']);
+    espeak = true;
+  } catch {
+    /* not installed */
+  }
+  if (!ff || !espeak || !(await mediaAiReady('speech'))) {
+    assert.ok(
+      !process.env.MARIS_REQUIRE_MEDIA_AI,
+      'MARIS_REQUIRE_MEDIA_AI: Media AI speech, FFmpeg and espeak-ng phải có',
+    );
+    return t.skip('Chưa cài Media AI (gói speech), FFmpeg hoặc espeak-ng trên máy này');
+  }
+  const { HANDLERS, capabilities } = await import('./jobs');
+  assert.ok((await capabilities({ allowCode: false })).includes('media.transcribe'));
+  const { mkdtempSync, copyFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-speech-test-'));
+  const wav = join(dir, 'said.wav');
+  execFileSync('espeak-ng', [
+    '-v',
+    'en-us',
+    '-s',
+    '140',
+    '-w',
+    wav,
+    'Hello. This is a test of the subtitle system. Thank you for watching.',
+  ]);
+  const src = join(dir, 'said.mp4');
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=black:size=320x180:rate=25',
+    '-i',
+    wav,
+    '-shortest',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    src,
+  ]);
+  const got: { sent: { language: string; segments: { start: number; end: number; text: string }[] } | null } = {
+    sent: null,
+  };
+  const notes: string[] = [];
+  const result = (await HANDLERS['media.transcribe'](
+    {
+      subtitleId: '00000000-0000-4000-8000-000000000001',
+      assetId: '00000000-0000-4000-8000-000000000002',
+      language: 'auto',
+    },
+    {
+      ...noFiles,
+      signal: new AbortController().signal,
+      server: '',
+      timeoutSec: 900,
+      report: (_p, note) => void (note && notes.push(note)),
+      downloadTo: async (_what, dest) => {
+        copyFileSync(src, dest);
+        return 1;
+      },
+      sendTranscript: async (r) => {
+        got.sent = r as (typeof got)['sent'];
+        return { cues: (r.segments ?? []).length };
+      },
+    },
+  )) as { language: string; cues: number };
+  const sent = got.sent;
+  assert.ok(sent, 'the transcript is sent');
+  const text = sent.segments
+    .map((s) => s.text)
+    .join(' ')
+    .toLowerCase();
+  assert.equal(result.language, 'en');
+  assert.match(text, /test/);
+  assert.match(text, /subtitle/);
+  assert.ok(sent.segments.every((s) => s.end > s.start && s.start >= 0));
 });

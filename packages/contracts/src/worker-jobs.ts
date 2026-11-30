@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { DEVICE_KINDS, type DeviceKind } from './devices';
 import { devTestProfileSchema } from './dev';
+import { subtitleStyleSchema, TRANSCRIBE_LANGUAGES } from './subtitles';
 
 /**
  * Work for workers (spec Part 26). Each kind is implemented inside the worker program; there is no
@@ -17,6 +18,7 @@ export const WORKER_JOB_KINDS = [
   'media.video',
   'dev.test',
   'media.ai.image',
+  'media.transcribe',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -29,6 +31,7 @@ export const INTERNAL_JOB_KINDS = [
   'media.video',
   'dev.test',
   'media.ai.image',
+  'media.transcribe',
 ] as const satisfies readonly WorkerJobKind[];
 /** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
 export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
@@ -86,6 +89,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     description:
       'Chạy kế hoạch chỉnh sửa đã duyệt (tách nền, phóng to, nền trắng, cỡ theo nền tảng) bằng mô hình AI trong container Media AI trên máy Worker',
     timeoutSec: 1800,
+  },
+  'media.transcribe': {
+    label: 'Nhận dạng lời nói',
+    description:
+      'Chuyển lời nói trong video hoặc âm thanh của kho nội dung thành phụ đề có thời gian (Whisper trong container Media AI trên máy Worker)',
+    timeoutSec: 3 * 3600,
   },
 };
 
@@ -326,6 +335,9 @@ export const mediaVideoObject = z
     quality: z.enum(VIDEO_QUALITIES).default('standard'),
     /** Also save a cover picture from the frame at this second of the output. */
     coverAtSec: seconds.nullable().default(null),
+    /** Subtitles of this video to print on the picture (Sprint 53). */
+    subtitleId: z.uuid().nullable().default(null),
+    subtitleStyle: subtitleStyleSchema,
   })
   .strict();
 /** The end of a cut must come after its start. */
@@ -395,6 +407,13 @@ export const workerJobInputSchemas = {
       format: z.enum(IMAGE_FORMATS),
       /** A small preview (longer side EDIT_PREVIEW_MAX_SIDE, no upscaling) instead of the full image. */
       preview: z.boolean(),
+    })
+    .strict(),
+  'media.transcribe': z
+    .object({
+      subtitleId: z.uuid(),
+      assetId: z.uuid(),
+      language: z.enum(TRANSCRIBE_LANGUAGES),
     })
     .strict(),
 } satisfies Record<WorkerJobKind, z.ZodType>;

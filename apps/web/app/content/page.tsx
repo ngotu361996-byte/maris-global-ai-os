@@ -19,6 +19,7 @@ import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { EditPlanner } from './EditPlanner';
 import { ImageProcessor } from './ImageProcessor';
+import { SubtitlePanel } from './SubtitlePanel';
 import { VideoProcessor } from './VideoProcessor';
 
 const RIGHTS_CLS: Record<RightsStatus, string> = {
@@ -653,6 +654,17 @@ export default function ContentSourcePage() {
               {selected.kind === 'video' && selected.file && (
                 <VideoProcessor
                   key={selected.id}
+                  asset={selected}
+                  onDone={(m) => {
+                    setError(null);
+                    setOk(m);
+                  }}
+                  onError={fail}
+                />
+              )}
+              {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
+                <SubtitlePanel
+                  key={`sub-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
                     setError(null);

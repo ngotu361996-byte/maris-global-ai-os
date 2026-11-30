@@ -9,6 +9,11 @@ import {
   LOGO_POSITION_LABEL,
   LOGO_POSITIONS,
   MEDIA_LIMITS,
+  SUBTITLE_LANGUAGE_LABEL,
+  SUBTITLE_POSITION_LABEL,
+  SUBTITLE_POSITIONS,
+  SUBTITLE_SIZE_LABEL,
+  SUBTITLE_SIZES,
   VIDEO_PRESETS,
   VIDEO_QUALITIES,
   VIDEO_QUALITY_LABEL,
@@ -19,6 +24,7 @@ import {
   type ItemResponse,
   type MediaJobResponse,
   type MediaJobsResponse,
+  type SubtitlesResponse,
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
@@ -55,6 +61,8 @@ export function VideoProcessor({
   const [logoId, setLogoId] = useState('');
   const [voiceId, setVoiceId] = useState('');
   const [cover, setCover] = useState(true);
+  const [subtitles, setSubtitles] = useState<SubtitlesResponse['subtitles']>([]);
+  const [subtitleId, setSubtitleId] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
@@ -75,7 +83,10 @@ export function VideoProcessor({
     api<ItemResponse[]>('/content/items?kind=audio&limit=200')
       .then(setVoices)
       .catch(() => {});
-  }, [load]);
+    api<SubtitlesResponse>(`/content/assets/${asset.id}/subtitles`)
+      .then((r) => setSubtitles(r.subtitles.filter((x) => x.status === 'ready')))
+      .catch(() => {});
+  }, [load, asset.id]);
 
   const active = data?.jobs.some((j) => j.status === 'queued' || j.status === 'running');
   useEffect(() => {
@@ -134,6 +145,11 @@ export function VideoProcessor({
           coverAtSec: cover ? (at ?? 1) : null,
           folderId: String(f.get('folderId') ?? '') || null,
           targetDeviceId: String(f.get('device') ?? '') || null,
+          subtitleId: subtitleId || null,
+          subtitleStyle: {
+            size: f.get('subtitleSize') ?? 'medium',
+            position: f.get('subtitlePosition') ?? 'bottom',
+          },
         }),
       });
       await load();
@@ -333,6 +349,44 @@ export function VideoProcessor({
               </label>
             </div>
           )}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label>
+              In phụ đề lên video
+              <select className={inputCls} value={subtitleId} onChange={(e) => setSubtitleId(e.target.value)}>
+                <option value="">Không in phụ đề</option>
+                {subtitles.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.title}
+                    {x.language ? ` (${SUBTITLE_LANGUAGE_LABEL[x.language]})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {subtitleId && (
+              <>
+                <label>
+                  Cỡ chữ
+                  <select name="subtitleSize" className={inputCls} defaultValue="medium">
+                    {SUBTITLE_SIZES.map((x) => (
+                      <option key={x} value={x}>
+                        {SUBTITLE_SIZE_LABEL[x]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Vị trí
+                  <select name="subtitlePosition" className={inputCls} defaultValue="bottom">
+                    {SUBTITLE_POSITIONS.map((x) => (
+                      <option key={x} value={x}>
+                        {SUBTITLE_POSITION_LABEL[x]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2">
               <input type="checkbox" name="denoise" /> Giảm nhiễu

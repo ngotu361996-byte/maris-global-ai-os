@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 52, sửa ảnh bằng AI)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 53, phụ đề tự động)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B): phụ đề tự động |
 
 ## Sprint 1 (đã merge)
 
@@ -139,7 +139,18 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 52 – Media AI: kế hoạch chỉnh sửa, tách nền, phóng to (Giai đoạn 15, Sprint A)
+## Sprint 53 – Phụ đề tự động (Giai đoạn 15, Sprint B)
+
+- Migration `0043`: bảng `content.subtitles` (RLS theo tenant), cột `ai.tasks.subtitle_id`. Không thêm quyền: xem dùng `content.read`, tạo, sửa, xóa dùng `content.manage`, AI dịch dùng `content.generate`
+- `vid.transcribe`: việc Worker `media.transcribe`, Whisper large-v3-turbo (MIT, faster-whisper, CPU int8, bỏ khoảng lặng) trong container Media AI với gói mô hình mới `speech` (1,6 GB, kiểm SHA-256); `media-ai setup --pack <gói>`. Tối đa 120 phút
+- `vid.subtitle`: nhập SRT/WebVTT, sửa tay từng dòng (kiểm `revision`), tải SRT/VTT, AI dịch sang 11 ngôn ngữ (một AI task, qua cost governor và Emergency Stop, bản dịch là phụ đề mới), in phụ đề lên video trong Xử lý video (cỡ chữ, trên hoặc dưới, khớp đoạn cắt)
+- API: `GET/POST /content/assets/:id/subtitles`, `GET/PATCH/DELETE /content/subtitles/:id`, `GET /content/subtitles/:id/file?format=srt|vtt`, `POST /content/subtitles/:id/retry`, `POST /content/subtitles/:id/translate`; Worker: `POST /agent/jobs/:id/transcript`, `GET /agent/jobs/:id/subtitle`. Body JSON tối đa 1 MB
+- Ảnh Docker Media AI mang nhãn theo nội dung Dockerfile và `run.py`, nên Worker cập nhật thì tự dựng lại
+- Web: khung "Phụ đề" trong Kho nội dung gốc cho video và âm thanh; ô "In phụ đề lên video" trong Xử lý video
+- Test: `sprint53.e2e-spec.ts` (7 test: kiểm đầu vào, Worker chỉ đọc đúng tệp, nhập và tải, sửa tay với revision, AI dịch đủ và thiếu dòng, in lên video, chạy lại, xóa, cách ly tenant, audit); Worker: tham số WAV, bộ lọc phụ đề, in phụ đề và tách tiếng bằng FFmpeg thật, nhận dạng bằng mô hình thật (CI, giọng espeak-ng)
+- Để sang Sprint 54: `vid.silence_cut`, `vid.analyze` và agent AI Phụ đề. Giới hạn: chạy bằng CPU; chưa tách người nói; font in phụ đề là Arial (máy Worker cần font có dấu tiếng Việt)
+
+## Sprint 52 – Media AI: kế hoạch chỉnh sửa, tách nền, phóng to (Giai đoạn 15, Sprint A, đã merge)
 
 - Migration `0042`: bảng `content.edit_plans` (RLS theo tenant). Không thêm quyền: lập kế hoạch dùng `content.manage`, duyệt dùng `content.approve`
 - Kế hoạch chỉnh sửa: skill cố định `img.remove_bg`, `img.upscale`, `img.background`, `img.resize_platform` có tham số kiểm bằng Zod; công thức "Ảnh sàn thương mại chuẩn" và "Tách nền ra PNG trong suốt". Bản xem trước nhỏ (512 px) trên Worker trước khi duyệt; ảnh đã sửa là thành phẩm bản nháp

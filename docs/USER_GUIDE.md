@@ -61,6 +61,12 @@ nền trắng, phóng to nếu ảnh nhỏ, vuông 1:1), bấm **Lập kế ho�
 Người có quyền duyệt nội dung xem rồi bấm **Duyệt và sửa ảnh thật** (hoặc **Từ chối**, ghi lý do). Ảnh đã sửa là một thành phẩm
 bản nháp, duyệt như mọi nội dung. Cần một máy Worker đã cài Media AI ([WORKER.md](WORKER.md#media-ai-sửa-ảnh-bằng-ai)).
 
+**Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm
+**Tạo phụ đề từ lời nói**; máy Worker có Media AI nghe và tạo phụ đề có thời điểm. Hoặc **Nhập tệp SRT/VTT** có sẵn. Phụ đề
+sẵn sàng thì **Sửa** từng dòng (chữ, thời điểm), **Tải SRT/VTT**, hoặc **AI dịch** sang ngôn ngữ khác (bản dịch là phụ đề mới,
+dùng AI Provider của doanh nghiệp, tính vào ngân sách AI). Trong **Xử lý video**, chọn **In phụ đề lên video** cùng cỡ chữ và vị
+trí; phụ đề tự khớp với đoạn video được cắt.
+
 ## 6. Kênh
 
 Mỗi kênh cần kết nối tài khoản thật trước. Quyền nào nền tảng chưa cấp thì chức năng đó ghi rõ là chưa dùng được.

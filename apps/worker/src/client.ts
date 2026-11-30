@@ -12,6 +12,8 @@ import type {
   Heartbeat,
   HeartbeatResponse,
   PairDeviceResponse,
+  Cue,
+  TranscriptResult,
 } from '@maris/contracts';
 
 /** Longest a video download or upload may take. */
@@ -274,4 +276,37 @@ export async function uploadEditResult(
   });
   if (!res.ok) return fail(res);
   return (await res.json()) as { planId: string; itemId: string | null; duplicate: boolean };
+}
+
+/** Sends the timed text of a transcription job (Media AI speech). */
+export async function sendTranscript(
+  server: string,
+  token: string,
+  jobId: string,
+  result: TranscriptResult,
+  signal: AbortSignal,
+): Promise<{ subtitleId: string; cues: number; duplicate: boolean }> {
+  const res = await fetch(`${server}/agent/jobs/${jobId}/transcript`, {
+    method: 'POST',
+    headers: { 'X-Maris-Device': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(result),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+  });
+  if (!res.ok) return fail(res);
+  return (await res.json()) as { subtitleId: string; cues: number; duplicate: boolean };
+}
+
+/** The subtitle a video job prints on its picture. */
+export async function fetchJobSubtitle(
+  server: string,
+  token: string,
+  jobId: string,
+  signal: AbortSignal,
+): Promise<Cue[]> {
+  const res = await fetch(`${server}/agent/jobs/${jobId}/subtitle`, {
+    headers: { 'X-Maris-Device': token },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+  });
+  if (!res.ok) return fail(res);
+  return ((await res.json()) as { cues: Cue[] }).cues;
 }

@@ -1,10 +1,15 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { MODEL_PACK_INFO, type ModelPack } from '@maris/contracts';
+import {
+  MODEL_PACK_INFO,
+  TRANSCRIBE_LANGUAGES,
+  type ModelPack,
+  type TranscribeLanguage,
+} from '@maris/contracts';
 import { configDir } from './config';
 import { AGENT_VERSION } from './metrics';
 import { dockerAvailable } from './sandbox';
@@ -15,9 +20,32 @@ import { dockerAvailable } from './sandbox';
  * A job never names a file, a model or a command: it only picks an operation of run.py, and the
  * container runs without network, read-only, with the pack mounted read-only.
  */
-export const MEDIA_AI_IMAGE = process.env.MARIS_MEDIA_AI_IMAGE ?? `maris/media-ai:${AGENT_VERSION}`;
-export const MEDIA_AI_OPS = ['remove_bg', 'upscale'] as const;
+/**
+ * The image's tag: the worker version and a hash of the files it is built from, so a worker whose
+ * Media AI changed (Sprint 53 added speech) builds the new image instead of using the old one.
+ */
+function imageTag(): string {
+  try {
+    const h = createHash('sha256');
+    for (const f of ['Dockerfile', 'run.py'])
+      h.update(
+        readFileSync(path.join(__dirname, '..', 'media-ai', f), 'utf8').replace(/\r\n/g, '\n'),
+      );
+    return `${AGENT_VERSION}-${h.digest('hex').slice(0, 8)}`;
+  } catch {
+    return AGENT_VERSION;
+  }
+}
+export const MEDIA_AI_REPO = 'maris/media-ai';
+export const MEDIA_AI_IMAGE = process.env.MARIS_MEDIA_AI_IMAGE ?? `${MEDIA_AI_REPO}:${imageTag()}`;
+export const MEDIA_AI_OPS = ['remove_bg', 'upscale', 'transcribe'] as const;
 export type MediaAiOp = (typeof MEDIA_AI_OPS)[number];
+/** The model pack each operation reads (mounted read-only at /models). */
+export const OP_PACK: Record<MediaAiOp, ModelPack> = {
+  remove_bg: 'image-basic',
+  upscale: 'image-basic',
+  transcribe: 'speech',
+};
 /**
  * Limits of one Media AI run. Background removal (BiRefNet at 1024×1024 on the CPU) peaks at about
  * 6.7 GB, so Docker must be able to give a container 8 GB.
@@ -68,11 +96,11 @@ export async function dockerMemoryMb(): Promise<number | null> {
   return r.ok && bytes > 0 ? Math.floor(bytes / 1024 / 1024) : null;
 }
 
-/** Why this machine cannot run edit plans now, or null when it can. */
-export async function mediaAiProblem(): Promise<string | null> {
+/** Why this machine cannot run the jobs of this model pack now, or null when it can. */
+export async function mediaAiProblem(pack: ModelPack = 'image-basic'): Promise<string | null> {
   if (!(await dockerAvailable())) return 'Docker chưa chạy. Mở Docker Desktop.';
-  if (!(await imageReady()) || !(await packReady('image-basic')))
-    return 'Chưa cài Media AI. Cài bằng: media-ai setup (cần Docker).';
+  if (!(await imageReady()) || !(await packReady(pack)))
+    return `Chưa cài Media AI${pack === 'image-basic' ? '' : ` (gói ${MODEL_PACK_INFO[pack].label})`}. Cài bằng: media-ai setup (cần Docker).`;
   const mem = await dockerMemoryMb();
   if (mem !== null && mem < MEDIA_AI_LIMITS.memoryMb)
     return (
@@ -82,9 +110,9 @@ export async function mediaAiProblem(): Promise<string | null> {
   return null;
 }
 
-/** Can this machine run edit plans now? */
-export async function mediaAiReady(): Promise<boolean> {
-  return (await mediaAiProblem()) === null;
+/** Can this machine run the jobs of this model pack now? */
+export async function mediaAiReady(pack: ModelPack = 'image-basic'): Promise<boolean> {
+  return (await mediaAiProblem(pack)) === null;
 }
 
 /** Downloads one file, hashing it on the way; it gets its real name only when the hash matches. */
@@ -164,8 +192,14 @@ export async function buildImage(say: (m: string) => void, caFile?: string): Pro
 }
 
 /** The docker arguments of one run. Exported for tests. */
-export function mediaAiArgs(op: MediaAiOp, name: string, pack: ModelPack): string[] {
+export function mediaAiArgs(op: MediaAiOp, name: string, language?: TranscribeLanguage): string[] {
   if (!MEDIA_AI_OPS.includes(op)) throw new Error(`Thao tác không có: ${op}`);
+  const extra: string[] = [];
+  if (op === 'transcribe') {
+    if (!TRANSCRIBE_LANGUAGES.includes(language ?? 'auto'))
+      throw new Error(`Ngôn ngữ không có: ${language}`);
+    extra.push(language ?? 'auto');
+  }
   return [
     'run',
     '--rm',
@@ -196,22 +230,27 @@ export function mediaAiArgs(op: MediaAiOp, name: string, pack: ModelPack): strin
     '--log-driver',
     'none',
     '--mount',
-    `type=bind,src=${packDir(pack)},dst=/models,readonly`,
+    `type=bind,src=${packDir(OP_PACK[op])},dst=/models,readonly`,
     MEDIA_AI_IMAGE,
     op,
+    ...extra,
   ];
 }
 
-/** Runs one operation on an image in the Media AI container and returns the PNG it makes. */
+/**
+ * Runs one operation in the Media AI container: an image in, a PNG out (remove_bg, upscale), or a
+ * WAV in, JSON out (transcribe, which reports the seconds of sound it has done).
+ */
 export function runMediaAi(
   op: MediaAiOp,
   input: Buffer,
   signal: AbortSignal,
   timeoutMs: number,
+  opts: { language?: TranscribeLanguage; onProgress?: (sec: number) => void } = {},
 ): Promise<Buffer> {
   const name = `maris-media-ai-${process.pid}-${Date.now().toString(36)}`;
   return new Promise((resolve, reject) => {
-    const child = spawn('docker', mediaAiArgs(op, name, 'image-basic'), { windowsHide: true });
+    const child = spawn('docker', mediaAiArgs(op, name, opts.language), { windowsHide: true });
     const out: Buffer[] = [];
     let size = 0;
     let err = '';
@@ -230,8 +269,15 @@ export function runMediaAi(
       if (size > MEDIA_AI_LIMITS.outputMaxBytes) return kill('Kết quả Media AI quá lớn');
       out.push(c);
     });
+    let partial = '';
     child.stderr.on('data', (c: Buffer) => {
-      if (err.length < 4000) err += c.toString('utf8');
+      const lines = (partial + c.toString('utf8')).split('\n');
+      partial = lines.pop() ?? '';
+      for (const line of lines) {
+        const m = /^progress (\d+(?:\.\d+)?)$/.exec(line.trim());
+        if (m) opts.onProgress?.(Number(m[1]));
+        else if (err.length < 4000) err += `${line}\n`;
+      }
     });
     child.on('error', (e) => {
       clearTimeout(timer);
@@ -244,6 +290,7 @@ export function runMediaAi(
       if (killed) return reject(new Error(killed));
       if (code === 137)
         return reject(new Error(`Media AI hết bộ nhớ (giới hạn ${MEDIA_AI_LIMITS.memoryMb} MB)`));
+      if (partial && err.length < 4000) err += partial;
       if (code !== 0) {
         const msg = err
           .split('\n')

@@ -28,7 +28,9 @@ export interface ModelFile {
   /** Where the license and the model are described. */
   source: string;
 }
-export const MODEL_PACKS = ['image-basic'] as const;
+/** The speech model, pinned to one revision of its repository. */
+const WHISPER = 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2/resolve/4df90f75321148c3a29a9e2351b7ddf8f5b115a8';
+export const MODEL_PACKS = ['image-basic', 'speech'] as const;
 export type ModelPack = (typeof MODEL_PACKS)[number];
 export const MODEL_PACK_INFO: Record<ModelPack, { label: string; description: string; files: ModelFile[] }> = {
   'image-basic': {
@@ -50,6 +52,53 @@ export const MODEL_PACK_INFO: Record<ModelPack, { label: string; description: st
         bytes: 52_772_645,
         license: 'Apache-2.0',
         source: 'https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr',
+      },
+    ],
+  },
+  speech: {
+    label: 'Lời nói',
+    description:
+      'Nhận dạng lời nói thành phụ đề (Whisper large-v3-turbo của OpenAI, bản CTranslate2, MIT). Chạy được trên CPU, khoảng 1,6 GB.',
+    files: [
+      {
+        name: 'model.bin',
+        url: `${WHISPER}/model.bin`,
+        sha256: 'e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da',
+        bytes: 1_617_884_929,
+        license: 'MIT',
+        source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
+      },
+      {
+        name: 'config.json',
+        url: `${WHISPER}/config.json`,
+        sha256: 'b0253ea6c0d3bea6b1e19e91a02acfd3b53f4467362efcb5a3e6b16c9b3a9b7e',
+        bytes: 2263,
+        license: 'MIT',
+        source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
+      },
+      {
+        name: 'preprocessor_config.json',
+        url: `${WHISPER}/preprocessor_config.json`,
+        sha256: '7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711',
+        bytes: 340,
+        license: 'MIT',
+        source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
+      },
+      {
+        name: 'tokenizer.json',
+        url: `${WHISPER}/tokenizer.json`,
+        sha256: '297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd',
+        bytes: 2_710_337,
+        license: 'MIT',
+        source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
+      },
+      {
+        name: 'vocabulary.json',
+        url: `${WHISPER}/vocabulary.json`,
+        sha256: 'c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1',
+        bytes: 1_068_114,
+        license: 'MIT',
+        source: 'https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2',
       },
     ],
   },

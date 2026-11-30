@@ -161,13 +161,14 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         requiredLevel,
         skillId: body.skill?.id ?? null,
         skillVersion: body.skill?.version ?? null,
-        skillPrompt: body.skill?.prompt ?? body.workflow?.prompt ?? body.content?.prompt ?? null,
+        skillPrompt: body.skill?.prompt ?? body.workflow?.prompt ?? body.content?.prompt ?? body.subtitle?.prompt ?? null,
         timeoutSec: body.skill?.timeoutSec ?? body.timeoutSec ?? null,
         contentItemId: body.content?.itemId ?? null,
+        subtitleId: body.subtitle?.id ?? null,
         workflowRunId: body.workflow?.runId ?? null,
         workflowNodeId: body.workflow?.nodeId ?? null,
         ...(body.approvedBy
-          ? { status: 'queued' as const, approvedBy: body.approvedBy, approvedAt: new Date(), progress: body.content ? 'Đã duyệt khi yêu cầu AI viết, đang chờ chạy' : 'Đã duyệt khi bắt đầu Workflow, đang chờ chạy' }
+          ? { status: 'queued' as const, approvedBy: body.approvedBy, approvedAt: new Date(), progress: body.content || body.subtitle ? 'Đã duyệt khi yêu cầu AI viết, đang chờ chạy' : 'Đã duyệt khi bắt đầu Workflow, đang chờ chạy' }
           : {}),
       })
       .returning();
@@ -231,8 +232,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const current = await this.row(tx, ctx.tenantId, id);
       expectStatus(current, ['paused', 'failed']);
       // Its content run has already ended; a new run starts from the item, with the facts as they are now.
-      if (current.contentItemId) {
-        throw new BadRequestException({ code: 'AI_TASK_CONTENT', message: 'Việc AI viết nội dung không chạy lại được. Hãy bấm “AI viết” lại ở Kho thành phẩm.' });
+      if (current.contentItemId || current.subtitleId) {
+        throw new BadRequestException({
+          code: 'AI_TASK_CONTENT',
+          message: current.subtitleId
+            ? 'Việc AI dịch phụ đề không chạy lại được. Hãy bấm “AI dịch” lại ở phụ đề gốc.'
+            : 'Việc AI viết nội dung không chạy lại được. Hãy bấm “AI viết” lại ở Kho thành phẩm.',
+        });
       }
       const r = await this.setStatus(tx, id, 'queued', { approvedBy: ctx.userId, approvedAt: new Date(), errorCode: null, progress: 'Đang chờ chạy lại' });
       await this.log(tx, ctx, 'ai.task.resumed', id);
@@ -461,6 +467,8 @@ export interface TaskOrigin {
   timeoutSec?: number;
   /** AI content writing: the prompt MARIS built from verified facts, sent as it is. */
   content?: { itemId: string; prompt: string };
+  /** Subtitle translation (Sprint 53): the prompt MARIS built from the cues, sent as it is. */
+  subtitle?: { id: string; prompt: string };
   /** Set by workflows and content writing: the task is created approved, by the person who asked. */
   approvedBy?: string;
 }
@@ -483,10 +491,10 @@ function assertOwnerOrApprover(task: TaskRow, ctx: Ctx, canApprove: boolean): vo
 
 /** The task, as the AI sees it. The fields are the tenant's own text, framed as the work to do. */
 export function taskPrompt(
-  t: Pick<TaskRow, 'title' | 'goal' | 'scope' | 'successCriteria' | 'requiredLevel' | 'skillPrompt'> & Partial<Pick<TaskRow, 'workflowNodeId' | 'skillId' | 'contentItemId'>>,
+  t: Pick<TaskRow, 'title' | 'goal' | 'scope' | 'successCriteria' | 'requiredLevel' | 'skillPrompt'> & Partial<Pick<TaskRow, 'workflowNodeId' | 'skillId' | 'contentItemId' | 'subtitleId'>>,
 ): string {
-  // AI content writing: the brief decides the answer's form; the answer is saved as the text itself.
-  if (t.contentItemId && t.skillPrompt) {
+  // AI content writing and subtitle translation: the prompt decides the answer's form, which MARIS reads back.
+  if ((t.contentItemId || t.subtitleId) && t.skillPrompt) {
     return ['Quyền hạn: chỉ được soạn nội dung văn bản; không thực hiện, không giả vờ đã thực hiện hành động bên ngoài.', '', t.skillPrompt].join('\n');
   }
   // A workflow AI step: its own instructions decide the answer's form (a condition may read it).
