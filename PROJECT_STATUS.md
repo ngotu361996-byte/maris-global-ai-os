@@ -143,7 +143,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 
 - Migration `0043`: bảng `content.subtitles` (RLS theo tenant), cột `ai.tasks.subtitle_id`. Không thêm quyền: xem dùng `content.read`, tạo, sửa, xóa dùng `content.manage`, AI dịch dùng `content.generate`
 - `vid.transcribe`: việc Worker `media.transcribe`, Whisper large-v3-turbo (MIT, faster-whisper, CPU int8, bỏ khoảng lặng) trong container Media AI với gói mô hình mới `speech` (1,6 GB, kiểm SHA-256); `media-ai setup --pack <gói>`. Tối đa 120 phút
-- `vid.subtitle`: nhập SRT/WebVTT, sửa tay từng dòng (kiểm `revision`), tải SRT/VTT, AI dịch sang 11 ngôn ngữ (một AI task, qua cost governor và Emergency Stop, bản dịch là phụ đề mới), in phụ đề lên video trong Xử lý video (cỡ chữ, trên hoặc dưới, khớp đoạn cắt)
+- `vid.subtitle`: nhập SRT/WebVTT, sửa tay từng dòng (kiểm `revision`), tải SRT/VTT, AI dịch sang 11 ngôn ngữ (một AI task, qua cost governor và Emergency Stop, bản dịch là phụ đề mới), in phụ đề lên video trong Xử lý video (cỡ chữ, dưới, giữa hoặc trên, khớp đoạn cắt)
 - API: `GET/POST /content/assets/:id/subtitles`, `GET/PATCH/DELETE /content/subtitles/:id`, `GET /content/subtitles/:id/file?format=srt|vtt`, `POST /content/subtitles/:id/retry`, `POST /content/subtitles/:id/translate`; Worker: `POST /agent/jobs/:id/transcript`, `GET /agent/jobs/:id/subtitle`. Body JSON tối đa 1 MB
 - Ảnh Docker Media AI mang nhãn theo nội dung Dockerfile và `run.py`, nên Worker cập nhật thì tự dựng lại
 - Web: khung "Phụ đề" trong Kho nội dung gốc cho video và âm thanh; ô "In phụ đề lên video" trong Xử lý video
