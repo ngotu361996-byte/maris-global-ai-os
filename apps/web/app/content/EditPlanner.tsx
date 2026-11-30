@@ -1,0 +1,254 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import {
+  EDIT_PLAN_STATUS_LABEL,
+  EDIT_RECIPE_INFO,
+  EDIT_RECIPES,
+  IMAGE_SKILL_INFO,
+  MEDIA_LIMITS,
+  type AssetResponse,
+  type EditPlanJob,
+  type EditPlanResponse,
+  type EditPlansResponse,
+  type EditRecipe,
+} from '@maris/contracts';
+import { btnCls, inputCls } from '@/components/ui';
+import { api, fileUrl } from '@/lib/api';
+
+const jobText = (j: EditPlanJob | null) =>
+  !j
+    ? ''
+    : j.status === 'queued'
+      ? 'Đang chờ máy Worker có Media AI nhận việc'
+      : j.status === 'running'
+        ? `${j.deviceName ?? 'Worker'} đang làm (${j.progress}%)${j.progressNote ? `: ${j.progressNote}` : ''}`
+        : j.status === 'failed'
+          ? `Lỗi: ${j.errorMessage ?? 'không rõ'}`
+          : j.status === 'cancelled'
+            ? 'Đã dừng'
+            : '';
+
+/** The preview image of a plan, loaded with the session (revoked when it changes). */
+function Preview({ plan }: { plan: EditPlanResponse }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!plan.preview) return;
+    let u: string | null = null;
+    fileUrl(`/content/edit-plans/${plan.id}/preview`)
+      .then((x) => {
+        u = x;
+        setUrl(x);
+      })
+      .catch(() => setUrl(null));
+    return () => {
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [plan.id, plan.preview]);
+  if (!plan.preview) return null;
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt={`Bản xem trước: ${plan.title}`}
+      className="max-h-64 rounded border border-line bg-[repeating-conic-gradient(#ddd_0_25%,#fff_0_50%)] bg-[length:16px_16px]"
+    />
+  ) : (
+    <p className="text-muted">Đang tải bản xem trước…</p>
+  );
+}
+
+/**
+ * Image editing with AI (Media AI): pick a ready-made plan, a worker makes a small preview, then
+ * someone with the right to approve content looks at it and approves (or rejects) the full edit.
+ * The edited image becomes a new item in draft.
+ */
+export function EditPlanner({
+  asset,
+  onDone,
+  onError,
+}: {
+  asset: AssetResponse;
+  onDone: (msg: string) => void;
+  onError: (e: unknown) => void;
+}) {
+  const [data, setData] = useState<EditPlansResponse | null>(null);
+  const [recipe, setRecipe] = useState<EditRecipe>('marketplace_standard');
+  const [busy, setBusy] = useState(false);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const load = useCallback(
+    () =>
+      api<EditPlansResponse>(`/content/assets/${asset.id}/edit-plans`)
+        .then(setData)
+        .catch(() => {}),
+    [asset.id],
+  );
+  useEffect(() => void load(), [load]);
+  const active = data?.plans.some(
+    (p) =>
+      ['queued', 'running'].includes(p.previewJob?.status ?? '') || ['queued', 'running'].includes(p.job?.status ?? ''),
+  );
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => void load(), 2000);
+    return () => clearInterval(t);
+  }, [active, load]);
+
+  const blocked =
+    asset.rightsStatus === 'restricted'
+      ? 'Ảnh này được đánh dấu “Không được dùng” nên không sửa được.'
+      : (asset.file?.sizeBytes ?? 0) > MEDIA_LIMITS.imageMaxMb * 1024 * 1024
+        ? `Ảnh lớn hơn ${MEDIA_LIMITS.imageMaxMb} MB.`
+        : asset.archivedAt
+          ? 'Ảnh đã được lưu trữ.'
+          : null;
+
+  async function act(fn: () => Promise<unknown>, msg: string) {
+    setBusy(true);
+    try {
+      await fn();
+      await load();
+      onDone(msg);
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const post = (path: string, body: unknown) => api(path, { method: 'POST', body: JSON.stringify(body) });
+  const online = data?.workers.filter((w) => w.online) ?? [];
+
+  return (
+    <section className="mb-4 rounded-md border border-line p-3 text-sm">
+      <h3 className="mb-2 font-semibold">Sửa ảnh bằng AI</h3>
+      {blocked ? (
+        <p className="text-muted">{blocked}</p>
+      ) : (
+        <div className="grid gap-2">
+          {data && online.length === 0 && (
+            <p className="text-amber-700">
+              Chưa có máy Worker nào có Media AI đang chạy. Trên máy Worker, chạy <code>maris-worker media-ai setup</code>{' '}
+              (cần Docker) rồi chạy lại Worker. Kế hoạch vẫn được lưu và chờ máy nhận.
+            </p>
+          )}
+          <label className="grid gap-1">
+            Công thức
+            <select className={inputCls} value={recipe} onChange={(e) => setRecipe(e.target.value as EditRecipe)}>
+              {EDIT_RECIPES.map((r) => (
+                <option key={r} value={r}>
+                  {EDIT_RECIPE_INFO[r].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-muted">{EDIT_RECIPE_INFO[recipe].description}</p>
+          <div>
+            <button
+              type="button"
+              className={btnCls}
+              disabled={busy}
+              onClick={() =>
+                act(
+                  () => post(`/content/assets/${asset.id}/edit-plans`, { recipe }),
+                  'Đã lập kế hoạch. Máy Worker sẽ làm bản xem trước nhỏ để bạn duyệt trước khi sửa ảnh thật.',
+                )
+              }
+            >
+              Lập kế hoạch và xem trước
+            </button>
+          </div>
+        </div>
+      )}
+
+      {data && data.plans.length > 0 && (
+        <ul className="mt-3 grid gap-3">
+          {data.plans.map((p) => (
+            <li key={p.id} className="rounded border border-line p-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <strong>{p.title}</strong>
+                <span className="text-muted">{EDIT_PLAN_STATUS_LABEL[p.status]}</span>
+              </div>
+              <p className="text-muted">
+                {p.steps.map((s) => IMAGE_SKILL_INFO[s.skill].label).join(' → ')} · {p.format.toUpperCase()} · lập bởi{' '}
+                {p.createdByName}
+              </p>
+              {p.status === 'previewing' && <p>{jobText(p.previewJob)}</p>}
+              {p.status === 'approved' && <p>{jobText(p.job)}</p>}
+              <Preview plan={p} />
+              {p.preview && (
+                <p className="text-muted">Bản xem trước nhỏ ({p.preview.width}×{p.preview.height}), chưa phóng to.</p>
+              )}
+              {p.decidedByName && (
+                <p className="text-muted">
+                  {p.status === 'rejected' ? 'Từ chối' : 'Duyệt'} bởi {p.decidedByName}
+                  {p.decisionNote ? `: ${p.decisionNote}` : ''}
+                </p>
+              )}
+              {p.item && (
+                <p>
+                  Ảnh đã sửa là thành phẩm “{p.item.title}” (bản nháp) trong Kho thành phẩm, chờ duyệt như mọi nội dung.
+                </p>
+              )}
+              {(p.status === 'previewing' || p.status === 'ready') && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <input
+                    className={`${inputCls} min-w-48 flex-1`}
+                    placeholder="Ghi chú (bắt buộc khi từ chối)"
+                    value={notes[p.id] ?? ''}
+                    onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })}
+                  />
+                  {p.status === 'ready' && (
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={busy}
+                      onClick={() =>
+                        act(
+                          () => post(`/content/edit-plans/${p.id}/approve`, { note: notes[p.id] ?? '' }),
+                          'Đã duyệt. Máy Worker sẽ sửa ảnh gốc theo kế hoạch.',
+                        )
+                      }
+                    >
+                      Duyệt và sửa ảnh thật
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={btnCls}
+                    disabled={busy}
+                    onClick={() =>
+                      act(() => post(`/content/edit-plans/${p.id}/reject`, { note: notes[p.id] ?? '' }), 'Đã từ chối kế hoạch.')
+                    }
+                  >
+                    Từ chối
+                  </button>
+                  {p.status === 'previewing' && ['failed', 'cancelled'].includes(p.previewJob?.status ?? '') && (
+                    <button
+                      type="button"
+                      className={btnCls}
+                      disabled={busy}
+                      onClick={() => act(() => post(`/content/edit-plans/${p.id}/preview`, {}), 'Đã giao lại việc xem trước.')}
+                    >
+                      Làm lại bản xem trước
+                    </button>
+                  )}
+                </div>
+              )}
+              {p.status === 'approved' && !p.item && ['failed', 'cancelled'].includes(p.job?.status ?? '') && (
+                <button
+                  type="button"
+                  className={`${btnCls} mt-2`}
+                  disabled={busy}
+                  onClick={() => act(() => post(`/content/edit-plans/${p.id}/approve`, {}), 'Đã giao lại việc sửa ảnh.')}
+                >
+                  Chạy lại
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

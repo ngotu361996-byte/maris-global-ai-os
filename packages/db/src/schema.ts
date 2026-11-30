@@ -995,6 +995,34 @@ export const contentMediaOutputs = content.table('media_outputs', {
   createdAt: ts('created_at').notNull().defaultNow(),
 });
 
+export type EditPlanStatus = 'previewing' | 'ready' | 'approved' | 'done' | 'rejected';
+
+/** Edit plans for an image (Sprint 52): fixed media skills, previewed and approved before running. */
+export const contentEditPlans = content.table('edit_plans', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  folderId: uuid('folder_id'),
+  title: text('title').notNull(),
+  recipe: text('recipe'),
+  steps: jsonb('steps').$type<unknown[]>().notNull(),
+  format: text('format').$type<'jpeg' | 'webp' | 'png'>().notNull(),
+  status: text('status').$type<EditPlanStatus>().notNull(),
+  previewJobId: uuid('preview_job_id'),
+  previewKey: text('preview_key'),
+  previewWidth: integer('preview_width'),
+  previewHeight: integer('preview_height'),
+  jobId: uuid('job_id'),
+  itemId: uuid('item_id'),
+  targetDeviceId: uuid('target_device_id'),
+  createdBy: uuid('created_by').notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: ts('decided_at'),
+  decisionNote: text('decision_note').notNull().default(''),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export type ContentGenerationStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export const contentGenerations = content.table('generations', {

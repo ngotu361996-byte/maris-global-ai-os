@@ -16,6 +16,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
@@ -61,6 +62,13 @@ import {
   type Review,
   type UpdateAsset,
   type UpdateItem,
+  createEditPlanSchema,
+  decideEditPlanSchema,
+  EDIT_RESULT_STAGES,
+  type CreateEditPlan,
+  type DecideEditPlan,
+  type EditPlanResponse,
+  type EditPlansResponse,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -78,6 +86,7 @@ import { ContentAiService } from './content-ai.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentService } from './content.service';
 import { ContentVoiceService } from './content-voice.service';
+import { EditPlansService } from './edit-plans.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -135,6 +144,7 @@ export class ContentController {
     private readonly ai: ContentAiService,
     private readonly media: ContentMediaService,
     private readonly voice: ContentVoiceService,
+    private readonly plans: EditPlansService,
   ) {}
 
   // ---------------------------------------------------------------- folders
@@ -562,9 +572,102 @@ export class ContentController {
   ): Promise<MediaJobResponse> {
     return this.media.cancel(ctxOf(user, tenant, req), id);
   }
+
+  // ---------------------------------------------------------------- edit plans (Media AI)
+
+  @Get('assets/:id/edit-plans')
+  @RequirePermission('content.read')
+  editPlans(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<EditPlansResponse> {
+    return this.plans.list(ctxOf(user, tenant, req), id);
+  }
+
+  @Post('assets/:id/edit-plans')
+  @HttpCode(201)
+  @RequirePermission('content.manage')
+  createEditPlan(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(createEditPlanSchema)) body: CreateEditPlan,
+    @Req() req: Request,
+  ): Promise<EditPlanResponse> {
+    return this.plans.create(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('edit-plans/:id')
+  @RequirePermission('content.read')
+  editPlan(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<EditPlanResponse> {
+    return this.plans.get(ctxOf(user, tenant, req), id);
+  }
+
+  @Get('edit-plans/:id/preview')
+  @RequirePermission('content.read')
+  async editPlanPreview(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const p = await this.plans.previewFile(ctxOf(user, tenant, req), id);
+    sendFile(
+      res,
+      { stream: Readable.from(p.data), size: p.data.length, name: 'preview', mime: p.mime, inlineOk: p.mime.startsWith('image/') },
+      true,
+    );
+  }
+
+  @Post('edit-plans/:id/preview')
+  @HttpCode(200)
+  @RequirePermission('content.manage')
+  retryEditPreview(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<EditPlanResponse> {
+    return this.plans.retryPreview(ctxOf(user, tenant, req), id);
+  }
+
+  @Post('edit-plans/:id/approve')
+  @HttpCode(200)
+  @RequirePermission('content.approve')
+  approveEditPlan(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(decideEditPlanSchema)) body: DecideEditPlan,
+    @Req() req: Request,
+  ): Promise<EditPlanResponse> {
+    return this.plans.approve(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Post('edit-plans/:id/reject')
+  @HttpCode(200)
+  @RequirePermission('content.approve')
+  rejectEditPlan(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(decideEditPlanSchema)) body: DecideEditPlan,
+    @Req() req: Request,
+  ): Promise<EditPlanResponse> {
+    return this.plans.reject(ctxOf(user, tenant, req), id, body);
+  }
 }
 
 const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER]) });
+const stageQuery = z.object({ stage: z.enum(EDIT_RESULT_STAGES) });
 
 /**
  * Files of a media job, for the worker running it (device key in X-Maris-Device, no session).
@@ -573,7 +676,10 @@ const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER]) }
  */
 @Controller('agent/jobs')
 export class ContentAgentController {
-  constructor(private readonly media: ContentMediaService) {}
+  constructor(
+    private readonly media: ContentMediaService,
+    private readonly plans: EditPlansService,
+  ) {}
 
   @Get(':id/files/:assetId')
   @RateLimit({ name: 'agent-file', limit: 120, windowSec: 60, by: 'ip' })
@@ -606,5 +712,17 @@ export class ContentAgentController {
     @Req() req: Request,
   ): Promise<MediaOutputResponse> {
     return this.media.agentOutput(key, id, q.preset, uploadName(req), req);
+  }
+
+  /** The preview or the full result of an edit plan's job (Media AI). */
+  @Post(':id/edit-result')
+  @RateLimit({ name: 'agent-output', limit: 120, windowSec: 60, by: 'ip' })
+  editResult(
+    @Headers('x-maris-device') key: string | undefined,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(stageQuery)) q: z.infer<typeof stageQuery>,
+    @Req() req: Request,
+  ): Promise<{ planId: string; itemId: string | null; duplicate: boolean }> {
+    return this.plans.agentResult(key, id, q.stage, uploadName(req), req);
   }
 }

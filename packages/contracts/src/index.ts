@@ -35,3 +35,4 @@ export * from './dev';
 export * from './license';
 export * from './updates';
 export * from './demo';
+export * from './media-ai';

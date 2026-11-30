@@ -251,3 +251,27 @@ export async function uploadJobOutputFile(
   if (!res.ok) return fail(res);
   return (await res.json()) as MediaOutputResponse;
 }
+
+/** Sends the preview or the full result of an edit plan's job; sending it again is safe. */
+export async function uploadEditResult(
+  server: string,
+  token: string,
+  jobId: string,
+  stage: 'preview' | 'final',
+  fileName: string,
+  data: Buffer,
+  signal: AbortSignal,
+): Promise<{ planId: string; itemId: string | null; duplicate: boolean }> {
+  const res = await fetch(`${server}/agent/jobs/${jobId}/edit-result?stage=${stage}`, {
+    method: 'POST',
+    headers: {
+      'X-Maris-Device': token,
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(fileName),
+    },
+    body: new Uint8Array(data),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(120_000)]),
+  });
+  if (!res.ok) return fail(res);
+  return (await res.json()) as { planId: string; itemId: string | null; duplicate: boolean };
+}

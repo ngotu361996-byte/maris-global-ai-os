@@ -39,6 +39,8 @@ cp "$work/node-v$NODE_VERSION-win-x64/node.exe" "$work/node-v$NODE_VERSION-win-x
 # The Worker and its runtime dependencies for win32-x64 (sharp ships prebuilt Windows binaries).
 app="$stage/app"
 cp -r "$root/apps/worker/dist" "$app/dist"
+# Media AI (sửa ảnh bằng AI): Dockerfile và run.py, dựng trên máy bằng maris-worker media-ai setup.
+cp -r "$root/apps/worker/media-ai" "$app/media-ai"
 rm -f "$app"/dist/*.test.js "$app"/dist/*.test.d.ts
 printf '{"name":"maris-worker","version":"%s","private":true}\n' "$version" >"$app/package.json"
 (cd "$app" && npm install --omit=dev --os=win32 --cpu=x64 --no-audit --no-fund --no-package-lock --loglevel=error "sharp@$sharp" "zod@$zod" >/dev/null)

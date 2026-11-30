@@ -72,6 +72,42 @@ Worker chỉ làm các loại việc có sẵn trong chương trình, không ch�
 
 Giao việc ở **Hạ tầng → Việc của Worker**. Máy nhận việc khi đang hoạt động, còn chỗ trống, RAM và ổ đĩa chưa đầy. Máy tắt hay mất mạng quá 60 giây thì việc tự chuyển sang máy khác, tối đa 3 lần. Bấm Ctrl+C khi đang chạy việc thì việc cũng được trả về hàng đợi.
 
+## Media AI (sửa ảnh bằng AI)
+
+Việc **Sửa ảnh bằng AI** (`media.ai.image`) chạy kế hoạch chỉnh sửa đã được duyệt trong Kho nội dung: tách nền, phóng to, nền màu,
+cỡ theo nền tảng. Mô hình AI chạy trong container Docker `maris/media-ai`, không mạng, chỉ đọc, không quyền đặc biệt, người dùng
+không phải root; gói mô hình gắn vào ở chế độ chỉ đọc. Việc chỉ chọn được thao tác có sẵn, không chọn được tệp, mô hình hay lệnh.
+
+Cài một lần trên máy Worker (cần Docker Desktop đang chạy và Internet):
+
+```
+maris-worker media-ai setup
+maris-worker media-ai status
+```
+
+`setup` dựng ảnh Docker từ `media-ai/Dockerfile` đi kèm Worker và tải gói mô hình **image-basic** (khoảng 277 MB) vào
+`~/.maris-worker/models`. Mỗi tệp được so với SHA-256 ghi sẵn trong MARIS; sai là xóa, không dùng.
+
+| Tệp | Mô hình | Giấy phép | Dùng cho |
+| --- | --- | --- | --- |
+| `birefnet-lite.onnx` | [BiRefNet lite (ONNX)](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX) | MIT | Tách nền |
+| `swin2sr-x4.onnx` | [Swin2SR real-world x4](https://huggingface.co/caidas/swin2SR-realworld-sr-x4-64-bsrgan-psnr) | Apache 2.0 | Phóng to 4 lần |
+
+Sprint này chạy trên CPU (máy có GPU cũng chạy bằng CPU): tách nền một ảnh mất vài giây đến vài chục giây; phóng to chỉ làm với ảnh
+có cạnh dài dưới 1024 px và mất vài phút với ảnh gần 1024 px.
+
+**Bộ nhớ:** tách nền cần khoảng 6,7 GB RAM, nên Docker phải cho container dùng được **8 GB**. `media-ai status` cho biết Docker
+đang có bao nhiêu. Docker Desktop trên Windows mặc định chỉ dùng một nửa RAM của máy (máy 16 GB thì chưa đủ). Để tăng, tạo tệp
+`.wslconfig` trong thư mục người dùng (`C:\Users\<tên>\.wslconfig`) có nội dung:
+
+```
+[wsl2]
+memory=12GB
+```
+
+rồi chạy `wsl --shutdown` và mở lại Docker Desktop. Máy cần ít nhất 16 GB RAM. Sau khi cài, chạy lại Worker (`run`): dòng "Nhận các loại việc" có `media.ai.image`. Máy sau proxy có
+chứng chỉ riêng: `maris-worker media-ai setup --ca <tệp CA>`.
+
 ## Máy chạy mã (Code Runner)
 
 Chỉ dùng cho máy bạn đồng ý cho chạy mã. Cần ba điều:
