@@ -639,6 +639,42 @@ export interface TextSearchesResponse {
   workers: { id: string; name: string; online: boolean }[];
 }
 
+/** Splitting a video into scenes (Sprint 58). */
+export const analyzeVideoSchema = z
+  .object({
+    /** Only this worker; null lets any worker that can analyse take it. */
+    targetDeviceId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type AnalyzeVideo = z.input<typeof analyzeVideoSchema>;
+
+/** An analysis of a video: its scenes, and the sheet with one picture of each. */
+export interface VideoAnalysisResponse {
+  id: string;
+  status: WorkerJobStatus;
+  progress: number;
+  progressNote: string | null;
+  deviceName: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  /** Null until the analysis is done. */
+  durationSec: number | null;
+  /** The scenes in order, in seconds of the video; null until the analysis is done. */
+  scenes: { start: number; end: number }[] | null;
+  /**
+   * The sheet of pictures, an image item of the library: scene n is in row floor(n / cols),
+   * column n % cols. Null until done, or when the item was deleted.
+   */
+  sheet: { itemId: string; cols: number; rows: number; cellW: number; cellH: number } | null;
+}
+export interface VideoAnalysesResponse {
+  /** The latest analysis of this video, if any. */
+  analysis: VideoAnalysisResponse | null;
+  /** Workers that say they can analyse now. */
+  workers: { id: string; name: string; online: boolean }[];
+}
+
 // ------------------------------------------------------------------------------- voice-over
 
 /**

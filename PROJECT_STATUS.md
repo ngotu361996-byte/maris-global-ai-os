@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 57, cắt khoảng lặng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 58, chia cảnh video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57: cắt khoảng lặng (`vid.silence_cut`) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58: chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,16 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 58 – Chia cảnh video (Giai đoạn 15)
+
+- Kỹ năng `vid.analyze` trong bản thiết kế Media AI, phần **chia cảnh và ảnh đại diện từng cảnh**; chủ hệ thống bảo làm tiếp sau Sprint 57. Không có migration, không thêm quyền, không đổi `run.py`
+- Loại việc Worker mới `media.analyze` (nội bộ, chỉ cần FFmpeg): tìm các chỗ hình thay đổi mạnh (`select='gt(scene,0.3)'` trên hình đã thu nhỏ), gộp cảnh ngắn hơn 1 giây vào cảnh bên cạnh, tối đa 24 cảnh (`SCENE_LIMITS`, `scenesFromCuts`), rồi lấy khung hình giữa mỗi cảnh và ghép thành **một bảng ảnh** (`tile`, 6 ảnh một hàng, ảnh giữ đúng tỉ lệ video)
+- Kết quả không có bảng riêng: danh sách cảnh nằm trong `result` của việc Worker (`scenesResultSchema`, API kiểm tra lại); bảng ảnh là một mục ảnh nháp trong kho thành phẩm (thẻ `scenes`, nguồn là video gốc), nối với việc qua `content.media_outputs` (preset `scenes`)
+- API: `POST /content/assets/:id/analyze` (`content.manage`, ghi audit `content.media.analysis.requested`) và `GET /content/assets/:id/analyze` (`content.read`: lần chia cảnh mới nhất và các Worker nhận được việc này)
+- Web: khung "Các cảnh của video" trong Xử lý video. Bấm một cảnh để giữ riêng cảnh đó, bấm thêm cảnh khác để giữ từ cảnh này đến cảnh kia; ô "Cắt từ" và "Đến" tự điền theo
+- Worker cũ không nhận việc này (loại việc mới, được báo kèm mỗi lần xin việc)
+- Giới hạn: ngưỡng chuyển cảnh cố định (chuyển cảnh mờ dần chậm có thể không thấy; cảnh quay liên tục một máy là một cảnh). **Chưa làm**: AI nhìn hình mô tả từng cảnh (phần còn lại của `vid.analyze`), để sprint sau cùng agent AI Phụ đề, AI xóa chữ
 
 ## Sprint 57 – Cắt khoảng lặng trong video (Giai đoạn 15)
 

@@ -2021,6 +2021,181 @@ test('a video loses its silent stretches and keeps picture and sound together (F
   }
 });
 
+test('scenes come from the moments the picture changes, and their pictures fit one sheet', async () => {
+  const { sceneArgs, parseSceneCuts, sceneSheet, scenePictureArgs, sceneSheetArgs, SCENE_MARK } =
+    await import('./video');
+  const { scenesFromCuts, scenesResultSchema, SCENE_LIMITS, workerJobInputSchemas, WORKER_JOB_KINDS } =
+    await import('@maris/contracts');
+  assert.ok(WORKER_JOB_KINDS.includes('media.analyze'));
+  assert.throws(() => workerJobInputSchemas['media.analyze'].parse({ assetId: 'x' }));
+
+  const a = sceneArgs('s.mp4', 0.3);
+  assert.equal(a[a.indexOf('-vf') + 1], "scale=320:-2,select='gt(scene,0.3)',showinfo");
+  assert.ok(a.includes('-an'));
+  const log = [
+    '[Parsed_showinfo_2 @ 0x1] n:   0 pts:  51200 pts_time:4       duration: 512 fmt:yuv420p',
+    '[Parsed_showinfo_2 @ 0x1] n:   1 pts: 115200 pts_time:9.04    duration: 512',
+    '[Parsed_showinfo_2 @ 0x1] n:   2 pts: 117760 pts_time:9.2 duration: 512',
+    'frame=    3 fps=0.0 q=-0.0 Lsize=N/A time=00:00:09.20',
+  ].join('\n');
+  assert.ok(log.includes(SCENE_MARK));
+  assert.deepEqual(parseSceneCuts(log), [4, 9.04, 9.2]);
+  assert.deepEqual(parseSceneCuts('nothing'), []);
+
+  // A scene shorter than a second joins the one before; so does one too short at the end.
+  assert.deepEqual(scenesFromCuts([4, 9.04, 9.2], 12), [
+    { start: 0, end: 4 },
+    { start: 4, end: 9.04 },
+    { start: 9.04, end: 12 },
+  ]);
+  assert.deepEqual(scenesFromCuts([0.4, 4, 11.5], 12), [
+    { start: 0, end: 4 },
+    { start: 4, end: 12 },
+  ]);
+  assert.deepEqual(scenesFromCuts([], 7.5), [{ start: 0, end: 7.5 }], 'no cut: one scene');
+  assert.deepEqual(scenesFromCuts([3], 0), []);
+  assert.deepEqual(scenesFromCuts([-1, 20, 5, 5], 10), [
+    { start: 0, end: 5 },
+    { start: 5, end: 10 },
+  ]);
+  // More scenes than allowed: the shortest join a neighbour until they fit.
+  assert.deepEqual(scenesFromCuts([2, 3, 10, 12], 20, 1, 3), [
+    { start: 0, end: 3 },
+    { start: 3, end: 12 },
+    { start: 12, end: 20 },
+  ]);
+  const many = scenesFromCuts(
+    Array.from({ length: 99 }, (_, i) => (i + 1) * 2),
+    200,
+  );
+  assert.equal(many.length, SCENE_LIMITS.max);
+  assert.equal(many[0]!.start, 0);
+  assert.equal(many[many.length - 1]!.end, 200);
+  for (const [i, s] of many.entries()) if (i) assert.equal(s.start, many[i - 1]!.end);
+
+  // The pictures keep the video's shape; a row holds at most six.
+  assert.deepEqual(sceneSheet({ width: 1920, height: 1080 }, 8, 6, 320), {
+    cols: 6,
+    rows: 2,
+    cellW: 320,
+    cellH: 180,
+  });
+  assert.deepEqual(sceneSheet({ width: 1080, height: 1920 }, 3, 6, 320), {
+    cols: 3,
+    rows: 1,
+    cellW: 180,
+    cellH: 320,
+  });
+  const pic = scenePictureArgs('s.mp4', 2.5, { cellW: 320, cellH: 180 }, 'p.jpg');
+  assert.equal(pic[pic.indexOf('-ss') + 1], '2.5');
+  assert.ok(pic.indexOf('-ss') < pic.indexOf('-i'), 'the frame is sought before it is read');
+  assert.equal(pic[pic.indexOf('-vf') + 1], 'scale=320:180,setsar=1');
+  const tile = sceneSheetArgs('scene-%03d.jpg', { cols: 6, rows: 2 }, 'sheet.jpg');
+  assert.equal(tile[tile.indexOf('-vf') + 1], 'tile=6x2');
+
+  const result = {
+    durationSec: 12,
+    scenes: scenesFromCuts([4, 9.04], 12),
+    sheet: sceneSheet({ width: 1920, height: 1080 }, 3, 6, 320),
+  };
+  assert.ok(scenesResultSchema.safeParse(result).success);
+  assert.ok(!scenesResultSchema.safeParse({ ...result, scenes: [] }).success);
+  assert.ok(
+    !scenesResultSchema.safeParse({ ...result, sheet: { ...result.sheet, cols: 2 } }).success,
+    'the sheet must hold every scene',
+  );
+});
+
+test('a video is split where its picture changes and one sheet shows every scene (FFmpeg)', async (t) => {
+  const { findFfmpeg } = await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('Chưa cài FFmpeg trên máy này');
+  const { HANDLERS, capabilities } = await import('./jobs');
+  const { scenesResultSchema } = await import('@maris/contracts');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, copyFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  assert.ok((await capabilities({ allowCode: false })).includes('media.analyze'));
+  const dir = mkdtempSync(join(tmpdir(), 'maris-scenes-test-'));
+  const src = join(dir, 'src.mp4');
+  // 7 seconds, upright like a phone video: white for 2 s, black for 3 s, white for 2 s.
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=white:s=180x320:r=25:d=2',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=black:s=180x320:r=25:d=3',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=white:s=180x320:r=25:d=2',
+    '-filter_complex',
+    '[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]',
+    '-map',
+    '[v]',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    src,
+  ]);
+  const sheetFile = join(dir, 'sheet.jpg');
+  const sent: string[] = [];
+  const notes: string[] = [];
+  const raw = await HANDLERS['media.analyze']!(
+    { assetId: '00000000-0000-4000-8000-000000000001' },
+    {
+      signal: new AbortController().signal,
+      timeoutSec: 600,
+      report: (_p: number, note?: string) => void (note && notes.push(note)),
+      downloadTo: async (_what: unknown, dest: string) => {
+        copyFileSync(src, dest);
+        return 1;
+      },
+      uploadFile: async (preset: string, name: string, file: string) => {
+        sent.push(`${preset}:${name}`);
+        copyFileSync(file, sheetFile);
+        return { itemId: '00000000-0000-4000-8000-000000000009' };
+      },
+    } as never,
+  );
+  const result = scenesResultSchema.parse(raw);
+  assert.deepEqual(sent, ['scenes:scenes.jpg']);
+  assert.equal(result.scenes.length, 3, JSON.stringify(result.scenes));
+  assert.ok(Math.abs(result.scenes[1]!.start - 2) < 0.1 && Math.abs(result.scenes[1]!.end - 5) < 0.1);
+  assert.equal(result.scenes[0]!.start, 0);
+  assert.ok(Math.abs(result.durationSec - 7) < 0.1);
+  assert.deepEqual(result.sheet, { cols: 3, rows: 1, cellW: 180, cellH: 320 });
+  assert.equal(notes[notes.length - 1], 'Tìm thấy 3 cảnh');
+  // The sheet is three pictures side by side: white, black, white.
+  const size = execFileSync(ff.ffprobe, [
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-show_entries',
+    'stream=width,height',
+    '-of',
+    'csv=p=0',
+    sheetFile,
+  ])
+    .toString()
+    .trim();
+  assert.equal(size, '540,320');
+  const px = execFileSync(
+    ff.ffmpeg,
+    ['-v', 'error', '-i', sheetFile, '-vf', 'scale=3:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+    { encoding: 'buffer' },
+  );
+  assert.ok(px[0]! > 200 && px[1]! < 50 && px[2]! > 200, `the pictures are ${[...px]}`);
+});
+
 test('real models: text printed in a video is found in the Media AI container', async (t) => {
   const { mediaAiReady } = await import('./media-ai');
   const { findFfmpeg } = await import('./video');

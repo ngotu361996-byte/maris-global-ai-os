@@ -20,6 +20,7 @@ export const WORKER_JOB_KINDS = [
   'media.ai.image',
   'media.transcribe',
   'media.find_text',
+  'media.analyze',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -34,6 +35,7 @@ export const INTERNAL_JOB_KINDS = [
   'media.ai.image',
   'media.transcribe',
   'media.find_text',
+  'media.analyze',
 ] as const satisfies readonly WorkerJobKind[];
 /** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
 export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
@@ -102,6 +104,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     label: 'Tìm chữ trong video',
     description:
       'Tìm chỗ có chữ in sẵn trong hình của một video (phụ đề cũ, watermark) để che đi, bằng mô hình tìm chữ trong container Media AI trên máy Worker',
+    timeoutSec: 900,
+  },
+  'media.analyze': {
+    label: 'Chia cảnh video',
+    description:
+      'Tìm các chỗ chuyển cảnh trong một video của kho nội dung và làm một bảng ảnh đại diện của từng cảnh, bằng FFmpeg trên máy Worker',
     timeoutSec: 900,
   },
 };
@@ -182,6 +190,8 @@ export const VIDEO_PRESETS = [
 export type VideoPreset = (typeof VIDEO_PRESETS)[number];
 /** The output name of a video job's cover picture (ảnh bìa, cắt từ một khung hình). */
 export const VIDEO_COVER = 'cover' as const;
+/** The output name of an analysis job's one picture: the sheet of its scenes. */
+export const VIDEO_SCENES = 'scenes' as const;
 export const VIDEO_QUALITIES = ['standard', 'high'] as const;
 export const VIDEO_QUALITY_LABEL: Record<(typeof VIDEO_QUALITIES)[number], string> = {
   standard: 'Tiêu chuẩn (tệp nhẹ)',
@@ -479,6 +489,7 @@ export const workerJobInputSchemas = {
     })
     .strict(),
   'media.find_text': z.object({ assetId: z.uuid() }).strict(),
+  'media.analyze': z.object({ assetId: z.uuid() }).strict(),
 } satisfies Record<WorkerJobKind, z.ZodType>;
 export type WorkerJobInput<K extends WorkerJobKind> = z.infer<(typeof workerJobInputSchemas)[K]>;
 
@@ -746,8 +757,63 @@ export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
   return out;
 }
 
+/**
+ * Splitting a video into scenes (Sprint 58): a change of picture stronger than `threshold` (0–1)
+ * starts a scene; scenes shorter than `minSec` join a neighbour; at most `max` scenes are kept
+ * (the shortest join first). The sheet shows one picture per scene, `cols` in a row, each at most
+ * `cellSide` on its longer side.
+ */
+export const SCENE_LIMITS = { threshold: 0.3, minSec: 1, max: 24, cols: 6, cellSide: 320 } as const;
+const sceneSec = z.number().finite().min(0).max(24 * 3600);
+/** What a media.analyze job returns: the scenes in order, and how the sheet of pictures is laid out. */
+export const scenesResultSchema = z
+  .object({
+    durationSec: sceneSec,
+    scenes: z
+      .array(z.object({ start: sceneSec, end: sceneSec }).refine((s) => s.end > s.start))
+      .min(1)
+      .max(SCENE_LIMITS.max),
+    sheet: z.object({
+      cols: z.number().int().min(1).max(SCENE_LIMITS.cols),
+      rows: z.number().int().min(1).max(SCENE_LIMITS.max),
+      cellW: z.number().int().min(2).max(SCENE_LIMITS.cellSide),
+      cellH: z.number().int().min(2).max(SCENE_LIMITS.cellSide),
+    }),
+  })
+  .refine((r) => r.sheet.cols * r.sheet.rows >= r.scenes.length);
+export type ScenesResult = z.infer<typeof scenesResultSchema>;
+
+/**
+ * The scenes of a video from the moments its picture changes: scenes shorter than `minSec` join
+ * the one before (the first joins the one after), then the shortest join a neighbour until at
+ * most `max` are left.
+ */
+export function scenesFromCuts(
+  cuts: readonly number[],
+  durationSec: number,
+  minSec: number = SCENE_LIMITS.minSec,
+  max: number = SCENE_LIMITS.max,
+): { start: number; end: number }[] {
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  const length = r(Math.max(0, durationSec));
+  if (length <= 0) return [];
+  const at = [...new Set(cuts.map(r).filter((t) => t > 0 && t < length))].sort((a, b) => a - b);
+  // Every scene but the first starts at a cut; dropping a cut joins its scene to the one before.
+  const starts = [0];
+  for (const t of at) if (t - starts[starts.length - 1]! >= minSec) starts.push(t);
+  if (starts.length > 1 && length - starts[starts.length - 1]! < minSec) starts.pop();
+  const len = (i: number) => (starts[i + 1] ?? length) - starts[i]!;
+  while (starts.length > Math.max(1, max)) {
+    let shortest = 0;
+    for (let i = 1; i < starts.length; i++) if (len(i) < len(shortest)) shortest = i;
+    // The first scene joins the one after it; any other joins the one before.
+    starts.splice(shortest === 0 ? 1 : shortest, 1);
+  }
+  return starts.map((start, i) => ({ start, end: starts[i + 1] ?? length }));
+}
+
 /** Job kinds added after workers began to say what they can do with each claim. */
-const KINDS_SAID_WITH_CLAIM: readonly string[] = ['media.find_text'];
+const KINDS_SAID_WITH_CLAIM: readonly string[] = ['media.find_text', 'media.analyze'];
 
 /**
  * What the program that sent a claim can do: of what the device may do (its heartbeat, filtered by

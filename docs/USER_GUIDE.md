@@ -79,6 +79,11 @@ nếu muốn. Khi có vùng che và đã chọn phụ đề, mục **Vị trí**
 co cỡ chữ từng dòng** cho vừa vùng che: dòng ngắn giữ cỡ đã chọn, dòng dài nhỏ lại (không nhỏ hơn một nửa cỡ đã chọn). Cần máy
 Worker đã cài Media AI (`pnpm worker media-ai setup`).
 
+**Chia cảnh video**: ở **Xử lý video**, bấm **Chia cảnh**. Máy Worker (cần FFmpeg) tìm các chỗ video chuyển cảnh và hiện ảnh của
+từng cảnh kèm thời điểm. Bấm một cảnh để giữ riêng cảnh đó; bấm thêm một cảnh khác để giữ từ cảnh này đến cảnh kia. Ô **Cắt từ** và
+**Đến** tự điền theo, vẫn sửa tay được. Tối đa 24 cảnh; cảnh ngắn hơn 1 giây được gộp vào cảnh bên cạnh. Bảng ảnh các cảnh được lưu
+thành một mục ảnh nháp trong kho thành phẩm.
+
 **Cắt khoảng lặng**: ở **Xử lý video**, đánh dấu **Cắt khoảng lặng** để bỏ các đoạn không có tiếng dài hơn 0,7 giây (người nói
 ngừng, chờ, đầu và cuối video). Hình và tiếng được cắt cùng chỗ, phụ đề in lên video tự dời theo. Khi có giọng đọc lồng vào,
 các quãng trống giữa những câu đọc được cắt: chọn **thay tiếng gốc** để cắt theo riêng giọng đọc; ở chế độ trộn, chỉ những chỗ cả

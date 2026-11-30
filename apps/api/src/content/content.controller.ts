@@ -39,12 +39,17 @@ import {
   IMAGE_PRESETS,
   processImageSchema,
   findTextSchema,
+  analyzeVideoSchema,
   processVideoSchema,
   voiceoverSchema,
   dubSubtitleSchema,
   type DubResponse,
   type DubSubtitleInput,
   VIDEO_COVER,
+  VIDEO_SCENES,
+  type AnalyzeVideo,
+  type VideoAnalysisResponse,
+  type VideoAnalysesResponse,
   type FindText,
   type ProcessVideo,
   type TextSearchResponse,
@@ -596,6 +601,30 @@ export class ContentController {
     return this.media.textSearches(ctxOf(user, tenant, req), id);
   }
 
+  @Post('assets/:id/analyze')
+  @HttpCode(202)
+  @RequirePermission('content.manage')
+  analyze(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(analyzeVideoSchema)) body: AnalyzeVideo,
+    @Req() req: Request,
+  ): Promise<VideoAnalysisResponse> {
+    return this.media.analyze(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('assets/:id/analyze')
+  @RequirePermission('content.read')
+  analyses(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<VideoAnalysesResponse> {
+    return this.media.analyses(ctxOf(user, tenant, req), id);
+  }
+
   @Get('assets/:id/media-jobs')
   @RequirePermission('content.read')
   mediaJobs(
@@ -827,7 +856,7 @@ export class ContentController {
 }
 
 
-const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER]) });
+const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER, VIDEO_SCENES]) });
 const stageQuery = z.object({ stage: z.enum(EDIT_RESULT_STAGES) });
 
 /**

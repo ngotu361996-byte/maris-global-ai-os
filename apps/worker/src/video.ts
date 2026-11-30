@@ -601,12 +601,16 @@ export function cuesThroughParts<T extends { start: number; end: number }>(
     .filter((c) => c.end - c.start >= 0.1);
 }
 
-/** Runs FFmpeg's silence detection and returns what it wrote about silences. */
+/**
+ * Runs an FFmpeg command that reports on stderr and returns the lines holding `match` (by default
+ * what silencedetect writes about silences).
+ */
 export function detectSilence(
   bin: string,
   args: string[],
-  opts: { signal: AbortSignal; timeoutMs: number },
+  opts: { signal: AbortSignal; timeoutMs: number; match?: string },
 ): Promise<string> {
+  const match = opts.match ?? 'silence_';
   return new Promise((resolve, reject) => {
     if (opts.signal.aborted) return reject(new Error('Đã dừng'));
     const child = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -625,7 +629,7 @@ export function detectSilence(
       const lines = (rest + c).split(/[\r\n]/);
       rest = lines.pop() ?? '';
       for (const l of lines) {
-        if (l.includes('silence_')) found += `${l}\n`;
+        if (l.includes(match)) found += `${l}\n`;
         else if (l.trim()) last = l;
       }
     });
@@ -641,9 +645,121 @@ export function detectSilence(
       done();
       if (why) return reject(new Error(why));
       if (code !== 0) return reject(new Error(`FFmpeg lỗi: ${last.slice(0, 300)}`));
-      resolve(rest.includes('silence_') ? `${found}${rest}\n` : found);
+      resolve(rest.includes(match) ? `${found}${rest}\n` : found);
     });
   });
+}
+
+// ------------------------------------------------------------------ scenes (Sprint 58)
+
+/** What marks a line of FFmpeg's showinfo filter: one line for every frame that starts a scene. */
+export const SCENE_MARK = 'pts_time:';
+
+/**
+ * FFmpeg arguments that report, on stderr, every frame whose picture differs from the one before
+ * by more than `threshold` (0–1). The picture is made small first: it is only compared.
+ */
+export function sceneArgs(source: string, threshold: number): string[] {
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-i',
+    source,
+    '-an',
+    '-vf',
+    `scale=320:-2,select='gt(scene,${threshold})',showinfo`,
+    '-f',
+    'null',
+    '-',
+  ];
+}
+
+/** The moments (seconds) of the frames showinfo reported, in order. */
+export function parseSceneCuts(log: string): number[] {
+  const out: number[] = [];
+  for (const m of log.matchAll(/pts_time:\s*(-?[\d.]+)/g)) {
+    const t = Number(m[1]);
+    if (Number.isFinite(t) && t > 0) out.push(t);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/** How the sheet of scene pictures is laid out: each picture keeps the video's shape. */
+export function sceneSheet(
+  probe: Pick<Probe, 'width' | 'height'>,
+  count: number,
+  cols: number,
+  cellSide: number,
+): { cols: number; rows: number; cellW: number; cellH: number } {
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
+  const wide = probe.width >= probe.height;
+  const c = Math.max(1, Math.min(cols, count));
+  return {
+    cols: c,
+    rows: Math.max(1, Math.ceil(count / c)),
+    cellW: wide ? cellSide : Math.min(cellSide, even((cellSide * probe.width) / probe.height)),
+    cellH: wide ? Math.min(cellSide, even((cellSide * probe.height) / probe.width)) : cellSide,
+  };
+}
+
+/** FFmpeg arguments that save the frame at `atSec` as a JPEG of exactly the cell's size. */
+export function scenePictureArgs(
+  source: string,
+  atSec: number,
+  cell: { cellW: number; cellH: number },
+  out: string,
+): string[] {
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-y',
+    '-v',
+    'error',
+    '-ss',
+    String(Math.round(Math.max(0, atSec) * 1000) / 1000),
+    '-i',
+    source,
+    '-an',
+    '-frames:v',
+    '1',
+    '-vf',
+    `scale=${cell.cellW}:${cell.cellH},setsar=1`,
+    '-q:v',
+    '4',
+    '-map_metadata',
+    '-1',
+    out,
+  ];
+}
+
+/** FFmpeg arguments that lay pictures named by `pattern` (numbered from 0) on one sheet. */
+export function sceneSheetArgs(
+  pattern: string,
+  sheet: { cols: number; rows: number },
+  out: string,
+): string[] {
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-y',
+    '-v',
+    'error',
+    '-framerate',
+    '1',
+    '-start_number',
+    '0',
+    '-i',
+    pattern,
+    '-vf',
+    `tile=${sheet.cols}x${sheet.rows}`,
+    '-frames:v',
+    '1',
+    '-q:v',
+    '4',
+    '-map_metadata',
+    '-1',
+    out,
+  ];
 }
 
 export interface VideoPlan {

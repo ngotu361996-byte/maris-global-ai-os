@@ -7,13 +7,17 @@ import {
   JOB_POLL_SEC,
   MEDIA_LIMITS,
   FIND_TEXT,
+  SCENE_LIMITS,
   SILENCE_CUT,
+  scenesFromCuts,
+  scenesResultSchema,
   shiftCues,
   SUBTITLE_LIMITS,
   textAreasResultSchema,
   toSrt,
   transcriptResultSchema,
   VIDEO_COVER,
+  VIDEO_SCENES,
   workerJobInputSchemas,
   type Cue,
   type TranscriptResult,
@@ -55,9 +59,15 @@ import {
   SUBTITLE_COVER_FILE,
   cuesThroughParts,
   detectSilence,
+  parseSceneCuts,
   parseSilence,
   partsLength,
   partsToKeep,
+  SCENE_MARK,
+  sceneArgs,
+  scenePictureArgs,
+  sceneSheet,
+  sceneSheetArgs,
   silenceArgs,
   type Part,
   SUBTITLE_FILE,
@@ -103,7 +113,7 @@ export interface JobContext {
   ): Promise<number>;
   /** Sends one output file of this job from disk. */
   uploadFile(
-    preset: ImagePreset | typeof VIDEO_COVER,
+    preset: ImagePreset | typeof VIDEO_COVER | typeof VIDEO_SCENES,
     fileName: string,
     file: string,
   ): Promise<{ itemId: string }>;
@@ -665,6 +675,105 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     }
   },
 
+  async 'media.analyze'(raw, ctx) {
+    const input = workerJobInputSchemas['media.analyze'].parse(raw);
+    const ff = await findFfmpeg();
+    if (!ff)
+      throw new JobError(
+        'MEDIA_UNAVAILABLE',
+        'Máy này chưa cài FFmpeg (cài bằng: winget install --id Gyan.FFmpeg -e, rồi mở lại cửa sổ)',
+      );
+    const cancelled = () => new JobError('CANCELLED', 'Đã dừng');
+    const dir = await mkdtemp(join(os.tmpdir(), 'maris-scenes-'));
+    try {
+      ctx.report(2, 'Tải video gốc');
+      const source = join(dir, 'source');
+      try {
+        await ctx.downloadTo(
+          { assetId: input.assetId },
+          source,
+          MEDIA_LIMITS.videoMaxMb * 1024 * 1024,
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_DOWNLOAD_FAILED',
+          `Không tải được video gốc: ${(e as Error).message}`,
+        );
+      }
+      let probe;
+      try {
+        probe = await probeVideo(ff.ffprobe, source);
+      } catch (e) {
+        throw new JobError('MEDIA_VIDEO_INVALID', `Không đọc được video: ${(e as Error).message}`);
+      }
+      ctx.report(10, 'Tìm các chỗ chuyển cảnh');
+      let scenes: { start: number; end: number }[];
+      try {
+        const log = await detectSilence(ff.ffmpeg, sceneArgs(source, SCENE_LIMITS.threshold), {
+          signal: ctx.signal,
+          timeoutMs: Math.max(60_000, ctx.timeoutSec * 1000 - 180_000),
+          match: SCENE_MARK,
+        });
+        scenes = scenesFromCuts(parseSceneCuts(log), probe.durationSec);
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_ANALYZE_FAILED',
+          `Không tìm được chỗ chuyển cảnh: ${(e as Error).message}`,
+        );
+      }
+      if (scenes.length === 0) throw new JobError('MEDIA_VIDEO_INVALID', 'Video không có hình');
+      const sheet = sceneSheet(probe, scenes.length, SCENE_LIMITS.cols, SCENE_LIMITS.cellSide);
+      const file = join(dir, 'scenes.jpg');
+      try {
+        for (const [i, s] of scenes.entries()) {
+          ctx.report(
+            40 + Math.round((i / scenes.length) * 45),
+            `Lấy ảnh cảnh ${i + 1} / ${scenes.length}`,
+          );
+          // The middle of a scene shows it better than its first frame, often still in a fade.
+          await runFfmpeg(
+            ff.ffmpeg,
+            scenePictureArgs(
+              source,
+              Math.min((s.start + s.end) / 2, Math.max(0, probe.durationSec - 0.1)),
+              sheet,
+              join(dir, `scene-${String(i).padStart(3, '0')}.jpg`),
+            ),
+            { signal: ctx.signal },
+          );
+        }
+        // A scene whose frame could not be read (a broken end of file) must not shift the others.
+        for (const [i] of scenes.entries())
+          await stat(join(dir, `scene-${String(i).padStart(3, '0')}.jpg`));
+        await runFfmpeg(ff.ffmpeg, sceneSheetArgs(join(dir, 'scene-%03d.jpg'), sheet, file), {
+          signal: ctx.signal,
+        });
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_ANALYZE_FAILED',
+          `Không lấy được ảnh của các cảnh: ${(e as Error).message}`,
+        );
+      }
+      ctx.report(90, 'Gửi bảng ảnh các cảnh');
+      try {
+        await ctx.uploadFile(VIDEO_SCENES, 'scenes.jpg', file);
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_UPLOAD_FAILED',
+          `Không gửi được bảng ảnh các cảnh: ${(e as Error).message}`,
+        );
+      }
+      ctx.report(100, `Tìm thấy ${scenes.length} cảnh`);
+      return scenesResultSchema.parse({ durationSec: probe.durationSec, scenes, sheet });
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  },
+
   async 'media.find_text'(raw, ctx) {
     const input = workerJobInputSchemas['media.find_text'].parse(raw);
     const ff = await findFfmpeg();
@@ -922,6 +1031,7 @@ export async function capabilities(opts: {
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');
+  if (await findFfmpeg()) kinds.push('media.analyze');
   return kinds;
 }
 

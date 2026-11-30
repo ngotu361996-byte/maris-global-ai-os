@@ -33,6 +33,7 @@ import {
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 import { CoverPicker } from './CoverPicker';
+import { clock, ScenePicker } from './ScenePicker';
 import { MediaJobList } from './MediaJobList';
 
 /** "1:05", "65" or "1:02:03" in seconds; empty is null; anything else is NaN. */
@@ -69,6 +70,8 @@ export function VideoProcessor({
   const [subtitleId, setSubtitleId] = useState('');
   const [covers, setCovers] = useState<VideoCover[]>([]);
   const [subPos, setSubPos] = useState<SubtitleStyle['position']>('bottom');
+  const [cutFrom, setCutFrom] = useState('');
+  const [cutTo, setCutTo] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
@@ -247,14 +250,34 @@ export function VideoProcessor({
               ))}
             </div>
           </fieldset>
+          <ScenePicker
+            asset={asset}
+            onError={onError}
+            onPick={(cut) => {
+              setCutFrom(cut && cut.start > 0 ? clock(cut.start) : '');
+              setCutTo(cut && cut.end !== null ? clock(cut.end) : '');
+            }}
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
               Cắt từ (giây hoặc phút:giây)
-              <input name="start" placeholder="0:00" className={inputCls} />
+              <input
+                name="start"
+                placeholder="0:00"
+                className={inputCls}
+                value={cutFrom}
+                onChange={(e) => setCutFrom(e.target.value)}
+              />
             </label>
             <label>
               Đến (để trống là tới hết)
-              <input name="end" placeholder="hết video" className={inputCls} />
+              <input
+                name="end"
+                placeholder="hết video"
+                className={inputCls}
+                value={cutTo}
+                onChange={(e) => setCutTo(e.target.value)}
+              />
             </label>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
