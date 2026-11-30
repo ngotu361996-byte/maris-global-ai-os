@@ -364,12 +364,11 @@ export function VideoProcessor({
             asset={asset}
             onError={onError}
             onReady={(made) => {
-              // The run's subtitle and voice track are chosen; the lists are read again first.
-              void loadSubtitles().then(() => setSubtitleId(made.subtitleId ?? ''));
-              if (made.voiceItemId) {
-                const id = made.voiceItemId;
-                void loadVoices().then(() => setVoiceId(id));
-              }
+              // The lists are read again first, so the new subtitle and voice track are in them.
+              const pick = (now: string, id: string | null) =>
+                id && (made.fresh || !now) ? id : now;
+              void loadSubtitles().then(() => setSubtitleId((now) => pick(now, made.subtitleId)));
+              void loadVoices().then(() => setVoiceId((now) => pick(now, made.voiceItemId)));
             }}
           />
           <label>

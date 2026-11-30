@@ -48,7 +48,16 @@ export function LocalizeBox({
   onError,
 }: {
   asset: AssetResponse;
-  onReady: (made: { subtitleId: string | null; voiceItemId: string | null }) => void;
+  /**
+   * A finished run's subtitle and voice track. `fresh`: the run ended while this page was open or
+   * the person asked for it, so it replaces what the form has; otherwise (a run that was already
+   * done when the page opened) it only fills what is still empty.
+   */
+  onReady: (made: {
+    subtitleId: string | null;
+    voiceItemId: string | null;
+    fresh: boolean;
+  }) => void;
   onError?: (e: unknown) => void;
 }) {
   const [run, setRun] = useState<LocalizationResponse | null>(null);
@@ -57,13 +66,15 @@ export function LocalizeBox({
   const [busy, setBusy] = useState(false);
   const path = `/content/assets/${asset.id}/localize`;
   const moving = !!run && MOVING.includes(run.status);
-  // Only a run seen moving on this page fills in the form when it ends.
+  // A run seen moving on this page replaces the form's choice when it ends; each run is told once.
   const watched = useRef<string | null>(null);
+  const told = useRef<string | null>(null);
   const ready = useRef(onReady);
   ready.current = onReady;
 
   useEffect(() => {
     watched.current = null;
+    told.current = null;
     setRun(null);
     api<LocalizationsResponse>(path)
       .then((r) => setRun(r.localization))
@@ -73,9 +84,14 @@ export function LocalizeBox({
   useEffect(() => {
     if (!run) return;
     if (MOVING.includes(run.status)) watched.current = run.id;
-    else if (run.status === 'ready' && watched.current === run.id) {
+    else if (run.status === 'ready' && told.current !== run.id) {
+      told.current = run.id;
+      ready.current({
+        subtitleId: run.subtitleId,
+        voiceItemId: run.voiceItemId,
+        fresh: watched.current === run.id,
+      });
       watched.current = null;
-      ready.current({ subtitleId: run.subtitleId, voiceItemId: run.voiceItemId });
     }
   }, [run]);
 
@@ -158,6 +174,17 @@ export function LocalizeBox({
                 );
               })}
             </ul>
+          ) : null}
+          {run.status === 'ready' ? (
+            <button
+              type="button"
+              className={`${btnGhostCls} mt-2`}
+              onClick={() =>
+                onReady({ subtitleId: run.subtitleId, voiceItemId: run.voiceItemId, fresh: true })
+              }
+            >
+              Chọn phụ đề{run.voiceItemId ? ' và giọng đọc' : ''} của bản này
+            </button>
           ) : null}
           {run.status === 'failed' ? (
             <p className="mt-1 text-danger">{run.errorMessage ?? 'Lỗi không rõ'}</p>
