@@ -1671,7 +1671,7 @@ test('subtitles are printed on the covered area of the video (FFmpeg)', async (t
 });
 
 test('silences are found in FFmpeg\'s report and the kept parts carry the subtitles along', async () => {
-  const { parseSilence, partsToKeep, partsLength, throughParts, cuesThroughParts, silenceArgs, videoArgs, parseProbe } =
+  const { parseSilence, partsToKeep, partsLength, throughParts, cuesThroughParts, silenceArgs, videoArgs, parseProbe, voiceSilences } =
     await import('./video');
   const { jobFeatures, jobInputFor, workerJobInputSchemas, SILENCE_CUT } = await import(
     '@maris/contracts'
@@ -1808,6 +1808,31 @@ test('silences are found in FFmpeg\'s report and the kept parts carry the subtit
   assert.doesNotMatch(plain.args.join(' '), /select=/);
   assert.equal(plain.durationSec, 10);
 
+  // A voice mixed with the original sound: gaps between the read lines are silences whatever
+  // sounds under them; before the first line and after the last, only what the mix is silent in.
+  assert.deepEqual(
+    voiceSilences(
+      [
+        { start: 0, end: 1 },
+        { start: 3, end: 5 },
+        { start: 8, end: 20 },
+      ],
+      [
+        { start: 0.2, end: 0.9 },
+        { start: 12, end: 14 },
+        { start: 18, end: 20 },
+      ],
+      20,
+    ),
+    [
+      { start: 0.2, end: 0.9 },
+      { start: 3, end: 5 },
+      { start: 12, end: 14 },
+      { start: 18, end: 20 },
+    ],
+  );
+  assert.deepEqual(voiceSilences([{ start: 0, end: 20 }], [], 20), [], 'no voice, sound throughout');
+  assert.deepEqual(voiceSilences([], [{ start: 1, end: 3 }], 20), []);
   // With a voice laid over the video, the silences are those of the sound the output will have.
   const voiced = workerJobInputSchemas['media.video'].parse({
     ...job,
@@ -1965,6 +1990,23 @@ test('a video loses its silent stretches and keeps picture and sound together (F
     '1',
     voice,
   ]);
+  // Mixed with the video's own tone at full volume: the gap between the read lines (2–4 s) goes;
+  // after the last line the tone still sounds until 7 s, so only the silent last second goes.
+  const hear = async (originalVolume: number | null) =>
+    parseSilence(
+      await detectSilence(
+        ff.ffmpeg,
+        silenceArgs(src, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec, { file: voice, originalVolume }),
+        { signal, timeoutMs: 60_000 },
+      ),
+      cut.length,
+    );
+  const { voiceSilences } = await import('./video');
+  const under = voiceSilences(await hear(null), await hear(1), cut.length);
+  assert.equal(under.length, 2, JSON.stringify(under));
+  assert.ok(Math.abs(under[0]!.start - 2) < 0.15 && Math.abs(under[0]!.end - 4) < 0.15);
+  assert.ok(Math.abs(under[1]!.start - 7) < 0.15 && under[1]!.end === 8, JSON.stringify(under));
+
   for (const mix of ['replace', 'mix'] as const) {
     const input = workerJobInputSchemas['media.video'].parse({
       assetId: '00000000-0000-4000-8000-000000000001',
