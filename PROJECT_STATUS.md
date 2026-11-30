@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 56, lồng tiếng theo phụ đề)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 57, cắt khoảng lặng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56: lồng tiếng theo phụ đề |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57: cắt khoảng lặng (`vid.silence_cut`) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 57 – Cắt khoảng lặng trong video (Giai đoạn 15)
+
+- Kỹ năng `vid.silence_cut` trong bản thiết kế Media AI; chủ hệ thống bảo làm tiếp sau Sprint 56. Không có migration, không thêm route, không thêm quyền, không đổi `run.py`
+- `media.video` nhận `cutSilence` (mặc định tắt). Worker tìm khoảng lặng trong tiếng của đoạn được giữ bằng FFmpeg `silencedetect` (nhỏ hơn -35 dB trong ít nhất 0,7 giây, `SILENCE_CUT`), giữ lại 0,15 giây ở mỗi bên để lời không dính nhau, rồi bỏ các khoảng đó khỏi **cả hình lẫn tiếng** (`select`/`aselect`, hình được đưa về tốc độ khung đều trước khi cắt). Khoảng lặng ở đầu và cuối video bỏ hẳn; quá 200 đoạn thì chỉ cắt các khoảng dài nhất; video gần như không có tiếng thì giữ nguyên. Mọi tỉ lệ khung của một việc cắt cùng chỗ
+- Phụ đề in lên video **dời theo** phần được giữ (`cuesThroughParts`); dòng rơi trọn vào khoảng lặng bị bỏ. Vùng che áp lên phần được giữ
+- Không dùng cùng giọng đọc lồng vào (Zod, cả ở API và Worker): giọng đọc đi theo thời gian của video gốc
+- Tính năng Worker mới `media.video.silence_cut`: Worker chưa cập nhật không nhận việc này (409 `MEDIA_WORKER_OUTDATED` khi chọn đích danh, ghi chú chờ khi để máy nào rảnh) và vẫn nhận việc thường không kèm trường mới
+- Web: ô "Cắt khoảng lặng" trong Xử lý video, tắt khi đã chọn giọng đọc
+- Test: `sprint57.e2e-spec.ts` (4 test); Worker 2 test mới (đọc báo cáo khoảng lặng, tính đoạn giữ, dời phụ đề, bộ lọc; cắt thật bằng FFmpeg: video 8 giây có 4 giây lặng còn khoảng 4,3 giây, hình và tiếng dài bằng nhau, không còn khoảng lặng)
+- Giới hạn: ngưỡng lặng cố định (nhạc nền to thì không có gì để cắt); chưa xem trước các chỗ sẽ cắt. Để sprint sau: `vid.analyze`, agent AI Phụ đề, AI xóa chữ
 
 ## Sprint 56 – Lồng tiếng theo phụ đề (Giai đoạn 15)
 

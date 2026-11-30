@@ -65,6 +65,8 @@ export interface Probe {
   width: number;
   height: number;
   hasAudio: boolean;
+  /** Frames a second, when the file says so. */
+  fps?: number;
 }
 
 /** Reads a video's length, size, rotation and whether it has sound. */
@@ -83,6 +85,7 @@ interface ProbeJson {
     width?: number;
     height?: number;
     duration?: string;
+    avg_frame_rate?: string;
     tags?: { rotate?: string };
     side_data_list?: { rotation?: number }[];
   }[];
@@ -101,11 +104,14 @@ export function parseProbe(json: string): Probe {
   const durationSec = Number(data.format?.duration ?? v.duration ?? NaN);
   if (!Number.isFinite(durationSec) || durationSec <= 0)
     throw new Error('Không đọc được độ dài video');
+  const [num, den] = (v.avg_frame_rate ?? '').split('/').map(Number);
+  const fps = num && den ? num / den : NaN;
   return {
     durationSec,
     width: turned ? v.height! : v.width!,
     height: turned ? v.width! : v.height!,
     hasAudio: streams.some((s) => s.codec_type === 'audio'),
+    ...(Number.isFinite(fps) && fps >= 1 && fps <= 240 ? { fps } : {}),
   };
 }
 
@@ -465,6 +471,161 @@ export function textFrameArgs(
   ];
 }
 
+// ------------------------------------------------------------------ cutting silence (Sprint 57)
+
+/** A stretch of the video, in seconds from the start of the cut. */
+export interface Part {
+  start: number;
+  end: number;
+}
+
+/** FFmpeg arguments that report the silent stretches of the cut on stderr. */
+export function silenceArgs(
+  source: string,
+  cut: { start: number; length: number },
+  noiseDb: number,
+  minSec: number,
+): string[] {
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-ss',
+    String(cut.start),
+    '-t',
+    String(cut.length),
+    '-i',
+    source,
+    '-vn',
+    '-af',
+    `silencedetect=noise=${noiseDb}dB:d=${minSec}`,
+    '-f',
+    'null',
+    '-',
+  ];
+}
+
+/** The silent stretches FFmpeg's silencedetect reported; one still open at the end runs to `length`. */
+export function parseSilence(log: string, length: number): Part[] {
+  const out: Part[] = [];
+  let open: number | null = null;
+  for (const m of log.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {
+    const t = Math.max(0, Math.min(length, Number(m[2])));
+    if (m[1] === 'start') open = t;
+    else if (open !== null) {
+      if (t > open) out.push({ start: open, end: t });
+      open = null;
+    }
+  }
+  if (open !== null && length > open) out.push({ start: open, end: length });
+  return out;
+}
+
+/**
+ * The parts of the cut to keep once its silences are taken out, or null when nothing is worth
+ * cutting. `keepSec` of every silence stays on each side; when there are more parts than
+ * `maxParts`, the shortest silences are left in.
+ */
+export function partsToKeep(
+  silences: readonly Part[],
+  length: number,
+  keepSec: number,
+  maxParts: number,
+): Part[] | null {
+  let gaps = silences
+    .map((s) => ({
+      // Silence at the very start or end of the video goes whole.
+      start: s.start <= 0.01 ? 0 : s.start + keepSec,
+      end: s.end >= length - 0.01 ? length : s.end - keepSec,
+    }))
+    .filter((g) => g.end - g.start >= 0.2);
+  if (gaps.length > maxParts - 1)
+    gaps = [...gaps]
+      .sort((a, b) => b.end - b.start - (a.end - a.start))
+      .slice(0, maxParts - 1)
+      .sort((a, b) => a.start - b.start);
+  if (gaps.length === 0) return null;
+  const parts: Part[] = [];
+  let at = 0;
+  for (const g of gaps) {
+    if (g.start > at) parts.push({ start: at, end: g.start });
+    at = Math.max(at, g.end);
+  }
+  if (length > at) parts.push({ start: at, end: length });
+  const kept = parts.reduce((n, p) => n + p.end - p.start, 0);
+  // A video that is silent almost throughout is left as it is.
+  return kept < 0.5 ? null : parts;
+}
+
+/** Seconds of video the parts hold. */
+export const partsLength = (parts: readonly Part[]) =>
+  Math.round(parts.reduce((n, p) => n + p.end - p.start, 0) * 1000) / 1000;
+
+/** Where a moment of the cut lands once only the parts are kept. */
+export function throughParts(t: number, parts: readonly Part[]): number {
+  let at = 0;
+  for (const p of parts) {
+    if (t <= p.start) break;
+    at += Math.min(t, p.end) - p.start;
+  }
+  return at;
+}
+
+/** Subtitle lines moved to the times of what is kept; a line that fell in a silence is dropped. */
+export function cuesThroughParts<T extends { start: number; end: number }>(
+  cues: readonly T[],
+  parts: readonly Part[],
+): T[] {
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return cues
+    .map((c) => ({ ...c, start: r(throughParts(c.start, parts)), end: r(throughParts(c.end, parts)) }))
+    .filter((c) => c.end - c.start >= 0.1);
+}
+
+/** Runs FFmpeg's silence detection and returns what it wrote about silences. */
+export function detectSilence(
+  bin: string,
+  args: string[],
+  opts: { signal: AbortSignal; timeoutMs: number },
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (opts.signal.aborted) return reject(new Error('Đã dừng'));
+    const child = spawn(bin, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let found = '';
+    let rest = '';
+    let last = '';
+    let why: string | null = null;
+    const stop = (reason: string) => {
+      why ??= reason;
+      child.kill('SIGKILL');
+    };
+    const onAbort = () => stop('Đã dừng');
+    const timer = setTimeout(() => stop('FFmpeg chạy quá thời gian'), opts.timeoutMs);
+    opts.signal.addEventListener('abort', onAbort, { once: true });
+    child.stderr.setEncoding('utf8').on('data', (c: string) => {
+      const lines = (rest + c).split(/[\r\n]/);
+      rest = lines.pop() ?? '';
+      for (const l of lines) {
+        if (l.includes('silence_')) found += `${l}\n`;
+        else if (l.trim()) last = l;
+      }
+    });
+    const done = () => {
+      clearTimeout(timer);
+      opts.signal.removeEventListener('abort', onAbort);
+    };
+    child.on('error', (e) => {
+      done();
+      reject(e);
+    });
+    child.on('close', (code) => {
+      done();
+      if (why) return reject(new Error(why));
+      if (code !== 0) return reject(new Error(`FFmpeg lỗi: ${last.slice(0, 300)}`));
+      resolve(rest.includes('silence_') ? `${found}${rest}\n` : found);
+    });
+  });
+}
+
 export interface VideoPlan {
   args: string[];
   width: number;
@@ -481,11 +642,13 @@ export function coverFilters(
   covers: readonly VideoCover[],
   srcW: number,
   srcH: number,
+  /** The picture to cover: the video itself, or what an earlier filter made of it. */
+  from = '0:v',
 ): { graph: string[]; label: string } | null {
   if (covers.length === 0) return null;
   const even = (n: number) => Math.max(0, Math.floor(n / 2) * 2);
   const graph: string[] = [];
-  let label = '0:v';
+  let label = from;
   covers.forEach((c, i) => {
     const x = even((srcW * c.x) / 100);
     const y = even((srcH * c.y) / 100);
@@ -525,6 +688,8 @@ export function videoArgs(o: {
   subtitles?: boolean;
   /** The subtitles are in SUBTITLE_COVER_FILE, already placed and sized on the covered area. */
   subtitlesOnCover?: boolean;
+  /** Keep only these parts of the cut (its silences taken out); the output is as long as they are. */
+  parts?: readonly Part[] | null;
   out: string;
   preset: VideoPreset;
   probe: Probe;
@@ -561,10 +726,26 @@ export function videoArgs(o: {
     : '';
 
   const graph: string[] = [];
+  // With silences taken out: the frames and the sound of the kept parts, laid end to end. A voice
+  // laid over the video keeps the video's own times, so nothing is taken out then.
+  const parts = o.parts?.length && !o.voice ? o.parts : null;
+  const keep = parts
+    ? parts.map((p) => `between(t,${p.start.toFixed(3)},${p.end.toFixed(3)})`).join('+')
+    : '';
+  if (parts) {
+    const fps = Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000));
+    graph.push(`[0:v]fps=${fps},select='${keep}',setpts=N/(${fps}*TB)[kept]`);
+  }
+  const length = parts ? partsLength(parts) : o.cut.length;
   // Jobs queued before Sprint 54 have no covers.
-  const covered = coverFilters(input.covers ?? [], probe.width, probe.height);
+  const covered = coverFilters(
+    input.covers ?? [],
+    probe.width,
+    probe.height,
+    parts ? 'kept' : '0:v',
+  );
   if (covered) graph.push(...covered.graph);
-  const src = covered ? covered.label : '0:v';
+  const src = covered ? covered.label : parts ? 'kept' : '0:v';
   if (o.logo) {
     const margin = Math.round((Math.min(W, H) * input.logo.marginPct) / 100);
     const lw = Math.max(2, Math.round((W * input.logo.sizePct) / 100));
@@ -586,6 +767,9 @@ export function videoArgs(o: {
       graph.push('[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]');
     } else graph.push(`[${voiceIdx}:a]apad[a]`);
     audio = '[a]';
+  } else if (probe.hasAudio && parts) {
+    graph.push(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB[a]`);
+    audio = '[a]';
   } else if (probe.hasAudio) audio = '0:a:0';
 
   args.push('-filter_complex', graph.join(';'), '-map', '[v]');
@@ -601,7 +785,7 @@ export function videoArgs(o: {
     '-pix_fmt',
     'yuv420p',
     '-t',
-    String(o.cut.length),
+    String(length),
     '-map_metadata',
     '-1',
     '-movflags',
@@ -610,7 +794,7 @@ export function videoArgs(o: {
     'pipe:1',
     o.out,
   );
-  return { args, width: W, height: H, durationSec: o.cut.length };
+  return { args, width: W, height: H, durationSec: length };
 }
 
 /** FFmpeg arguments to save one frame of a finished output as a JPEG cover picture. */
