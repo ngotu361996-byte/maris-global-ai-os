@@ -1,10 +1,14 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  DEV_TEST_LIMITS,
   DEV_TEST_PROFILE_NODE,
   devTestProfileSchema,
+  type DevDemoPage,
   type DevErrorEntry,
   type DevTestError,
   type DevTestProfile,
@@ -15,12 +19,15 @@ import {
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
+import { APP_CONFIG, type AppConfig } from '../config';
+import { LocalFileStorage } from '../files/file-storage';
 import { DbService, type Tx } from '../db/db.service';
 import { WorkerJobsService } from '../devices/worker-jobs.service';
 import { DevService } from './dev.service';
 import { jobTimeoutSec, runErrors, runStatus } from './test-rules';
 
-const { devRepositories, devTestRuns, devWorkspaces, devices, users, workerJobs } = schema;
+const { devRepositories, devTestPreviews, devTestRuns, devWorkspaces, devices, users, workerJobs } = schema;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 type RunRow = typeof devTestRuns.$inferSelect;
 const ACTIVE: DevTestStatus[] = ['queued', 'running'];
 
@@ -32,12 +39,17 @@ const ACTIVE: DevTestStatus[] = ['queued', 'running'];
  */
 @Injectable()
 export class TestsService {
+  private readonly previews: LocalFileStorage;
+
   constructor(
     private readonly db: DbService,
     private readonly dev: DevService,
     private readonly jobs: WorkerJobsService,
     private readonly audit: AuditService,
-  ) {}
+    @Inject(APP_CONFIG) config: AppConfig,
+  ) {
+    this.previews = new LocalFileStorage(join(config.FILE_STORAGE_DIR, 'dev-previews'));
+  }
 
   // ------------------------------------------------------------------------------- profile
 
@@ -64,7 +76,9 @@ export class TestsService {
         action: 'dev.test_profile_saved',
         targetType: 'dev_repository',
         targetId: repoId,
-        metadata: profile ? { image: profile.image, steps: profile.steps.map((s) => s.name), services: profile.services } : { cleared: true },
+        metadata: profile
+          ? { image: profile.image, steps: profile.steps.map((s) => s.name), services: profile.services, demo: profile.demo ? profile.demo.pages : null }
+          : { cleared: true },
         ip: ctx.ip,
       });
       return profile;
@@ -108,7 +122,7 @@ export class TestsService {
         action: 'dev.test_started',
         targetType: 'dev_workspace',
         targetId: workspaceId,
-        metadata: { runId: id, tree: snap.tree, head: snap.head, steps: profile.steps.map((s) => s.name), ...(taskId ? { taskId } : {}) },
+        metadata: { runId: id, tree: snap.tree, head: snap.head, steps: profile.steps.map((s) => s.name), demo: !!profile.demo, ...(taskId ? { taskId } : {}) },
         ip: ctx.ip,
       });
       return r!;
@@ -214,8 +228,77 @@ export class TestsService {
     return this.dev.archive(ctx, found.repoId, found.tree);
   }
 
+  /**
+   * One DEMO screenshot from the Code Runner running the job (device key, no session). It must be
+   * a PNG of a page the run's profile names; sending the same page again keeps the first one.
+   */
+  async agentPreview(deviceKey: string | undefined, jobId: string, index: number, body: Readable): Promise<{ index: number; duplicate: boolean }> {
+    const { job, device } = await this.jobs.runningJob(deviceKey, jobId);
+    if (job.kind !== 'dev.test') throw new NotFoundException({ code: 'NOT_FOUND', message: 'Không có' });
+    const ctx: Ctx = { tenantId: job.tenantId, userId: job.createdBy, ip: null };
+    const runId = (job.input as { runId?: string }).runId ?? '';
+    const run = await this.db.withContext(ctx, (tx) => this.row(tx, job.tenantId, runId)).catch(() => null);
+    const pages = run ? devTestProfileSchema.parse(run.profile).demo?.pages ?? [] : [];
+    if (!run || run.workerJobId !== jobId) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Không có' });
+    if (!Number.isInteger(index) || index < 0 || index >= pages.length)
+      throw new BadRequestException({ code: 'DEV_DEMO_PAGE_NOT_IN_RUN', message: 'Lần chạy này không có trang đó' });
+    const have = await this.db.withContext(ctx, (tx) => this.preview(tx, run.id, index));
+    if (have) {
+      body.resume();
+      return { index, duplicate: true };
+    }
+    const data = await readLimited(body, DEV_TEST_LIMITS.demoImageMaxBytes);
+    if (data.length < PNG.length || !data.subarray(0, PNG.length).equals(PNG))
+      throw new HttpException({ code: 'DEV_DEMO_NOT_PNG', message: 'Ảnh chụp phải là PNG' }, 415);
+    const id = uuidv7();
+    const key = `${job.tenantId}/${id}`;
+    await this.previews.put(key, data);
+    try {
+      return await this.db.withContext(ctx, async (tx) => {
+        await this.jobs.lockRunningIn(tx, device, jobId);
+        if (await this.preview(tx, run.id, index)) {
+          await this.previews.remove(key).catch(() => undefined);
+          return { index, duplicate: true };
+        }
+        await tx.insert(devTestPreviews).values({
+          id,
+          tenantId: job.tenantId,
+          runId: run.id,
+          idx: index,
+          sizeBytes: data.length,
+          sha256: createHash('sha256').update(data).digest('hex'),
+          storageKey: key,
+        });
+        return { index, duplicate: false };
+      });
+    } catch (e) {
+      await this.previews.remove(key).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** A DEMO screenshot, for people who can read the studio. */
+  async previewFile(ctx: Ctx, runId: string, index: number): Promise<Buffer> {
+    const p = await this.db.withContext(ctx, async (tx) => {
+      await this.row(tx, ctx.tenantId, runId);
+      return this.preview(tx, runId, index);
+    });
+    if (!p) throw new NotFoundException({ code: 'DEV_DEMO_PREVIEW_NOT_FOUND', message: 'Không có ảnh chụp của trang này' });
+    return this.previews.get(p.storageKey);
+  }
+
+  private async preview(tx: Tx, runId: string, index: number) {
+    const [p] = await tx.select().from(devTestPreviews).where(and(eq(devTestPreviews.runId, runId), eq(devTestPreviews.idx, index)));
+    return p ?? null;
+  }
+
   /** The newest run on exactly this snapshot, brought up to date (for the release checks). */
-  async latestOnTree(tx: Tx, tenantId: string, workspaceId: string, tree: string): Promise<{ id: string; status: DevTestStatus; errorCount: number } | null> {
+  async latestOnTree(
+    tx: Tx,
+    tenantId: string,
+    workspaceId: string,
+    tree: string,
+  ): Promise<{ id: string; status: DevTestStatus; errorCount: number; demo: DevDemoPage[] | null } | null> {
     const [r] = await tx
       .select()
       .from(devTestRuns)
@@ -224,7 +307,7 @@ export class TestsService {
       .limit(1);
     if (!r) return null;
     const s = await this.sync(tx, r);
-    return { id: s.id, status: s.status, errorCount: s.errorCount };
+    return { id: s.id, status: s.status, errorCount: s.errorCount, demo: (await this.out(tx, [s]))[0]!.demo };
   }
 
   // ------------------------------------------------------------------------------- helpers
@@ -250,9 +333,11 @@ export class TestsService {
       const status: DevTestStatus =
         job.status === 'cancelled' ? 'cancelled' : job.status === 'failed' ? (steps.length ? runStatus(steps) : 'error') : runStatus(steps);
       const errors: DevTestError[] = status === 'failed' || status === 'error' ? runErrors(steps) : [];
+      const demo = readDemo(job.result, (run.profile as DevTestProfile).demo?.pages ?? null);
       patch = {
         status: job.status === 'failed' && status === 'passed' ? 'error' : status,
         steps,
+        demo,
         errors,
         errorCount: errors.length,
         note: job.status === 'failed' ? (job.errorMessage ?? job.errorCode ?? 'Máy chạy báo lỗi') : null,
@@ -273,7 +358,13 @@ export class TestsService {
         action: 'dev.test_finished',
         targetType: 'dev_workspace',
         targetId: r.workspaceId,
-        metadata: { runId: r.id, status: r.status, errors: r.errorCount, durationMs: r.durationMs },
+        metadata: {
+          runId: r.id,
+          status: r.status,
+          errors: r.errorCount,
+          durationMs: r.durationMs,
+          ...(r.demo ? { demoPages: (r.demo as { ok?: boolean }[]).length, demoOk: (r.demo as { ok?: boolean }[]).filter((d) => d.ok).length } : {}),
+        },
       });
     return r ?? run;
   }
@@ -285,6 +376,26 @@ export class TestsService {
       ? await tx.select({ id: workerJobs.id, device: devices.name }).from(workerJobs).leftJoin(devices, eq(devices.id, workerJobs.deviceId)).where(inArray(workerJobs.id, jobIds))
       : [];
     const people = await tx.select({ id: users.id, n: users.displayName }).from(users).where(inArray(users.id, [...new Set(rows.map((r) => r.createdBy))]));
+    const shots = await tx
+      .select({ runId: devTestPreviews.runId, idx: devTestPreviews.idx })
+      .from(devTestPreviews)
+      .where(inArray(devTestPreviews.runId, rows.map((r) => r.id)));
+    const demoOf = (r: RunRow): DevDemoPage[] | null => {
+      const pages = (r.profile as DevTestProfile).demo?.pages;
+      if (!pages) return null;
+      const found = (r.demo as Omit<DevDemoPage, 'hasImage'>[] | null) ?? [];
+      return pages.map((page, index) => {
+        const f = found.find((x) => x.index === index);
+        return {
+          index,
+          page,
+          status: f?.status ?? null,
+          ok: f?.ok ?? false,
+          error: f?.error ?? null,
+          hasImage: shots.some((x) => x.runId === r.id && x.idx === index),
+        };
+      });
+    };
     return rows.map((r) => ({
       id: r.id,
       workspaceId: r.workspaceId,
@@ -300,6 +411,7 @@ export class TestsService {
       workerJobId: r.workerJobId,
       device: jobRows.find((j) => j.id === r.workerJobId)?.device ?? null,
       durationMs: r.durationMs,
+      demo: demoOf(r),
       createdBy: people.find((p) => p.id === r.createdBy)?.n ?? '',
       createdAt: r.createdAt.toISOString(),
       finishedAt: r.finishedAt?.toISOString() ?? null,
@@ -316,7 +428,7 @@ export function readSteps(result: unknown): DevTestStepResult[] {
     .slice(0, 20)
     .map((s) => ({
       name: String(s.name ?? '').slice(0, 60),
-      phase: s.phase === 'services' || s.phase === 'setup' ? s.phase : 'step',
+      phase: s.phase === 'services' || s.phase === 'setup' || s.phase === 'demo' ? s.phase : 'step',
       exitCode: typeof s.exitCode === 'number' ? s.exitCode : null,
       timedOut: s.timedOut === true,
       skipped: s.skipped === true,
@@ -324,4 +436,32 @@ export function readSteps(result: unknown): DevTestStepResult[] {
       output: String(s.output ?? '').slice(-64 * 1024),
       truncated: s.truncated === true,
     }));
+}
+
+/** The DEMO pages a worker reported, kept to the pages of the profile; null when the run had no DEMO. */
+export function readDemo(result: unknown, pages: string[] | null): Omit<DevDemoPage, 'hasImage'>[] | null {
+  if (!pages) return null;
+  const got = (result as { demo?: unknown })?.demo;
+  const list = Array.isArray(got) ? (got as Record<string, unknown>[]) : [];
+  return pages.map((page, index) => {
+    const r = list.find((x) => x && x.index === index && x.page === page);
+    const status = typeof r?.status === 'number' && Number.isInteger(r.status) ? r.status : null;
+    const error = typeof r?.error === 'string' ? r.error.slice(0, 300) : r ? null : 'Chưa có kết quả';
+    return { index, page, status, ok: r?.ok === true && !error && status !== null && status < 400, error };
+  });
+}
+
+/** Reads a request body up to max bytes; more is refused with 413. */
+async function readLimited(body: Readable, max: number): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  let size = 0;
+  for await (const c of body) {
+    size += (c as Buffer).length;
+    if (size > max) {
+      body.destroy();
+      throw new HttpException({ code: 'FILE_TOO_LARGE', message: 'Ảnh chụp quá lớn' }, 413);
+    }
+    parts.push(c as Buffer);
+  }
+  return Buffer.concat(parts);
 }

@@ -50,6 +50,9 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm db:migrate
+      # The Code Runner tests (test runs, Build DEMO) run real containers when these images are here.
+      - name: Pull images for the Code Runner tests
+        run: docker pull -q node:22-alpine && docker pull -q mcr.microsoft.com/playwright:v1.49.1-noble
       - name: Test (encryption keys generated per run)
         run: |
           export MFA_ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")

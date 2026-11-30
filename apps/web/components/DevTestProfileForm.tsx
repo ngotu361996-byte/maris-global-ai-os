@@ -13,7 +13,14 @@ interface Draft {
   env: string;
   services: DevTestProfile['services'];
   stepMinutes: string;
+  demoOn: boolean;
+  demoCommand: string;
+  demoPort: string;
+  demoPages: string;
+  demoReady: string;
 }
+
+const NO_DEMO = { demoOn: false, demoCommand: 'corepack pnpm start', demoPort: '3000', demoPages: '/', demoReady: '120' };
 
 const toDraft = (p: DevTestProfile): Draft => ({
   image: p.image,
@@ -25,6 +32,9 @@ const toDraft = (p: DevTestProfile): Draft => ({
     .join('\n'),
   services: [...p.services],
   stepMinutes: String(p.stepMinutes),
+  ...(p.demo
+    ? { demoOn: true, demoCommand: p.demo.command, demoPort: String(p.demo.port), demoPages: p.demo.pages.join('\n'), demoReady: String(p.demo.readySeconds) }
+    : NO_DEMO),
 });
 
 /** How to test a repository (spec Part 28): image, set-up, steps, services. */
@@ -75,7 +85,7 @@ export function DevTestProfileForm({ repoId }: { repoId: string }) {
           )}
           <button
             className={`${btnGhostCls} px-3 py-2 text-sm`}
-            onClick={() => setD({ image: 'python:3.12-slim', setup: 'pip install --user -r requirements.txt', setupNetwork: true, steps: [{ name: 'Kiểm thử', command: 'python -m pytest' }], env: '', services: [], stepMinutes: String(DEV_TEST_LIMITS.defaultStepMinutes) })}
+            onClick={() => setD({ image: 'python:3.12-slim', setup: 'pip install --user -r requirements.txt', setupNetwork: true, steps: [{ name: 'Kiểm thử', command: 'python -m pytest' }], env: '', services: [], stepMinutes: String(DEV_TEST_LIMITS.defaultStepMinutes), ...NO_DEMO })}
           >
             Mẫu Python (pytest)
           </button>
@@ -95,7 +105,15 @@ export function DevTestProfileForm({ repoId }: { repoId: string }) {
           if (at < 1) return setError(`Biến "${line}" cần dạng TÊN=giá trị`);
           env[line.slice(0, at).trim()] = line.slice(at + 1);
         }
-        void save({ image: d.image, setup: d.setup.trim() || null, setupNetwork: d.setupNetwork, steps: d.steps, env, services: d.services, stepMinutes: Number(d.stepMinutes) });
+        const demo = d.demoOn
+          ? {
+              command: d.demoCommand,
+              port: Number(d.demoPort),
+              pages: d.demoPages.split('\n').map((l) => l.trim()).filter(Boolean),
+              readySeconds: Number(d.demoReady),
+            }
+          : null;
+        void save({ image: d.image, setup: d.setup.trim() || null, setupNetwork: d.setupNetwork, steps: d.steps, env, services: d.services, stepMinutes: Number(d.stepMinutes), demo });
       }}
     >
       <div className="grid gap-2 sm:grid-cols-2">
@@ -157,6 +175,39 @@ export function DevTestProfileForm({ repoId }: { repoId: string }) {
         Biến môi trường (mỗi dòng TÊN=giá trị; không phải secret: ai xem Studio cũng thấy)
         <textarea className={`${inputCls} font-mono`} rows={3} value={d.env} onChange={(e) => setD({ ...d, env: e.target.value })} placeholder={'NODE_ENV=test\nDATABASE_URL=postgres://test:test@postgres:5432/test'} />
       </label>
+      <fieldset className="grid gap-2 rounded border border-line p-3">
+        <legend className="px-1">Build DEMO và bản xem trước</legend>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={d.demoOn} onChange={(e) => setD({ ...d, demoOn: e.target.checked })} />
+          <span>
+            Sau khi các bước đạt, chạy thử ứng dụng đã build và chụp ảnh các trang, để người duyệt xem trước khi phát hành. Ứng dụng chạy trong sandbox, không có Internet;
+            lần đầu máy Code Runner tải thêm trình duyệt (khoảng 2 GB).
+          </span>
+        </label>
+        {d.demoOn && (
+          <>
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_7rem_9rem]">
+              <label className="grid gap-1">
+                Lệnh chạy ứng dụng
+                <input className={`${inputCls} font-mono`} required maxLength={2000} value={d.demoCommand} onChange={(e) => setD({ ...d, demoCommand: e.target.value })} placeholder="corepack pnpm start" />
+              </label>
+              <label className="grid gap-1">
+                Cổng
+                <input className={inputCls} type="number" required min={1024} max={65535} value={d.demoPort} onChange={(e) => setD({ ...d, demoPort: e.target.value })} />
+              </label>
+              <label className="grid gap-1">
+                Chờ tối đa (giây)
+                <input className={inputCls} type="number" required min={10} max={DEV_TEST_LIMITS.demoMaxReadySeconds} value={d.demoReady} onChange={(e) => setD({ ...d, demoReady: e.target.value })} />
+              </label>
+            </div>
+            <label className="grid gap-1">
+              Các trang cần chụp (mỗi dòng một đường dẫn, tối đa {DEV_TEST_LIMITS.demoMaxPages})
+              <textarea className={`${inputCls} font-mono`} rows={3} required value={d.demoPages} onChange={(e) => setD({ ...d, demoPages: e.target.value })} placeholder={'/\n/login'} />
+            </label>
+            <p className="text-xs text-muted">Ứng dụng nhận cổng qua biến PORT và phải nghe trên mọi địa chỉ (0.0.0.0).</p>
+          </>
+        )}
+      </fieldset>
       {error && <Notice kind="error">{error}</Notice>}
       {ok && <Notice kind="ok">{ok}</Notice>}
       <div className="flex flex-wrap gap-2">

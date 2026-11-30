@@ -1,6 +1,6 @@
 import { DEV_TEST_PROFILE_NODE, type DevTestStepResult } from '@maris/contracts';
 import { coderSystemPrompt, parseAction } from './coding-rules';
-import { jobTimeoutSec, parseErrors, runErrors, runStatus, testSummary } from './test-rules';
+import { demoErrors, jobTimeoutSec, parseErrors, runErrors, runStatus, testSummary } from './test-rules';
 
 const step = (name: string, exitCode: number | null, output = '', extra: Partial<DevTestStepResult> = {}): DevTestStepResult => ({
   name,
@@ -131,5 +131,35 @@ describe('Test Center rules', () => {
     expect(coderSystemPrompt({ ...base, canTest: true })).toContain('"action": "test"');
     expect(coderSystemPrompt({ ...base, canTest: false })).not.toContain('"action": "test"');
     expect(coderSystemPrompt(base)).toContain('Bạn không chạy lệnh');
+  });
+});
+
+describe('Build DEMO', () => {
+  const st = (phase: DevTestStepResult['phase'], exitCode: number | null): DevTestStepResult => ({
+    name: phase,
+    phase,
+    exitCode,
+    timedOut: false,
+    skipped: false,
+    durationMs: 1,
+    output: '',
+    truncated: false,
+  });
+  it('fails the run when the DEMO fails, like a step', () => {
+    expect(runStatus([st('step', 0), st('demo', 1)])).toBe('failed');
+    expect(runStatus([st('step', 0), st('demo', 0)])).toBe('passed');
+  });
+  it('reads each broken page as an error', () => {
+    const out = 'Ứng dụng đã chạy\n/: 200\n/a: 500\n/b: - (ECONNREFUSED)\n/c: 200 (Không chụp được trang)\n--- Nhật ký ứng dụng ---\n/x: 999 nope';
+    expect(demoErrors('Build DEMO', out).map((e) => [e.code, e.message])).toEqual([
+      ['HTTP_500', 'Trang /a: HTTP 500'],
+      ['DEMO_PAGE', 'Trang /b: không trả lời (ECONNREFUSED)'],
+      ['HTTP_200', 'Trang /c: HTTP 200 (Không chụp được trang)'],
+    ]);
+    expect(demoErrors('Build DEMO', 'Ứng dụng không trả lời sau 120 giây (ECONNREFUSED)')[0]).toMatchObject({ code: 'DEMO_NOT_READY', kind: 'runtime' });
+  });
+  it('gives the DEMO time on top of the steps', () => {
+    const base = { ...DEV_TEST_PROFILE_NODE, setup: null, steps: [{ name: 'a', command: 'a' }], stepMinutes: 10 };
+    expect(jobTimeoutSec({ ...base, demo: { command: 'x', port: 3000, pages: ['/', '/a'], readySeconds: 60 } }) - jobTimeoutSec(base)).toBe(1800 + 60 + 240);
   });
 });

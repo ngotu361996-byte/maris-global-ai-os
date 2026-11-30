@@ -9,6 +9,7 @@ const noFiles = {
   upload: () => Promise.reject(new Error('không gửi tệp')),
   downloadTo: () => Promise.reject(new Error('không có tệp')),
   uploadFile: () => Promise.reject(new Error('không gửi tệp')),
+  uploadPreview: () => Promise.reject(new Error('không gửi ảnh')),
 };
 
 test('parses nvidia-smi output, keeping unreadable values as null', () => {
@@ -659,6 +660,7 @@ test('a test run unpacks the snapshot, runs the steps in Docker and stops at the
         copyFileSync(tgz, dest);
         return statSync(dest).size;
       },
+      uploadPreview: () => Promise.reject(new Error('không có bản DEMO')),
     },
   );
   const [prep, run, net, skipped] = r.steps;
@@ -672,4 +674,91 @@ test('a test run unpacks the snapshot, runs the steps in Docker and stops at the
   // Nothing is left behind.
   const left = execFileSync('docker', ['volume', 'ls', '-q', '--filter', 'name=maris-test-']).toString().trim();
   assert.equal(left, '');
+});
+
+test('Build DEMO: the app runs in the sandbox, the browser reaches only the app, as nobody', async () => {
+  const { runNames, demoAppArgs, demoShotArgs, readDemoResult, DEMO_HOST } = await import('./devtest');
+  const { devTestProfileSchema, DEV_DEMO_BROWSER_IMAGE } = await import('@maris/contracts');
+  const n = runNames('d48');
+  const p = devTestProfileSchema.parse({
+    image: 'node:22',
+    steps: [{ name: 'Build', command: 'corepack pnpm build' }],
+    demo: { command: 'corepack pnpm start', port: 3000, pages: ['/', '/login', '/'] },
+  });
+  assert.deepEqual(p.demo!.pages, ['/', '/login'], 'pages are kept once');
+  assert.equal(p.demo!.readySeconds, 120);
+  const pair = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const app = demoAppArgs(n, p, p.demo!);
+  assert.ok(app.includes('-d') && !app.includes('--rm'));
+  assert.equal(pair(app, '--network'), n.network, 'internal network only');
+  assert.equal(pair(app, '--network-alias'), DEMO_HOST);
+  assert.ok(app.includes('--read-only') && pair(app, '--cap-drop') === 'ALL' && pair(app, '--user') === '65534:65534');
+  assert.ok(app.includes('PORT=3000'));
+  assert.ok(!app.includes('-p') && !app.includes('--publish'), 'the app is not reachable from this machine');
+  assert.deepEqual(app.slice(-3), ['node:22', '-c', 'corepack pnpm start']);
+  const shot = demoShotArgs(n, p.demo!);
+  assert.equal(pair(shot, '--network'), n.network);
+  assert.equal(pair(shot, '--user'), '65534:65534');
+  assert.equal(pair(shot, '--cap-drop'), 'ALL');
+  assert.ok(shot.includes('--read-only'));
+  assert.deepEqual(shot.filter((_, i) => shot[i - 1] === '-v'), [`${n.shots}:/shots`]);
+  assert.ok(shot.includes(DEV_DEMO_BROWSER_IMAGE));
+  assert.ok(shot.includes('DEMO_BASE=http://app:3000'));
+  // Only pages of the profile are believed, and an error page is not ok.
+  const pages = readDemoResult(
+    JSON.stringify({ pages: [{ index: 0, page: '/', status: 200, ok: true, error: null }, { index: 1, page: '/login', status: 500, ok: true }, { index: 5, page: '/x', ok: true }] }),
+    p.demo!,
+  );
+  assert.deepEqual(pages.map((x) => [x.page, x.status, x.ok]), [['/', 200, true], ['/login', 500, false]]);
+  assert.deepEqual(readDemoResult('not json', p.demo!).map((x) => x.ok), [false, false]);
+});
+
+test('Build DEMO starts the built app and sends a screenshot of each page', async (t) => {
+  const { dockerAvailable } = await import('./sandbox');
+  if (!(await dockerAvailable())) return t.skip('Docker không chạy trên máy này');
+  const { execFileSync } = await import('node:child_process');
+  const { DEV_DEMO_BROWSER_IMAGE, devTestProfileSchema } = await import('@maris/contracts');
+  for (const image of ['node:22-alpine', DEV_DEMO_BROWSER_IMAGE])
+    if (!execFileSync('docker', ['images', '-q', image]).toString().trim()) return t.skip(`Chưa có ảnh ${image}`);
+  const { mkdtempSync, writeFileSync, copyFileSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { runDevTest } = await import('./devtest');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-demo-'));
+  writeFileSync(
+    join(dir, 'server.js'),
+    "require('http').createServer((q, s) => { s.writeHead(q.url === '/broken' ? 500 : 200, { 'content-type': 'text/html' }); s.end('<h1>MARIS DEMO ' + q.url + '</h1>'); }).listen(Number(process.env.PORT), process.env.HOST);\n",
+  );
+  const tgz = join(tmpdir(), `${Date.now()}-demo.tar.gz`);
+  execFileSync('tar', ['-czf', tgz, '-C', dir, '.']);
+  const profile = devTestProfileSchema.parse({
+    image: 'node:22-alpine',
+    steps: [{ name: 'build', command: 'node --check server.js' }],
+    stepMinutes: 1,
+    demo: { command: 'node server.js', port: 4321, pages: ['/', '/broken'], readySeconds: 30 },
+  });
+  const sent: { index: number; size: number; png: boolean }[] = [];
+  const r = await runDevTest(
+    { runId: '00000000-0000-0000-0000-000000000000', profile },
+    {
+      signal: new AbortController().signal,
+      report: () => undefined,
+      downloadWorkspace: async (dest) => {
+        copyFileSync(tgz, dest);
+        return statSync(dest).size;
+      },
+      uploadPreview: async (index, data) => {
+        sent.push({ index, size: data.length, png: data.subarray(1, 4).toString() === 'PNG' });
+      },
+    },
+  );
+  const demo = r.steps.at(-1)!;
+  assert.equal(demo.phase, 'demo');
+  assert.equal(demo.exitCode, 1, 'a page answering 500 fails the DEMO');
+  assert.deepEqual(r.demo!.map((x) => [x.page, x.status, x.ok]), [['/', 200, true], ['/broken', 500, false]]);
+  assert.deepEqual(sent.map((x) => [x.index, x.png]), [[0, true], [1, true]]);
+  assert.ok(sent.every((x) => x.size > 1000));
+  const left = execFileSync('docker', ['ps', '-aq', '--filter', 'name=maris-test-']).toString().trim();
+  assert.equal(left, '', 'containers are removed');
+  assert.equal(execFileSync('docker', ['volume', 'ls', '-q', '--filter', 'name=maris-test-']).toString().trim(), '');
 });

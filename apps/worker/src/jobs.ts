@@ -20,6 +20,7 @@ import {
   finishJob,
   jobProgress,
   ServerError,
+  uploadDemoPreview,
   uploadJobOutput,
   uploadJobOutputFile,
 } from './client';
@@ -60,6 +61,8 @@ export interface JobContext {
     fileName: string,
     file: string,
   ): Promise<{ itemId: string }>;
+  /** Sends one DEMO screenshot of this dev.test job. */
+  uploadPreview(index: number, data: Buffer): Promise<void>;
 }
 
 export class JobError extends Error {
@@ -242,6 +245,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         signal: ctx.signal,
         report: ctx.report,
         downloadWorkspace: (dest, maxBytes) => ctx.downloadTo({ workspace: true }, dest, maxBytes),
+        uploadPreview: (index, data) => ctx.uploadPreview(index, data),
       });
     } catch (e) {
       if (e instanceof DevTestCancelled || ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
@@ -588,6 +592,8 @@ export class JobRunner {
             file,
             controller.signal,
           ),
+        uploadPreview: (index, data) =>
+          uploadDemoPreview(this.server, this.token, job.id, index, data, controller.signal),
         upload: (preset, fileName, data) =>
           uploadJobOutput(
             this.server,

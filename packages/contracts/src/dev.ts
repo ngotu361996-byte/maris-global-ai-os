@@ -333,7 +333,35 @@ export const DEV_TEST_LIMITS = {
   outputTotalBytes: 48 * 1024,
   snapshotMaxBytes: 300 * 1024 * 1024,
   maxErrors: 100,
+  /** Build DEMO: pages shot per run, and the size of one screenshot. */
+  demoMaxPages: 8,
+  demoImageMaxBytes: 5 * 1024 * 1024,
+  demoMaxReadySeconds: 600,
 } as const;
+
+/**
+ * Build DEMO (spec Part 30, steps 14 and 15): after the steps pass, the Code Runner starts the
+ * built application in its sandbox (no Internet) and a headless browser in another container takes
+ * a screenshot of each page, for the people who approve the change.
+ */
+export const DEV_DEMO_BROWSER_IMAGE = 'mcr.microsoft.com/playwright:v1.49.1-noble';
+export const devDemoSchema = z
+  .object({
+    /** Starts the built application and keeps it running (e.g. "corepack pnpm start"). */
+    command: z.string().trim().min(1).max(2000),
+    /** The port it listens on, inside its container; also given to it as PORT. */
+    port: z.number().int().min(1024).max(65535),
+    /** Paths to show, e.g. "/" or "/login". */
+    pages: z
+      .array(z.string().trim().regex(/^\/[^\s#]{0,199}$/, 'Đường dẫn bắt đầu bằng /, không có khoảng trắng'))
+      .min(1, 'Cần ít nhất một trang')
+      .max(DEV_TEST_LIMITS.demoMaxPages)
+      .transform((p) => [...new Set(p)]),
+    /** How long the application may take to answer its first page. */
+    readySeconds: z.number().int().min(10).max(DEV_TEST_LIMITS.demoMaxReadySeconds).default(120),
+  })
+  .strict();
+export type DevDemo = z.infer<typeof devDemoSchema>;
 
 const envKey = z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/, 'Tên biến: chữ in hoa, số, _');
 
@@ -355,6 +383,8 @@ export const devTestProfileSchema = z
       .default([])
       .transform((s) => [...new Set(s)]),
     stepMinutes: z.number().int().min(1).max(DEV_TEST_LIMITS.maxStepMinutes).default(DEV_TEST_LIMITS.defaultStepMinutes),
+    /** Build DEMO after the steps pass; null: tests only. */
+    demo: devDemoSchema.nullable().default(null),
   })
   .strict();
 export type DevTestProfile = z.infer<typeof devTestProfileSchema>;
@@ -376,9 +406,22 @@ export const DEV_TEST_PROFILE_NODE: DevTestProfile = {
   env: { CI: 'true' },
   services: [],
   stepMinutes: DEV_TEST_LIMITS.defaultStepMinutes,
+  demo: null,
 };
 
-export type DevTestPhase = 'services' | 'setup' | 'step';
+export type DevTestPhase = 'services' | 'setup' | 'step' | 'demo';
+
+/** One page of a DEMO build. */
+export interface DevDemoPage {
+  index: number;
+  page: string;
+  /** HTTP status of the page, null when it did not answer. */
+  status: number | null;
+  ok: boolean;
+  error: string | null;
+  /** A screenshot was received (GET /dev/test-runs/:id/previews/:index). */
+  hasImage: boolean;
+}
 export interface DevTestStepResult {
   name: string;
   phase: DevTestPhase;
@@ -429,6 +472,8 @@ export interface DevTestRun {
   workerJobId: string | null;
   device: string | null;
   durationMs: number | null;
+  /** Build DEMO: one entry per page of the profile; null when the run had no DEMO. */
+  demo: DevDemoPage[] | null;
   createdBy: string;
   createdAt: string;
   finishedAt: string | null;

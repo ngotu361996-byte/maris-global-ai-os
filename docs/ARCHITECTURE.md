@@ -377,6 +377,16 @@ tiến trình, mạng `none` hoặc mạng nội bộ; chỉ bước cài đặt
 chia ngân sách 48 KB (bước lỗi đầu tiên được nhiều nhất) để vừa giới hạn kết quả 64 KB. Thao tác `test` của AI gọi `TestsService.start`
 rồi `wait` (cập nhật stage để việc không bị coi là mất), kết quả là `testSummary`.
 
+Build DEMO và bản xem trước (Sprint 48, Phần 30 bước 14–15): cấu hình kiểm thử có `demo` (lệnh chạy, cổng, tối đa 8 trang, thời gian chờ).
+Khi mọi bước đạt, `runDemo` (`devtest.ts`) tạo mạng `--internal` nếu chưa có, chạy ứng dụng bằng `demoAppArgs` (cùng sandbox như bước,
+`-d`, bí danh `app`, `PORT`), rồi container trình duyệt `demoShotArgs` (ảnh Playwright ghim phiên bản, `--user 65534`, `--read-only`,
+`--cap-drop ALL`, chỉ mạng nội bộ) chạy `DEMO_SHOT_SCRIPT`: chờ trang đầu trả lời, ghi mã HTTP từng trang, chụp bằng `headless_shell`
+vào ổ đĩa riêng, `docker cp` ra rồi gửi `POST /agent/jobs/:id/previews/:index` (chỉ thiết bị đang chạy đúng việc, PNG, ≤ 5 MB, trang có
+trong cấu hình, gửi lại giữ ảnh đầu). Ảnh nằm ở `FILE_STORAGE_DIR/dev-previews/<tenant>/<id>`, dòng `dev.test_previews` (RLS);
+kết quả từng trang ở `dev.test_runs.demo`. Bước `demo` lỗi làm lần chạy `failed` (`runStatus`), mỗi trang hỏng là một lỗi trong Error
+Center (`demoErrors`), và bản nâng cấp có thêm kiểm tra `demo`; Approval Center hiện ảnh qua `GET /dev/test-runs/:id/previews/:index`
+(`dev.read`, `Content-Security-Policy: sandbox`, `nosniff`).
+
 Tự nâng cấp và phát hành (`releases.service.ts`, `release-rules.ts`, Sprint 38): `DevService.freeze` chốt commit đầu của nhánh
 (phải sạch, không có việc AI đang chạy) cùng tree và `git diff base..head`; `classifyPath` xếp cấp từng file theo bảng quy tắc
 (quy tắc đầu khớp thắng, cơ chế phê duyệt luôn cấp 3), `scanSecrets` đọc dòng `+` của diff. Kiểm thử chỉ tính lần chạy có

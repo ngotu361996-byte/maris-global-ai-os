@@ -8,10 +8,12 @@ import {
   DEV_VERSION_RE,
   type DevCheckStatus,
   type DevRelease,
+  type DevTestRun,
   type DevUpgrade,
   type DevUpgradeLevel,
   type DevUpgradeStatus,
 } from '@maris/contracts';
+import { DemoPreview } from '@/components/DemoPreview';
 import { when } from '@/components/finance';
 import { btnCls, btnGhostCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -114,6 +116,7 @@ export function UpgradeView({ u, onChanged, compact }: { u: DevUpgrade; onChange
         <h3 className="text-sm font-semibold">Kiểm tra</h3>
         <CheckList u={u} />
       </section>
+      {u.testRunId && <UpgradeDemo runId={u.testRunId} />}
       {!compact && (
         <details className="rounded border border-line">
           <summary className="cursor-pointer px-2 py-1.5 text-sm">File thay đổi ({u.files.length})</summary>
@@ -278,4 +281,16 @@ export function DevSubmit({ wsId, uncommitted }: { wsId: string; uncommitted: nu
       )}
     </div>
   );
+}
+
+/** The DEMO build of exactly the code under review, when its test run made one (Part 30, step 15). */
+function UpgradeDemo({ runId }: { runId: string }) {
+  const [run, setRun] = useState<DevTestRun | null>(null);
+  useEffect(() => {
+    api<DevTestRun>(`/dev/test-runs/${runId}`)
+      .then(setRun)
+      .catch(() => setRun(null));
+  }, [runId]);
+  if (!run?.demo) return null;
+  return <DemoPreview runId={run.id} pages={run.demo} />;
 }

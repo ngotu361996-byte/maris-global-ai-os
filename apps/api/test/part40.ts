@@ -86,7 +86,12 @@ export const SCENARIOS: { n: number; name: string; proofs: Proof[] }[] = [
     { file: 'sprint35.e2e-spec.ts', test: 'commits as the person and pushes the workspace branch, never the default one' },
     { file: 'sprint36.e2e-spec.ts', test: 'codes through file actions only inside the workspace and logs every step' },
   ] },
-  { n: 22, name: 'Tạo bản DEMO', proofs: [{ file: 'sprint40.e2e-spec.ts', test: 'offers a licensed install what its channel and the rollout give it, signed' }] },
+  { n: 22, name: 'Tạo bản DEMO', proofs: [
+    { file: 'sprint48.e2e-spec.ts', test: 'shows the screenshots of each page with the change, and lets it be released' },
+    { file: 'sprint48.e2e-spec.ts', test: 'holds a change whose DEMO has a broken page, and lists the page as an error' },
+    { file: 'apps/worker/src/worker.test.ts', test: 'Build DEMO starts the built app and sends a screenshot of each page' },
+    { file: 'sprint40.e2e-spec.ts', test: 'offers a licensed install what its channel and the rollout give it, signed' },
+  ] },
   { n: 23, name: 'Kiểm tra chéo mã nguồn', proofs: [{ file: 'sprint36.e2e-spec.ts', test: 'lets a second AI check the change and send it back' }] },
   { n: 24, name: 'Phê duyệt Release', proofs: [
     { file: 'sprint38.e2e-spec.ts', test: 'holds a level 3 change for approval and tests on exactly that code, then rolls it back' },
