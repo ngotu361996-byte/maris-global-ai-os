@@ -30,6 +30,8 @@ export const tenants = identity.table('tenants', {
   createdBy: uuid('created_by'),
   deletedAt: ts('deleted_at'),
   version: integer('version').notNull().default(1),
+  /** Sample data for a DEMO (migration 0041): every screen shows a DEMO label. */
+  isDemo: boolean('is_demo').notNull().default(false),
 });
 
 export const users = identity.table('users', {
@@ -2307,3 +2309,19 @@ export const updateDownloads = updates.table('downloads', {
   readyBy: uuid('ready_by'),
   installedAt: ts('installed_at'),
 });
+
+// Sprint 49: DEMO and the owner's acceptance of each center (migration 0041).
+export const demoSchema = pgSchema('demo');
+export type AcceptanceStatus = 'pass' | 'fail' | 'skip';
+export const demoAcceptance = demoSchema.table(
+  'acceptance',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    center: text('center').notNull(),
+    status: text('status').$type<AcceptanceStatus>().notNull(),
+    note: text('note').notNull().default(''),
+    decidedBy: uuid('decided_by').notNull(),
+    decidedAt: ts('decided_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.center] })],
+);

@@ -74,7 +74,7 @@ export class AuthController {
     @Body(new ZodPipe(createTenantRequestSchema)) body: CreateTenantRequest,
     @Req() req: Request,
   ): Promise<TenantResponse> {
-    return this.auth.createTenant(user, body.name, client(req));
+    return this.auth.createTenant(user, body.name, client(req), body.demo);
   }
 
   @Post('mfa/totp/setup')

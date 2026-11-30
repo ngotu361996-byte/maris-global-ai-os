@@ -34,3 +34,4 @@ export * from './dashboard';
 export * from './dev';
 export * from './license';
 export * from './updates';
+export * from './demo';

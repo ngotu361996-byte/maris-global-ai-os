@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 48, Build DEMO và bản xem trước)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 49, bản cài DEMO và nghiệm thu 40 trung tâm)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -16,7 +16,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 48,
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
-| 13. DEMO | Sprint 48 (Build DEMO và bản xem trước) chờ merge; còn bản cài DEMO có dữ liệu mẫu (S49), tài liệu bàn giao và nghiệm thu (S50) |
+| 13. DEMO | Sprint 48 đã merge; Sprint 49 (bản cài DEMO có dữ liệu mẫu, trang nghiệm thu) chờ merge; còn tài liệu bàn giao và báo cáo (S50) |
 | 14. Release | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -138,7 +138,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 48,
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 48 – Build DEMO và bản xem trước (Giai đoạn 13)
+## Sprint 49 – Bản cài DEMO và nghiệm thu 40 trung tâm (Giai đoạn 13)
+
+- Migration `0041`: cột `identity.tenants.is_demo`, schema `demo` với bảng `acceptance` (một kết quả mỗi trung tâm M01–M40, RLS theo tenant), quyền `acceptance.manage` (chủ, quản trị). Quyền này thuộc phần lõi, mở với mọi bản quyền
+- Doanh nghiệp DEMO: `POST /auth/tenants` nhận `demo: true`; `/auth/me` và `/tenants/current` trả `isDemo`. Mọi màn hình của doanh nghiệp DEMO có dải "DEMO – dữ liệu mẫu", ô chọn doanh nghiệp ghi `[DEMO]`
+- Nạp dữ liệu mẫu: `pnpm demo:seed` (máy phát triển) hoặc `maris.sh demo-seed` (máy chủ). Đăng nhập bằng tài khoản có sẵn, tạo doanh nghiệp "MARIS DEMO" rồi nạp qua API (cùng kiểm tra, quyền và audit như làm tay): 34 AI Agent, Skill và Workflow mẫu, 6 khách hàng có ghi chú, 2 thư mục và 4 nội dung (1 bài chờ duyệt), 4 khoản chi phí cố định tháng này, dự án với 3 ghi nhớ AI, 1 việc chờ duyệt. Không bịa doanh thu, đơn hàng, quảng cáo hay số liệu kênh: các phần đó có khi kết nối thật. Chạy lại thì báo đã có; `--again` tạo thêm một bản
+- Trang `/acceptance` "Nghiệm thu DEMO": 40 trung tâm của Phần 05, mỗi trung tâm có màn hình để mở, gợi ý cần thử, và điều kiện (AI Provider, tài khoản Meta, Google, TikTok, kênh YouTube, website, cửa hàng, tài khoản quảng cáo, máy Worker, Code Runner, kho mã) đọc từ kết nối thật của doanh nghiệp; thiếu thì ghi "chưa kích hoạt" kèm đường dẫn tới chỗ kết nối. Chủ hoặc quản trị ghi Đạt, Chưa đạt (bắt buộc ghi lý do) hoặc Bỏ qua kèm ghi chú; mỗi lần ghi có audit `demo.acceptance_recorded`. API: `GET /demo/acceptance` (`tenant.read`), `PUT /demo/acceptance/:center` (`acceptance.manage`)
+- Trang `/audit` "Nhật ký kiểm toán" (M40): xem nhật ký mới nhất trước, nút kiểm tra chuỗi mã băm
+- Hướng dẫn: `docs/DEMO.md`
+- Giới hạn: danh sách 40 trung tâm và điều kiện nằm trong mã (`packages/contracts/src/demo.ts`), chưa sửa được trên giao diện; trung tâm M11, M12, M14, M15, M30 không có màn hình riêng mà dùng Kho thành phẩm; M29 (hạn mức API) xem trong Trung tâm Meta và Google; dữ liệu mẫu không có ảnh, video
+
+## Sprint 48 – Build DEMO và bản xem trước (Giai đoạn 13, đã merge)
 
 - Migration `0040`: cột `dev.test_runs.demo`, bảng `dev.test_previews` (ảnh chụp, RLS theo tenant)
 - Cấu hình kiểm thử của kho có thêm "Build DEMO": lệnh chạy ứng dụng, cổng, tối đa 8 trang cần chụp, thời gian chờ. Sau khi các bước đạt, máy Code Runner chạy ứng dụng đã build trong sandbox (không Internet) và một trình duyệt Chromium không giao diện, trong container riêng chỉ thấy ứng dụng, chụp từng trang (Phần 30 bước 14–15)

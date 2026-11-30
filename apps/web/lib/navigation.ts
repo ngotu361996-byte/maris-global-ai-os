@@ -6,7 +6,7 @@ export interface NavItem {
 }
 
 export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  { title: 'Điều hành', items: [{ code: 'M01', name: 'Tổng quan', href: '/' }, { code: 'M02', name: 'AI Tổng điều hành', href: '/command' }, { code: 'M07', name: 'Giao việc', href: '/tasks' }] },
+  { title: 'Điều hành', items: [{ code: 'M01', name: 'Tổng quan', href: '/' }, { code: 'DEMO-NT', name: 'Nghiệm thu DEMO', href: '/acceptance' }, { code: 'M02', name: 'AI Tổng điều hành', href: '/command' }, { code: 'M07', name: 'Giao việc', href: '/tasks' }] },
   { title: 'AI', items: [{ code: 'M03', name: 'Chat AI', href: '/chat' }, { code: 'M03-HD', name: 'Hội đồng AI', href: '/council' }, { code: 'M04', name: 'AI Provider', href: '/ai' }, { code: 'M05', name: 'AI Agent', href: '/agents' }, { code: 'M05-SK', name: 'Skill', href: '/skills' }, { code: 'M34', name: 'Trung tâm Plugin', href: '/plugins' }, { code: 'M06', name: 'Bộ nhớ và kiến thức', href: '/memory' }] },
   { title: 'Nội dung', items: [{ code: 'M09', name: 'Kho nội dung gốc', href: '/content' }, { code: 'M10', name: 'Kho thành phẩm', href: '/content/items' }, { code: 'M16', name: 'Lịch xuất bản', href: '/calendar' }, { code: 'M11', name: 'Video AI' }] },
   { title: 'Kênh', items: [{ code: 'M17', name: 'Meta', href: '/meta' }, { code: 'M18', name: 'Google', href: '/google' }, { code: 'M19', name: 'TikTok', href: '/tiktok' }, { code: 'M20', name: 'YouTube', href: '/youtube' }, { code: 'M21', name: 'Website và SEO', href: '/website' }] },
@@ -20,6 +20,7 @@ export const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { code: 'SYS-M', name: 'Thành viên', href: '/members' },
       { code: 'SYS-S', name: 'Secret Vault', href: '/secrets' },
+      { code: 'M40', name: 'Nhật ký kiểm toán', href: '/audit' },
       { code: 'SYS-L', name: 'Bản quyền', href: '/license' },
       { code: 'SYS-LI', name: 'Cấp bản quyền', href: '/license/issue' },
       { code: 'SYS-U', name: 'Cập nhật phần mềm', href: '/updates' },

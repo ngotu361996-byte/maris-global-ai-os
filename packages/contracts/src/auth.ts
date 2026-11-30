@@ -23,7 +23,11 @@ export const loginRequestSchema = z.object({
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 /** A signed-in person starts another tenant and becomes its Owner (spec Part 40, scenario 1). */
-export const createTenantRequestSchema = z.object({ name: z.string().trim().min(1).max(120) });
+export const createTenantRequestSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  /** A DEMO tenant for sample data (Sprint 49): every screen shows a DEMO label. */
+  demo: z.boolean().default(false),
+});
 export type CreateTenantRequest = z.infer<typeof createTenantRequestSchema>;
 
 export const totpVerifyRequestSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
@@ -38,6 +42,8 @@ export interface MembershipSummary {
   tenantId: string;
   tenantName: string;
   role: string;
+  /** Sample data for a DEMO (Sprint 49). */
+  isDemo: boolean;
 }
 
 export interface MeResponse {

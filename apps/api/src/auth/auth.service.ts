@@ -89,7 +89,7 @@ export class AuthService {
   }
 
   /** A new tenant with the built-in roles; its creator is the Owner. At most MAX_OWNED per person. */
-  async createTenant(user: AuthUser, name: string, client: ClientInfo): Promise<TenantResponse> {
+  async createTenant(user: AuthUser, name: string, client: ClientInfo, demo = false): Promise<TenantResponse> {
     // The tenants this person can see (RLS: their memberships) and started themselves.
     const owned = await this.db.withContext({ userId: user.id }, (tx) =>
       tx
@@ -102,7 +102,7 @@ export class AuthService {
       if (owned.length >= MAX_OWNED_TENANTS) {
         throw new ConflictException({ code: 'TENANT_LIMIT', message: `Mỗi người tạo được tối đa ${MAX_OWNED_TENANTS} doanh nghiệp` });
       }
-      const [t] = await tx.insert(tenants).values({ id: tenantId, name, slug: slugify(name), createdBy: user.id }).returning();
+      const [t] = await tx.insert(tenants).values({ id: tenantId, name, slug: slugify(name), createdBy: user.id, isDemo: demo }).returning();
       const ownerRoleId = await this.createBuiltinRoles(tx, tenantId);
       await tx.insert(tenantMembers).values({ tenantId, userId: user.id, roleId: ownerRoleId, createdBy: user.id });
       await this.audit.append(tx, {
@@ -111,7 +111,7 @@ export class AuthService {
         action: 'tenant.created',
         targetType: 'tenant',
         targetId: tenantId,
-        metadata: { name, via: 'self-service' },
+        metadata: { name, via: 'self-service', demo },
         ip: client.ip,
       });
       await this.audit.append(tx, {
@@ -123,7 +123,7 @@ export class AuthService {
         metadata: { role: 'owner' },
         ip: client.ip,
       });
-      return { id: t!.id, name: t!.name, slug: t!.slug, createdAt: t!.createdAt.toISOString() };
+      return { id: t!.id, name: t!.name, slug: t!.slug, createdAt: t!.createdAt.toISOString(), isDemo: t!.isDemo };
     });
   }
 
@@ -187,7 +187,7 @@ export class AuthService {
       const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
       if (!user) throw new UnauthorizedException({ code: 'SESSION_INVALID', message: 'Phiên không hợp lệ' });
       const memberships = await tx
-        .select({ tenantId: tenants.id, tenantName: tenants.name, role: roles.key })
+        .select({ tenantId: tenants.id, tenantName: tenants.name, role: roles.key, isDemo: tenants.isDemo })
         .from(tenantMembers)
         .innerJoin(tenants, eq(tenants.id, tenantMembers.tenantId))
         .innerJoin(roles, eq(roles.id, tenantMembers.roleId))
