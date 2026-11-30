@@ -6,7 +6,7 @@ import { workflowManifestSchema, type WorkflowManifest } from './workflows';
 /** Format tag of a plugin file. */
 export const PLUGIN_FORMAT = 'maris.plugin/v1';
 /** The MARIS version plugins are checked against (`compatibility.maris`). */
-export const MARIS_VERSION = '0.12.0';
+export const MARIS_VERSION = '1.0.0';
 /** Text that a publisher key signs: this prefix and the manifest checksum. */
 export const PLUGIN_SIGNATURE_PREFIX = 'maris.plugin/v1:';
 

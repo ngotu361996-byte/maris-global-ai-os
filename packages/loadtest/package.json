@@ -1,6 +1,6 @@
 {
   "name": "@maris/loadtest",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "MARIS load test: simulated tenants against a test install (spec Part 40).",
   "main": "dist/index.js",

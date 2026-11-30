@@ -1,6 +1,6 @@
 {
   "name": "@maris/desktop",
-  "version": "0.43.0",
+  "version": "1.0.0",
   "private": true,
   "description": "MARIS Desktop Pro (Tauri): build on Windows with `pnpm --filter @maris/desktop bundle`.",
   "scripts": {

@@ -45,6 +45,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: One version in every part (scripts/version.mjs)
+        run: pnpm version:check
       - name: Create runtime database role
         run: psql postgres://maris:maris_dev@localhost:5432/maris -f infra/postgres-init.sql
       - run: pnpm build
@@ -85,6 +87,13 @@ jobs:
           test -s "$(ls -d "$RUNNER_TEMP"/maris/backups/*/ | head -n1)database.dump"
       # Recovery test (spec Part 39–40): restore, damaged backup, update and rollback, a broken update,
       # an update cut off midway, a lost machine rebuilt from a backup. Deletes this install at the end.
+      - name: Server package file (deploy/package.sh)
+        run: |
+          f=$(deploy/package.sh "$RUNNER_TEMP/release")
+          tar -tzf "$f" >"$RUNNER_TEMP/package-files.txt"
+          grep -qx './deploy/maris.sh' "$RUNNER_TEMP/package-files.txt"
+          if grep -E '(^|/)(\.env|node_modules)(/|$)' "$RUNNER_TEMP/package-files.txt"; then echo "gói chứa tệp không được có"; exit 1; fi
+          (cd "$RUNNER_TEMP/release" && sha256sum -c SHA256SUMS-server-*.txt)
       - name: Recovery test
         run: deploy/test-recovery.sh "$RUNNER_TEMP/maris" 8080 "$GITHUB_STEP_SUMMARY"
       - name: Worker image

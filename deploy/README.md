@@ -58,6 +58,12 @@ Quay về bản trước sau khi đã cập nhật xong: `maris.sh rollback` (kh
 
 Cập nhật bị ngắt giữa chừng (mất điện, tắt cửa sổ): `maris.sh status` báo, `start`, `update`, `backup` từ chối chạy, và `maris.sh recover` đưa về bản cũ với dữ liệu lúc trước khi cập nhật.
 
+## Dựng gói máy chủ
+
+Người làm phát hành: `deploy/package.sh [thư mục ra] [commit]` tạo `maris-server-<phiên bản>.tar.gz` và `SHA256SUMS-server-<phiên bản>.txt`
+từ mã đã commit (không có `.env`, `node_modules`, dữ liệu). Cùng commit cho ra cùng tệp. Phát hành đầy đủ:
+[docs/RELEASE_CHECKLIST.md](../docs/RELEASE_CHECKLIST.md).
+
 ## Image
 
 `deploy/Dockerfile` có ba image, đều chạy bằng người dùng không phải root:

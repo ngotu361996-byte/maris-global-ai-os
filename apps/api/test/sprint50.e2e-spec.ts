@@ -84,6 +84,7 @@ describe('Sprint 50 (e2e): handover documents', () => {
       'docs/ADMIN_GUIDE.md',
       'docs/DEVELOPER_GUIDE.md',
       'docs/RELEASE_NOTES.md',
+      'docs/RELEASE_CHECKLIST.md',
       'docs/ROADMAP.md',
       'docs/DEMO.md',
       'docs/phases/phase-13-demo.md',

@@ -25,7 +25,7 @@ docs/             Kiến trúc, ADR, hướng dẫn, tài liệu bàn giao
 - [Hướng dẫn sử dụng](docs/USER_GUIDE.md), [Hướng dẫn quản trị](docs/ADMIN_GUIDE.md), [Hướng dẫn lập trình](docs/DEVELOPER_GUIDE.md)
 - [Bản DEMO để nghiệm thu](docs/DEMO.md)
 - [Kiến trúc](docs/ARCHITECTURE.md), [Sơ đồ hệ thống](docs/SYSTEM_DIAGRAM.md), [API](docs/API.md), [Database Schema](docs/DATABASE.md)
-- [Release Notes](docs/RELEASE_NOTES.md), [Lộ trình](docs/ROADMAP.md)
+- [Release Notes](docs/RELEASE_NOTES.md), [Phát hành](docs/RELEASE_CHECKLIST.md), [Lộ trình](docs/ROADMAP.md)
 
 ## Chạy trên Windows (Development)
 
