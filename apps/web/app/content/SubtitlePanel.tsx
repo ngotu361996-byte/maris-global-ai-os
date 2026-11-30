@@ -354,6 +354,9 @@ export function SubtitlePanel({
                 {s.updatedByName ? ` · sửa bởi ${s.updatedByName}` : ''}
               </p>
               <p>{statusText(s)}</p>
+              {s.status === 'ready' && s.errorMessage && (
+                <p className="text-amber-700">{s.errorMessage}</p>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {s.status === 'ready' && (
                   <>

@@ -163,6 +163,10 @@ const SUBTITLE_FONT_SIZE: Record<SubtitleStyle['size'], number> = {
   large: 24,
 };
 
+
+/** libass alignment (numeric keypad): bottom, middle and top centre. */
+const SUBTITLE_ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
+
 /**
  * The subtitles filter. libass sizes text against the frame height (288 units), so on a tall frame
  * the size is scaled down to the width, to fit the same number of words on a line.
@@ -180,7 +184,7 @@ export function subtitleFilter(style: SubtitleStyle, width: number, height: numb
     'BorderStyle=1',
     'Outline=1.6',
     'Shadow=0',
-    `Alignment=${style.position === 'top' ? 8 : 2}`,
+    `Alignment=${SUBTITLE_ALIGNMENT[style.position]}`,
     'MarginV=16',
   ].join(',');
   return `subtitles=${SUBTITLE_FILE}:charenc=UTF-8:force_style='${force}'`;

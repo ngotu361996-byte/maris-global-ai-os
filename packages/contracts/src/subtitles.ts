@@ -59,9 +59,10 @@ export const SUBTITLE_SIZE_LABEL: Record<(typeof SUBTITLE_SIZES)[number], string
   medium: 'Vừa',
   large: 'Lớn',
 };
-export const SUBTITLE_POSITIONS = ['bottom', 'top'] as const;
+export const SUBTITLE_POSITIONS = ['bottom', 'middle', 'top'] as const;
 export const SUBTITLE_POSITION_LABEL: Record<(typeof SUBTITLE_POSITIONS)[number], string> = {
   bottom: 'Dưới',
+  middle: 'Giữa',
   top: 'Trên',
 };
 export const subtitleStyleSchema = z

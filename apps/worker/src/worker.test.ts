@@ -924,6 +924,7 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
   );
   const tall = subtitleFilter({ size: 'medium', position: 'top' }, 1080, 1920);
   assert.match(tall, /FontSize=10,.*Alignment=8/);
+  assert.match(subtitleFilter({ size: 'large', position: 'middle' }, 1920, 1080), /Alignment=5,/);
   const input = {
     assetId: '00000000-0000-4000-8000-000000000001',
     logoAssetId: null,

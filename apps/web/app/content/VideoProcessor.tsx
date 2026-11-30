@@ -83,10 +83,22 @@ export function VideoProcessor({
     api<ItemResponse[]>('/content/items?kind=audio&limit=200')
       .then(setVoices)
       .catch(() => {});
-    api<SubtitlesResponse>(`/content/assets/${asset.id}/subtitles`)
-      .then((r) => setSubtitles(r.subtitles.filter((x) => x.status === 'ready')))
-      .catch(() => {});
-  }, [load, asset.id]);
+  }, [load]);
+
+  // Subtitles become ready while this page is open (speech, AI translation): read them again
+  // now and then, and whenever the list is opened.
+  const loadSubtitles = useCallback(
+    () =>
+      api<SubtitlesResponse>(`/content/assets/${asset.id}/subtitles`)
+        .then((r) => setSubtitles(r.subtitles.filter((x) => x.status === 'ready')))
+        .catch(() => {}),
+    [asset.id],
+  );
+  useEffect(() => {
+    void loadSubtitles();
+    const t = setInterval(() => void loadSubtitles(), 10_000);
+    return () => clearInterval(t);
+  }, [loadSubtitles]);
 
   const active = data?.jobs.some((j) => j.status === 'queued' || j.status === 'running');
   useEffect(() => {
@@ -352,7 +364,12 @@ export function VideoProcessor({
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
               In phụ đề lên video
-              <select className={inputCls} value={subtitleId} onChange={(e) => setSubtitleId(e.target.value)}>
+              <select
+                className={inputCls}
+                value={subtitleId}
+                onFocus={() => void loadSubtitles()}
+                onChange={(e) => setSubtitleId(e.target.value)}
+              >
                 <option value="">Không in phụ đề</option>
                 {subtitles.map((x) => (
                   <option key={x.id} value={x.id}>
