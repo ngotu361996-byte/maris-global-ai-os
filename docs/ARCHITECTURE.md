@@ -438,6 +438,23 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 
 - `installers/windows/worker.nsi` (NSIS, một script, `VARIANT` = worker, gpu, code_runner) gói `node/node.exe`, `app/` (Worker `dist` + `node_modules` cài bằng `npm --os=win32 --cpu=x64`, `@maris/contracts` chép từ `dist`) và `maris-worker.cmd`. Cài vào `%LOCALAPPDATA%\Programs`, khóa HKCU; ghép nối gọi chính `cli.js pair` nên khóa thiết bị vẫn ở `~/.maris-worker` như khi chạy từ mã nguồn.
 
+## Media AI: sửa ảnh bằng AI (Sprint 52)
+
+- Kế hoạch chỉnh sửa (`content.edit_plans`, RLS theo tenant): một ảnh của kho nội dung gốc, danh sách bước là skill cố định
+  (`editStepsSchema` trong `contracts/src/worker-jobs.ts`: `img.remove_bg`, `img.upscale`, `img.background`, `img.resize_platform`;
+  mỗi skill một lần, đổi cỡ phải là bước cuối), định dạng ra. Công thức có sẵn ở `EDIT_RECIPE_INFO` (`contracts/src/media-ai.ts`).
+- Luồng: tạo kế hoạch (`content.manage`, ảnh phải dùng được như xử lý ảnh) → việc `media.ai.image` với `preview: true` (ảnh thu về
+  cạnh dài 512 px, không phóng to) → Worker gửi `POST agent/jobs/:id/edit-result?stage=preview`, lưu ở
+  `FILE_STORAGE_DIR/edit-previews`, kế hoạch sang `ready` → duyệt (`content.approve`) tạo việc đầy đủ → `stage=final` thành mục ảnh
+  bản nháp (nguồn là ảnh gốc, ghi việc Worker), kế hoạch `done`. Từ chối cần lý do và dừng việc xem trước đang chờ. Việc lỗi thì
+  làm lại xem trước, hoặc duyệt lại để chạy lại bản đầy đủ. Mỗi bước có audit `content.edit_plan.*` trong cùng transaction.
+- `media.ai.image` là việc nội bộ (chỉ tạo từ kế hoạch), Worker chỉ tải được đúng ảnh gốc của việc đó, và chỉ máy báo khả năng
+  `media.ai.image` (Docker chạy, có ảnh `maris/media-ai:<phiên bản>`, gói mô hình đã kiểm SHA-256) mới nhận.
+- Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
+  hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
+  --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `selftest`.
+- CI job `media-ai` dựng ảnh, chạy `selftest`, tải gói mô hình thật và chạy cả hai thao tác trên một ảnh mẫu.
+
 ## Kiểm thử bảo mật (Giai đoạn 12)
 
 - `apps/api/test/sprint44.e2e-spec.ts` đọc bảng route từ metadata của Nest (`ModulesContainer`, `PATH_METADATA`, `GUARDS_METADATA`, `maris:permission`) và bảng, chính sách từ `pg_catalog`, nên route và bảng mới tự vào bộ quét. Route công khai và ngữ cảnh hệ thống của RLS là danh sách được xem xét trong test. Chi tiết: `docs/SECURITY.md`.

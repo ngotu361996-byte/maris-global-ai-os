@@ -4,6 +4,7 @@ import { DevicesModule } from '../devices/devices.module';
 import { ContentAiService } from './content-ai.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentAgentController, ContentController } from './content.controller';
+import { EditPlansService } from './edit-plans.service';
 import { ContentService } from './content.service';
 import { ContentVoiceService } from './content-voice.service';
 import { SecretsModule } from '../secrets/secrets.module';
@@ -13,7 +14,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 @Module({
   imports: [AiModule, DevicesModule, SecretsModule],
   controllers: [ContentController, ContentAgentController],
-  providers: [ContentService, ContentAiService, ContentMediaService, ContentVoiceService],
+  providers: [ContentService, ContentAiService, ContentMediaService, ContentVoiceService, EditPlansService],
   exports: [ContentService],
 })
 export class ContentModule {}

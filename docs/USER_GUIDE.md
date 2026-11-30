@@ -56,6 +56,11 @@ Muốn thử trước trên dữ liệu mẫu, xem [Bản DEMO](DEMO.md).
 
 Chỉ thành phẩm **đã duyệt** và kiểm định không lỗi mới đăng được lên kênh.
 
+**Sửa ảnh bằng AI** (trong Kho nội dung gốc, khi chọn một ảnh): chọn công thức (ví dụ *Ảnh sàn thương mại chuẩn*: tách nền,
+nền trắng, phóng to nếu ảnh nhỏ, vuông 1:1), bấm **Lập kế hoạch và xem trước**. Máy Worker có Media AI làm một bản xem trước nhỏ.
+Người có quyền duyệt nội dung xem rồi bấm **Duyệt và sửa ảnh thật** (hoặc **Từ chối**, ghi lý do). Ảnh đã sửa là một thành phẩm
+bản nháp, duyệt như mọi nội dung. Cần một máy Worker đã cài Media AI ([WORKER.md](WORKER.md#media-ai-sửa-ảnh-bằng-ai)).
+
 ## 6. Kênh
 
 Mỗi kênh cần kết nối tài khoản thật trước. Quyền nào nền tảng chưa cấp thì chức năng đó ghi rõ là chưa dùng được.

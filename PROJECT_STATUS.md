@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **14 – Release (Sprint 51, chuẩn bị bản 1.0.0)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 52, sửa ảnh bằng AI)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,6 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **14 – Release (Sprint 
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to |
 
 ## Sprint 1 (đã merge)
 
@@ -138,7 +139,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **14 – Release (Sprint 
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 51 – Chuẩn bị phát hành 1.0.0 (Giai đoạn 14)
+## Sprint 52 – Media AI: kế hoạch chỉnh sửa, tách nền, phóng to (Giai đoạn 15, Sprint A)
+
+- Migration `0042`: bảng `content.edit_plans` (RLS theo tenant). Không thêm quyền: lập kế hoạch dùng `content.manage`, duyệt dùng `content.approve`
+- Kế hoạch chỉnh sửa: skill cố định `img.remove_bg`, `img.upscale`, `img.background`, `img.resize_platform` có tham số kiểm bằng Zod; công thức "Ảnh sàn thương mại chuẩn" và "Tách nền ra PNG trong suốt". Bản xem trước nhỏ (512 px) trên Worker trước khi duyệt; ảnh đã sửa là thành phẩm bản nháp
+- API: `GET/POST /content/assets/:id/edit-plans`, `GET /content/edit-plans/:id`, `GET /content/edit-plans/:id/preview`, `POST /content/edit-plans/:id/preview` (làm lại), `.../approve`, `.../reject`; Worker gửi kết quả ở `POST /agent/jobs/:id/edit-result?stage=preview|final`
+- Worker: việc `media.ai.image`; container `maris/media-ai` (Python, ONNX Runtime CPU) dựng bằng `maris-worker media-ai setup`, gói mô hình image-basic (BiRefNet lite MIT, Swin2SR Apache 2.0) tải về và kiểm SHA-256; container không mạng, chỉ đọc, không root. Bộ cài Windows kèm thư mục `media-ai`
+- Web: khung "Sửa ảnh bằng AI" trong Kho nội dung gốc (chọn công thức, xem trước, duyệt, từ chối, làm lại)
+- Test: `sprint52.e2e-spec.ts` (7 test: kiểm kế hoạch, quyền, quyền sử dụng ảnh, chỉ máy có Media AI nhận, xem trước rồi mới duyệt, thành phẩm bản nháp, từ chối, làm lại, cách ly tenant, audit); Worker 5 test mới (khóa container, kiểm SHA-256 gói mô hình, chạy kế hoạch, selftest container, mô hình thật). CI thêm job `media-ai`
+- Giới hạn: chạy bằng CPU (chưa dùng GPU); phóng to chỉ ảnh cạnh dài dưới 1024 px; chưa có agent AI lập kế hoạch (người chọn công thức); chưa tự nhập bước trên giao diện (API đã nhận); máy Worker cần Docker
+
+## Sprint 51 – Chuẩn bị phát hành 1.0.0 (Giai đoạn 14, đã merge)
 
 - Một số phiên bản cho mọi phần: `scripts/version.mjs` (`pnpm version:check`, `pnpm version:set <v>`) đọc và ghi 14 chỗ: `package.json` gốc (nguồn) và của mọi workspace, `MARIS_VERSION` (Plugin kiểm tương thích), `AGENT_VERSION` của Worker, Desktop (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`). Đặt 1.0.0; CI build-test chạy `version:check`
 - `deploy/package.sh`: gói máy chủ `maris-server-<v>.tar.gz` từ `git archive` của một commit, tar sắp thứ tự, chủ và giờ cố định, gzip không tên: cùng commit cho ra cùng tệp. Kèm `SHA256SUMS-server-<v>.txt`. CI server-package dựng gói, kiểm có `deploy/maris.sh`, không có `.env`, `node_modules`

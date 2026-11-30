@@ -16,6 +16,7 @@ export const WORKER_JOB_KINDS = [
   'media.image',
   'media.video',
   'dev.test',
+  'media.ai.image',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -27,6 +28,7 @@ export const INTERNAL_JOB_KINDS = [
   'media.image',
   'media.video',
   'dev.test',
+  'media.ai.image',
 ] as const satisfies readonly WorkerJobKind[];
 /** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
 export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
@@ -78,6 +80,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     description:
       'Chuẩn hóa kích thước, đổi tỉ lệ khung hình, tạo thumbnail và gắn logo cho ảnh trong kho nội dung',
     timeoutSec: 600,
+  },
+  'media.ai.image': {
+    label: 'Sửa ảnh bằng AI',
+    description:
+      'Chạy kế hoạch chỉnh sửa đã duyệt (tách nền, phóng to, nền trắng, cỡ theo nền tảng) bằng mô hình AI trong container Media AI trên máy Worker',
+    timeoutSec: 1800,
   },
 };
 
@@ -167,6 +175,70 @@ export const VOICE_MIX_LABEL: Record<(typeof VOICE_MIXES)[number], string> = {
   mix: 'Trộn với tiếng gốc (tiếng gốc nhỏ lại)',
   replace: 'Thay hẳn tiếng gốc',
 };
+
+// ------------------------------------------------------------------------- media.ai.image
+
+/**
+ * Media skills (Sprint 52): fixed image operations with typed parameters. An edit plan is a list of
+ * them; the worker runs only these, in its locked Media AI container (AI models) or with sharp.
+ */
+export const IMAGE_SKILLS = ['img.remove_bg', 'img.upscale', 'img.background', 'img.resize_platform'] as const;
+export type ImageSkill = (typeof IMAGE_SKILLS)[number];
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB');
+/** Largest longer side the upscaler takes; bigger images are already large enough. */
+export const UPSCALE_MAX_INPUT = 1024;
+export const editStepSchema = z.discriminatedUnion('skill', [
+  z.object({ skill: z.literal('img.remove_bg'), params: z.object({}).strict().default({}) }).strict(),
+  z
+    .object({
+      skill: z.literal('img.upscale'),
+      params: z
+        .object({
+          scale: z.union([z.literal(2), z.literal(4)]).default(2),
+          /** Only when the image's longer side is below this, in pixels. */
+          onlyBelow: z.number().int().min(256).max(UPSCALE_MAX_INPUT).default(UPSCALE_MAX_INPUT),
+        })
+        .strict()
+        .default({ scale: 2, onlyBelow: UPSCALE_MAX_INPUT }),
+    })
+    .strict(),
+  z
+    .object({
+      skill: z.literal('img.background'),
+      params: z.object({ color: hexColor.default('#ffffff') }).strict().default({ color: '#ffffff' }),
+    })
+    .strict(),
+  z
+    .object({
+      skill: z.literal('img.resize_platform'),
+      params: z
+        .object({
+          preset: z.enum(IMAGE_PRESETS).exclude(['original']),
+          fit: z.enum(IMAGE_FITS).default('contain'),
+          background: hexColor.default('#ffffff'),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
+export type EditStep = z.output<typeof editStepSchema>;
+export type EditStepInput = z.input<typeof editStepSchema>;
+export const EDIT_PLAN_MAX_STEPS = 8;
+export const editStepsSchema = z
+  .array(editStepSchema)
+  .min(1, 'Kế hoạch cần ít nhất một bước')
+  .max(EDIT_PLAN_MAX_STEPS)
+  .superRefine((steps, c) => {
+    const seen = new Set<string>();
+    steps.forEach((s, i) => {
+      if (seen.has(s.skill)) c.addIssue({ code: 'custom', message: 'Mỗi thao tác chỉ dùng một lần', path: [i, 'skill'] });
+      seen.add(s.skill);
+      if (s.skill === 'img.resize_platform' && i !== steps.length - 1)
+        c.addIssue({ code: 'custom', message: 'Đổi cỡ theo nền tảng phải là bước cuối', path: [i, 'skill'] });
+    });
+  });
+/** Longer side of the preview a worker makes before anyone approves the full edit. */
+export const EDIT_PREVIEW_MAX_SIDE = 512;
 
 /** Device kinds that may run code.run; the server adds this target to every code job. */
 export const CODE_RUNNER_KINDS = ['code_runner'] as const satisfies readonly DeviceKind[];
@@ -315,6 +387,16 @@ export const workerJobInputSchemas = {
     path: ['endSec'],
   }),
   'dev.test': z.object({ runId: z.uuid(), profile: devTestProfileSchema }).strict(),
+  'media.ai.image': z
+    .object({
+      planId: z.uuid(),
+      assetId: z.uuid(),
+      steps: editStepsSchema,
+      format: z.enum(IMAGE_FORMATS),
+      /** A small preview (longer side EDIT_PREVIEW_MAX_SIDE, no upscaling) instead of the full image. */
+      preview: z.boolean(),
+    })
+    .strict(),
 } satisfies Record<WorkerJobKind, z.ZodType>;
 export type WorkerJobInput<K extends WorkerJobKind> = z.infer<(typeof workerJobInputSchemas)[K]>;
 

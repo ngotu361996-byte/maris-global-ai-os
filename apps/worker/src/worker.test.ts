@@ -10,6 +10,7 @@ const noFiles = {
   downloadTo: () => Promise.reject(new Error('không có tệp')),
   uploadFile: () => Promise.reject(new Error('không gửi tệp')),
   uploadPreview: () => Promise.reject(new Error('không gửi ảnh')),
+  uploadEdit: () => Promise.reject(new Error('không gửi ảnh')),
 };
 
 test('parses nvidia-smi output, keeping unreadable values as null', () => {
@@ -761,4 +762,142 @@ test('Build DEMO starts the built app and sends a screenshot of each page', asyn
   const left = execFileSync('docker', ['ps', '-aq', '--filter', 'name=maris-test-']).toString().trim();
   assert.equal(left, '', 'containers are removed');
   assert.equal(execFileSync('docker', ['volume', 'ls', '-q', '--filter', 'name=maris-test-']).toString().trim(), '');
+});
+
+test('Media AI runs with no network, read-only, no capabilities, as nobody, models read-only', async () => {
+  const { mediaAiArgs } = await import('./media-ai');
+  const a = mediaAiArgs('remove_bg', 'x', 'image-basic');
+  const at = (flag: string) => a[a.indexOf(flag) + 1];
+  assert.equal(at('--network'), 'none');
+  assert.ok(a.includes('--read-only'));
+  assert.equal(at('--cap-drop'), 'ALL');
+  assert.equal(at('--security-opt'), 'no-new-privileges');
+  assert.equal(at('--user'), '65534:65534');
+  assert.match(at('--mount')!, /^type=bind,src=.*image-basic,dst=\/models,readonly$/);
+  assert.equal(a[a.length - 1], 'remove_bg');
+  assert.throws(() => mediaAiArgs('sh' as never, 'x', 'image-basic'));
+});
+
+test('a model pack is kept only when every file matches its SHA-256', async (t) => {
+  const { createServer } = await import('node:http');
+  const { createHash } = await import('node:crypto');
+  const { mkdtempSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { MODEL_PACK_INFO } = await import('@maris/contracts');
+  const { packReady, pullPack } = await import('./media-ai');
+  const body = Buffer.from('mô hình giả '.repeat(1000));
+  const srv = createServer((_req, res) => res.end(body));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  t.after(() => srv.close());
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}/m.onnx`;
+  const saved = MODEL_PACK_INFO['image-basic'].files;
+  t.after(() => {
+    MODEL_PACK_INFO['image-basic'].files = saved;
+  });
+  const dir = mkdtempSync(join(tmpdir(), 'maris-models-'));
+  process.env.MARIS_MODELS_DIR = dir;
+  t.after(() => delete process.env.MARIS_MODELS_DIR);
+  const file = { name: 'm.onnx', url, bytes: body.length, license: 'MIT', source: url };
+  MODEL_PACK_INFO['image-basic'].files = [{ ...file, sha256: '0'.repeat(64) }];
+  await assert.rejects(pullPack('image-basic', () => {}), /SHA-256/);
+  assert.equal(existsSync(join(dir, 'image-basic', 'm.onnx')), false);
+  assert.equal(existsSync(join(dir, 'image-basic', 'm.onnx.part')), false);
+  assert.equal(await packReady('image-basic'), false);
+  MODEL_PACK_INFO['image-basic'].files = [{ ...file, sha256: createHash('sha256').update(body).digest('hex') }];
+  await pullPack('image-basic', () => {});
+  assert.equal(await packReady('image-basic'), true);
+});
+
+test('an edit plan runs its steps: background removal, white background, upscale, platform size', async (t) => {
+  const { loadSharp } = await import('./image');
+  const { runEditPlan } = await import('./edit');
+  const { EDIT_RECIPE_INFO, editStepsSchema } = await import('@maris/contracts');
+  const sharp = await loadSharp();
+  if (!sharp) return t.skip('sharp không có trên máy này');
+  const source = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#203040' } })
+    .jpeg()
+    .toBuffer();
+  const ops: string[] = [];
+  // Stand-ins for the container: transparent corners, and four times larger.
+  const ai = async (op: string, png: Buffer) => {
+    ops.push(op);
+    const m = await sharp(png).metadata();
+    if (op === 'upscale') return sharp(png).resize(m.width! * 4, m.height! * 4).png().toBuffer();
+    const w = m.width!;
+    const h = m.height!;
+    const mask = Buffer.alloc(w * h);
+    for (let y = Math.floor(h / 4); y < Math.floor((3 * h) / 4); y++)
+      mask.fill(255, y * w + Math.floor(w / 4), y * w + Math.floor((3 * w) / 4));
+    return sharp(await sharp(png).removeAlpha().png().toBuffer()).joinChannel(mask, { raw: { width: m.width!, height: m.height!, channels: 1 } }).png().toBuffer();
+  };
+  const recipe = EDIT_RECIPE_INFO.marketplace_standard;
+  const input = { planId: '0'.repeat(8) + '-0000-7000-8000-' + '0'.repeat(12), assetId: '0'.repeat(8) + '-0000-7000-8000-' + '0'.repeat(12), steps: editStepsSchema.parse(recipe.steps), format: recipe.format, preview: false };
+  const notes: string[] = [];
+  const full = await runEditPlan(sharp, source, input, ai, (_i, label, note) => notes.push(`${label}: ${note}`));
+  assert.deepEqual(ops, ['remove_bg', 'upscale']);
+  assert.deepEqual([full.width, full.height, full.ext], [1080, 1080, 'jpg']);
+  assert.ok(notes.some((n) => n.includes('300×200 → 600×400')));
+  // The corner was made transparent, then white.
+  const px = await sharp(full.data).extract({ left: 540, top: 300, width: 1, height: 1 }).raw().toBuffer();
+  assert.ok(px[0]! > 240 && px[1]! > 240 && px[2]! > 240);
+
+  // The preview is small and skips upscaling.
+  ops.length = 0;
+  const preview = await runEditPlan(sharp, source, { ...input, preview: true }, ai, () => {});
+  assert.deepEqual(ops, ['remove_bg']);
+  assert.ok(Math.max(preview.width, preview.height) <= 512);
+
+  // A transparent PNG keeps its alpha channel.
+  const png = await runEditPlan(sharp, source, { ...input, steps: editStepsSchema.parse([{ skill: 'img.remove_bg' }]), format: 'png' }, ai, () => {});
+  assert.equal((await sharp(png.data).metadata()).hasAlpha, true);
+
+  // SVG is refused before any model runs.
+  ops.length = 0;
+  await assert.rejects(runEditPlan(sharp, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'), input, ai, () => {}));
+  assert.deepEqual(ops, []);
+});
+
+test('the Media AI container passes its self test, locked down as for jobs', async (t) => {
+  const { dockerAvailable } = await import('./sandbox');
+  const { imageReady, mediaAiArgs, MEDIA_AI_IMAGE } = await import('./media-ai');
+  if (!(await dockerAvailable()) || !(await imageReady())) {
+    assert.ok(!process.env.MARIS_REQUIRE_MEDIA_AI, 'MARIS_REQUIRE_MEDIA_AI: ảnh Media AI phải có');
+    return t.skip(`Chưa có Docker hoặc ảnh ${MEDIA_AI_IMAGE}`);
+  }
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  process.env.MARIS_MODELS_DIR = mkdtempSync(join(tmpdir(), 'maris-models-'));
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(join(process.env.MARIS_MODELS_DIR, 'image-basic'));
+  const args = mediaAiArgs('remove_bg', `maris-media-ai-test-${process.pid}`, 'image-basic');
+  args[args.length - 1] = 'selftest';
+  delete process.env.MARIS_MODELS_DIR;
+  assert.match(execFileSync('docker', args, { encoding: 'utf8', input: '' }), /selftest ok/);
+});
+
+test('real models: background removal and upscaling in the Media AI container', async (t) => {
+  const { mediaAiReady, runMediaAi } = await import('./media-ai');
+  const { loadSharp } = await import('./image');
+  const sharp = await loadSharp();
+  if (!sharp || !(await mediaAiReady())) {
+    assert.ok(!process.env.MARIS_REQUIRE_MEDIA_AI, 'MARIS_REQUIRE_MEDIA_AI: Media AI phải sẵn sàng');
+    return t.skip('Chưa cài Media AI (media-ai setup) trên máy này');
+  }
+  // A light square on a dark background.
+  const src = await sharp({ create: { width: 160, height: 120, channels: 3, background: '#101418' } })
+    .composite([{ input: { create: { width: 60, height: 60, channels: 3, background: '#f0e0c0' } }, left: 50, top: 30 }])
+    .png()
+    .toBuffer();
+  const signal = new AbortController().signal;
+  const cut = await runMediaAi('remove_bg', src, signal, 300_000);
+  const m = await sharp(cut).metadata();
+  assert.deepEqual([m.width, m.height, m.hasAlpha], [160, 120, true]);
+  const alpha = await sharp(cut).extractChannel(3).raw().toBuffer();
+  assert.ok(alpha[60 * 160 + 80]! > alpha[5 * 160 + 5]!, 'the subject is more opaque than the corner');
+  const big = await runMediaAi('upscale', src, signal, 300_000);
+  const b = await sharp(big).metadata();
+  assert.deepEqual([b.width, b.height], [640, 480]);
 });

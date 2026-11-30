@@ -102,6 +102,32 @@ jobs:
         if: failure()
         run: "$RUNNER_TEMP/maris/maris.sh logs || true"
 
+  # Media AI (Sprint 52): build the container, its self test, then the real model pack (downloaded
+  # and checked against its SHA-256) on a sample image, locked down as for jobs.
+  media-ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @maris/contracts --filter @maris/worker build
+      - uses: actions/cache@v4
+        with:
+          path: ~/.maris-worker/models
+          key: media-ai-models-${{ hashFiles('packages/contracts/src/media-ai.ts') }}
+      - name: Build the image and download the model pack
+        run: node apps/worker/dist/cli.js media-ai setup
+      - name: Self test and the real models
+        working-directory: apps/worker
+        env:
+          MARIS_REQUIRE_MEDIA_AI: '1'
+        run: node --test --test-name-pattern "Media AI|real models|edit plan|model pack" dist/worker.test.js
+
   # Windows installers of the Worker (spec Part 36): built on Linux with NSIS, tested on Windows.
   windows-installers:
     runs-on: ubuntu-latest

@@ -194,6 +194,11 @@ export class ContentMediaService {
   /** The image, video or logo of a job, for the worker running it, and nothing else. */
   async agentFile(deviceKey: string | undefined, jobId: string, assetId: string) {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
+    // An edit plan's job (Sprint 52) may read only its one source image.
+    if (job.kind === 'media.ai.image') {
+      if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
+      return this.content.assetFile(jobCtx(job), assetId);
+    }
     if (!KINDS.includes(job.kind)) throw notFound();
     const input = job.input as MediaInput | VideoInput;
     if (assetId !== input.assetId && assetId !== input.logoAssetId) throw notFound();
@@ -467,7 +472,7 @@ const clock = (sec: number) => {
 };
 
 /** An image file of the library that may be used for new content. */
-function usableImage(a: AssetRow, what: string): void {
+export function usableImage(a: AssetRow, what: string): void {
   usableFile(a, 'image', what);
 }
 

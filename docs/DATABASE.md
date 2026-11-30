@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 114 bảng trong 20 schema, sau 41 migration.
+Có 115 bảng trong 20 schema, sau 42 migration.
 
 ## ads
 
@@ -57,6 +57,7 @@ Có 114 bảng trong 20 schema, sau 41 migration.
 | Bảng | RLS | Cột |
 | --- | --- | --- |
 | `assets` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, folder_id uuid, title text NOT NULL, kind text NOT NULL, description text, body text, product jsonb, file_name text, mime text, size_bytes bigint, storage_key text, content_sha256 text NOT NULL, source text NOT NULL, source_ref text, rights_status text NOT NULL, rights_holder text, rights_note text, rights_expires_at timestamp with time zone, verified_by uuid, verified_at timestamp with time zone, tags ARRAY NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, archived_at timestamp with time zone |
+| `edit_plans` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, folder_id uuid, title text NOT NULL, recipe text, steps jsonb NOT NULL, format text NOT NULL, status text NOT NULL, preview_job_id uuid, preview_key text, preview_width integer, preview_height integer, job_id uuid, item_id uuid, target_device_id uuid, created_by uuid NOT NULL, decided_by uuid, decided_at timestamp with time zone, decision_note text NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 | `folders` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, library text NOT NULL, name text NOT NULL, parent_id uuid, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, deleted_at timestamp with time zone |
 | `generations` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, item_id uuid NOT NULL, task_id uuid NOT NULL, mode text NOT NULL, from_item_id uuid, from_version integer, product_asset_ids ARRAY NOT NULL, source_asset_ids ARRAY NOT NULL, brief text, tone text, allowed_text text NOT NULL, status text NOT NULL, version integer, warnings ARRAY NOT NULL, error_code text, error_message text, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, finished_at timestamp with time zone |
 | `item_versions` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, item_id uuid NOT NULL, version integer NOT NULL, body text, file_name text, mime text, size_bytes bigint, sha256 text, storage_key text, source_asset_ids ARRAY NOT NULL, skill_id uuid, skill_version text, workflow_run_id uuid, ai_task_id uuid, note text, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, worker_job_id uuid, media_width integer, media_height integer, duration_ms integer |

@@ -17,6 +17,7 @@ import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
+import { EditPlanner } from './EditPlanner';
 import { ImageProcessor } from './ImageProcessor';
 import { VideoProcessor } from './VideoProcessor';
 
@@ -630,6 +631,17 @@ export default function ContentSourcePage() {
               {selected.kind === 'image' && selected.file && (
                 <ImageProcessor
                   key={selected.id}
+                  asset={selected}
+                  onDone={(m) => {
+                    setError(null);
+                    setOk(m);
+                  }}
+                  onError={fail}
+                />
+              )}
+              {selected.kind === 'image' && selected.file && (
+                <EditPlanner
+                  key={`ai-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
                     setError(null);

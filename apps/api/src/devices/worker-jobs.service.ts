@@ -491,6 +491,21 @@ export class WorkerJobsService {
     return job;
   }
 
+  /** Jobs by id, as people see them (unknown ids are left out). */
+  async responsesIn(tx: Tx, ctx: Ctx, ids: string[]): Promise<Map<string, WorkerJobResponse>> {
+    if (ids.length === 0) return new Map();
+    await sweep(tx, ctx.tenantId);
+    const rows = await tx
+      .select()
+      .from(workerJobs)
+      .where(and(eq(workerJobs.tenantId, ctx.tenantId), inArray(workerJobs.id, ids)));
+    const names = await deviceNames(
+      tx,
+      rows.map((r) => r.deviceId),
+    );
+    return new Map(rows.map((r) => [r.id, respond(r, names)]));
+  }
+
   /** Jobs of one kind whose input field equals a value, newest first. */
   async findByInput(
     tx: Tx,

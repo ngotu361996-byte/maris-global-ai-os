@@ -23,7 +23,10 @@ import {
   uploadDemoPreview,
   uploadJobOutput,
   uploadJobOutputFile,
+  uploadEditResult,
 } from './client';
+import { runEditPlan } from './edit';
+import { mediaAiReady, runMediaAi } from './media-ai';
 import { loadSharp, renderImage } from './image';
 import { AGENT_VERSION, parseNvidiaSmi } from './metrics';
 import { DevTestCancelled, runDevTest } from './devtest';
@@ -49,6 +52,8 @@ export interface JobContext {
   download(assetId: string, maxBytes: number): Promise<Buffer>;
   /** Sends one output image of this job. */
   upload(preset: ImagePreset, fileName: string, data: Buffer): Promise<{ itemId: string }>;
+  /** Sends the preview or the full result of an edit plan's job. */
+  uploadEdit(stage: 'preview' | 'final', fileName: string, data: Buffer): Promise<{ itemId: string | null }>;
   /** Saves a library file, or the voice-over item, of this job to disk. */
   downloadTo(
     what: { assetId: string } | { itemId: string } | { workspace: true },
@@ -314,6 +319,61 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
     return { outputs };
   },
 
+  async 'media.ai.image'(raw, ctx) {
+    const input = workerJobInputSchemas['media.ai.image'].parse(raw);
+    const sharp = await loadSharp();
+    if (!sharp)
+      throw new JobError('MEDIA_UNAVAILABLE', 'Máy này chưa có thư viện xử lý ảnh (sharp)');
+    if (!(await mediaAiReady()))
+      throw new JobError('MEDIA_AI_UNAVAILABLE', 'Máy này chưa cài Media AI: chạy maris-worker media-ai setup');
+    ctx.report(3, 'Tải ảnh gốc');
+    let source: Buffer;
+    try {
+      source = await ctx.download(input.assetId, MEDIA_LIMITS.imageMaxMb * 1024 * 1024);
+    } catch (e) {
+      if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+      throw new JobError('MEDIA_DOWNLOAD_FAILED', `Không tải được ảnh gốc: ${(e as Error).message}`);
+    }
+    const started = Date.now();
+    const budget = () => Math.max(10_000, ctx.timeoutSec * 1000 - (Date.now() - started) - 30_000);
+    let img;
+    try {
+      img = await runEditPlan(
+        sharp,
+        source,
+        input,
+        (op, png) => {
+          if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+          return runMediaAi(op, png, ctx.signal, budget());
+        },
+        (i, label, note) =>
+          ctx.report(
+            5 + Math.round(((i + 1) / input.steps.length) * 85),
+            `Xong bước ${i + 1}/${input.steps.length}: ${label}`,
+            `${label}: ${note}`,
+          ),
+      );
+    } catch (e) {
+      if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+      if (e instanceof JobError) throw e;
+      throw new JobError('MEDIA_EDIT_FAILED', `Không sửa được ảnh: ${(e as Error).message}`);
+    }
+    const stage = input.preview ? 'preview' : 'final';
+    let saved: { itemId: string | null };
+    try {
+      saved = await ctx.uploadEdit(stage, `${stage}-${img.width}x${img.height}.${img.ext}`, img.data);
+    } catch (e) {
+      if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+      throw new JobError('MEDIA_UPLOAD_FAILED', `Không gửi được ảnh: ${(e as Error).message}`);
+    }
+    ctx.report(
+      100,
+      input.preview ? 'Đã gửi bản xem trước' : 'Đã gửi ảnh đã sửa',
+      `Đã gửi ${img.width}×${img.height} (${Math.round(img.data.length / 1024)} KB)`,
+    );
+    return { planId: input.planId, preview: input.preview, itemId: saved.itemId, width: img.width, height: img.height, sizeBytes: img.data.length };
+  },
+
   async 'media.video'(raw, ctx) {
     const input = workerJobInputSchemas['media.video'].parse(raw);
     const ff = await findFfmpeg();
@@ -484,6 +544,7 @@ export async function capabilities(opts: { allowCode: boolean }): Promise<Worker
   if (opts.allowCode && (await dockerAvailable())) kinds.push('code.run', 'dev.test');
   if (await loadSharp()) kinds.push('media.image');
   if (await findFfmpeg()) kinds.push('media.video');
+  if (await mediaAiReady()) kinds.push('media.ai.image');
   return kinds;
 }
 
@@ -594,6 +655,8 @@ export class JobRunner {
           ),
         uploadPreview: (index, data) =>
           uploadDemoPreview(this.server, this.token, job.id, index, data, controller.signal),
+        uploadEdit: (stage, fileName, data) =>
+          uploadEditResult(this.server, this.token, job.id, stage, fileName, data, controller.signal),
         upload: (preset, fileName, data) =>
           uploadJobOutput(
             this.server,
