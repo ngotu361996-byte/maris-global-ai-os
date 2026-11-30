@@ -9,6 +9,7 @@
 #   /opt/maris/maris.sh recover                        # finish an update that was cut off (power, Ctrl+C)
 #   /opt/maris/maris.sh backup [--keep N] | verify DIR | restore DIR
 #   /opt/maris/maris.sh backup-schedule HH:MM [--keep N] | backup-schedule off
+#   /opt/maris/maris.sh demo-seed [--again]          # a DEMO tenant with sample data, for acceptance
 #   ./deploy/maris.sh install --from-backup DIR [--dir /opt/maris]   # a new machine from a backup
 #
 # Layout of an install:  .env (secrets, made here, mode 600), releases/<version>/ (source of each
@@ -479,7 +480,7 @@ main() {
   if [ "$cmd" = install ]; then cmd_install "$@"; return; fi
   HOME_DIR="$(cd "$(dirname "$0")" && pwd)"
   case "$cmd" in
-    help|-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; return ;;
+    help|-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; return ;;
   esac
   [ -f "$HOME_DIR/.env" ] || die "chưa cài ở $HOME_DIR. Chạy: ./deploy/maris.sh install"
   case "$cmd" in
@@ -494,6 +495,7 @@ main() {
     backup-schedule) cmd_backup_schedule "$@" ;;
     verify) [ -n "${1:-}" ] || die "cần thư mục sao lưu: maris.sh verify backups/<tên>"; need_docker; verify_backup "$1" ;;
     restore) refuse_if_interrupted; cmd_restore "$@" ;;
+    demo-seed) need_docker; dc exec api node apps/api/dist/demo/seed-cli.js --api http://127.0.0.1:4000/api/v1 "$@" ;;
     *) die "không có lệnh $cmd (xem: maris.sh help)" ;;
   esac
 }

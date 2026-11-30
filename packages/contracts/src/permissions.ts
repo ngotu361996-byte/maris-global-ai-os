@@ -55,6 +55,7 @@ export const PERMISSIONS = [
   'updates.read',
   'updates.manage',
   'updates.publish',
+  'acceptance.manage',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];

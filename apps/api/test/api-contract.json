@@ -192,6 +192,8 @@
   "GET crm/summary crm.read",
   "POST crm/threads/:threadId/contact crm.manage",
   "GET dashboard tenant.read",
+  "GET demo/acceptance tenant.read",
+  "PUT demo/acceptance/:center acceptance.manage",
   "GET dev/ai dev.read",
   "GET dev/errors dev.read",
   "GET dev/releases dev.read",

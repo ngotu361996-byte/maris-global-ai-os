@@ -104,6 +104,7 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
           {!tenant && <option value="">Chưa có Tenant</option>}
           {me.memberships.map((m) => (
             <option key={m.tenantId} value={m.tenantId}>
+              {m.isDemo ? '[DEMO] ' : ''}
               {m.tenantName} · {m.role}
             </option>
           ))}
@@ -162,6 +163,14 @@ export function Shell({ me, children, hideChat }: { me: MeResponse; children: Re
       {/* Khu giữa + sidebar phải */}
       <div className="flex min-h-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto p-6">
+          {tenant?.isDemo && (
+            <div role="note" className="mb-4 rounded-md border border-accent px-3 py-2 text-sm text-accent">
+              DEMO – dữ liệu mẫu. Đây là doanh nghiệp để thử và nghiệm thu; số liệu ở đây không phải số liệu kinh doanh thật.{' '}
+              <Link href="/acceptance" className="underline">
+                Mở trang nghiệm thu
+              </Link>
+            </div>
+          )}
           <LicenseBanner enabled={!!tenant} />
           {(stopped || stopError) && (
             <div role="alert" className="mb-4 rounded-md border border-danger p-3 text-sm text-danger">

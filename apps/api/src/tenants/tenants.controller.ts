@@ -20,7 +20,7 @@ export class TenantsController {
     return this.db.withContext({ userId: user.id, tenantId: tenant.id }, async (tx) => {
       const [t] = await tx.select().from(tenants).where(eq(tenants.id, tenant.id));
       if (!t) throw new NotFoundException();
-      return { id: t.id, name: t.name, slug: t.slug, createdAt: t.createdAt.toISOString() };
+      return { id: t.id, name: t.name, slug: t.slug, createdAt: t.createdAt.toISOString(), isDemo: t.isDemo };
     });
   }
 

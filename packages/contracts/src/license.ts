@@ -25,8 +25,8 @@ export const LICENSE_MODULE_LABEL: Record<LicenseModule, string> = {
   finance: 'Tài chính',
   dev: 'AI Development Studio',
 };
-/** Permission prefixes every install keeps, licensed or not: managing the install itself. */
-export const LICENSE_CORE_PREFIXES = ['tenant', 'members', 'roles', 'audit', 'secrets', 'license', 'updates'] as const;
+/** Permission prefixes every install keeps, licensed or not: managing the install itself, and the DEMO acceptance. */
+export const LICENSE_CORE_PREFIXES = ['tenant', 'members', 'roles', 'audit', 'secrets', 'license', 'updates', 'acceptance'] as const;
 
 export const licenseLimitsSchema = z
   .object({

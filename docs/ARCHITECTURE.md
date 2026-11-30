@@ -387,6 +387,13 @@ kết quả từng trang ở `dev.test_runs.demo`. Bước `demo` lỗi làm l�
 Center (`demoErrors`), và bản nâng cấp có thêm kiểm tra `demo`; Approval Center hiện ảnh qua `GET /dev/test-runs/:id/previews/:index`
 (`dev.read`, `Content-Security-Policy: sandbox`, `nosniff`).
 
+Bản DEMO và nghiệm thu (Sprint 49): `identity.tenants.is_demo` đánh dấu doanh nghiệp dữ liệu mẫu (`POST /auth/tenants` với `demo: true`,
+`MembershipSummary.isDemo`, dải DEMO trong `Shell`). `apps/api/src/demo/seed.ts` nạp dữ liệu mẫu chỉ qua HTTP API (`seed-cli.ts`, lệnh
+`pnpm demo:seed`, `maris.sh demo-seed` chạy trong container `api`), nên mọi dòng đi qua Zod, quyền, RLS và audit như thao tác của người.
+`MARIS_CENTERS` (`contracts/demo.ts`) là 40 trung tâm của Phần 05 với màn hình, gợi ý thử và `needs`; `AcceptanceService.readiness` đọc
+từng điều kiện từ bảng kết nối của tenant (provider bật, kết nối `active`, thiết bị `active` đúng loại, kho `ready`) trong `withContext`.
+Kết quả nghiệm thu ở `demo.acceptance` (khóa `tenant_id, center`, RLS), ghi đè khi quyết định lại, mỗi lần một dòng audit có kết quả trước đó.
+
 Tự nâng cấp và phát hành (`releases.service.ts`, `release-rules.ts`, Sprint 38): `DevService.freeze` chốt commit đầu của nhánh
 (phải sạch, không có việc AI đang chạy) cùng tree và `git diff base..head`; `classifyPath` xếp cấp từng file theo bảng quy tắc
 (quy tắc đầu khớp thắng, cơ chế phê duyệt luôn cấp 3), `scanSecrets` đọc dòng `+` của diff. Kiểm thử chỉ tính lần chạy có

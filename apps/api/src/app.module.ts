@@ -31,6 +31,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
 import { DevModule } from './dev/dev.module';
 import { LicenseModule } from './license/license.module';
 import { UpdatesModule } from './updates/updates.module';
+import { DemoModule } from './demo/demo.module';
 
 @Module({})
 export class AppModule {
@@ -38,7 +39,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [DbModule, RedisModule, AuditModule, OutboxModule, LicenseModule, AuthModule, TenancyModule, MembersModule, SecretsModule, AiModule, ConnectorsModule, WorkflowsModule, PluginsModule, DevicesModule, ContentModule, MetaModule, CrmModule, GoogleModule, TiktokModule, CommerceModule, WebModule, AdsModule, FinanceModule, DashboardModule, DevModule, UpdatesModule],
+      imports: [DbModule, RedisModule, AuditModule, OutboxModule, LicenseModule, AuthModule, TenancyModule, MembersModule, SecretsModule, AiModule, ConnectorsModule, WorkflowsModule, PluginsModule, DevicesModule, ContentModule, MetaModule, CrmModule, GoogleModule, TiktokModule, CommerceModule, WebModule, AdsModule, FinanceModule, DashboardModule, DevModule, UpdatesModule, DemoModule],
       controllers: [HealthController, TenantsController, RolesController],
       providers: [{ provide: APP_CONFIG, useValue: config }, { provide: APP_GUARD, useClass: RateLimitGuard }],
       exports: [APP_CONFIG],

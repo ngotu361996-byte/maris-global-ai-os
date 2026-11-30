@@ -5,6 +5,7 @@ export interface TenantResponse {
   name: string;
   slug: string;
   createdAt: string;
+  isDemo: boolean;
 }
 
 export interface MemberResponse {
