@@ -62,7 +62,7 @@ jobs:
   # server with maris.sh as a customer would, and check it answers through the reverse proxy.
   server-package:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install with maris.sh (builds the API and Web images)
@@ -80,6 +80,10 @@ jobs:
         run: |
           "$RUNNER_TEMP/maris/maris.sh" backup
           test -s "$(ls -d "$RUNNER_TEMP"/maris/backups/*/ | head -n1)database.dump"
+      # Recovery test (spec Part 39–40): restore, damaged backup, update and rollback, a broken update,
+      # an update cut off midway, a lost machine rebuilt from a backup. Deletes this install at the end.
+      - name: Recovery test
+        run: deploy/test-recovery.sh "$RUNNER_TEMP/maris" 8080 "$GITHUB_STEP_SUMMARY"
       - name: Worker image
         run: docker build -f deploy/Dockerfile --target worker -t maris/worker:ci . && docker run --rm maris/worker:ci help
       - name: Logs on failure

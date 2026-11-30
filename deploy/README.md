@@ -29,11 +29,21 @@ Xong thì mở địa chỉ MARIS, chọn **Khởi tạo chủ hệ thống**, r
 /opt/maris/maris.sh status        # phiên bản, địa chỉ, các dịch vụ
 /opt/maris/maris.sh logs api      # nhật ký
 /opt/maris/maris.sh stop | start
-/opt/maris/maris.sh backup        # sao lưu vào /opt/maris/backups/<thời điểm>
+/opt/maris/maris.sh backup        # sao lưu vào /opt/maris/backups/<thời điểm>, rồi khôi phục thử
+/opt/maris/maris.sh backup-schedule 02:30 --keep 14   # sao lưu tự động mỗi ngày (cron)
 /opt/maris/maris.sh restore /opt/maris/backups/<thời điểm>
 ```
 
-Một bản sao lưu gồm cơ sở dữ liệu, tệp tải lên và kho mã nguồn của AI Development Studio, và `.env`. **Giữ bản sao lưu an toàn**: `.env` có khóa mở Secret Vault, mất khóa là mất mọi secret đã lưu.
+Một bản sao lưu gồm cơ sở dữ liệu (mọi tenant: CRM, workflow, Agent, Skill, Plugin, Release Server, Secret Vault vẫn mã hóa), tệp tải lên và kho mã nguồn của AI Development Studio, `.env` và mã nguồn của phiên bản đang chạy, kèm `SHA256SUMS`. Sau mỗi lần sao lưu, `maris.sh` khôi phục thử cơ sở dữ liệu vào một database tạm rồi ghi kết quả vào `verify.txt`; `maris.sh status` cho biết bản gần nhất. **Giữ bản sao lưu an toàn và chép một bản ra máy khác**: `.env` có khóa mở Secret Vault, mất khóa là mất mọi secret đã lưu.
+
+Mất máy chủ: chép thư mục sao lưu sang máy mới (có Docker), rồi:
+
+```bash
+mkdir maris-src && tar -xzf <thư mục sao lưu>/release.tar.gz -C maris-src
+sudo ./maris-src/deploy/maris.sh install --from-backup <thư mục sao lưu> [--domain …]
+```
+
+Kế hoạch đầy đủ, RPO và RTO: [docs/RECOVERY.md](../docs/RECOVERY.md).
 
 ## Cập nhật
 
@@ -45,6 +55,8 @@ Một bản sao lưu gồm cơ sở dữ liệu, tệp tải lên và kho mã ng
 Gói lấy theo cách khác (bản cài của chủ hệ thống, máy không ra Internet): `maris.sh update maris-server-1.3.0.tar.gz --sha256 <checksum trong bản kê>`.
 
 Quay về bản trước sau khi đã cập nhật xong: `maris.sh rollback` (khôi phục dữ liệu lúc trước khi cập nhật; thay đổi sau đó sẽ mất).
+
+Cập nhật bị ngắt giữa chừng (mất điện, tắt cửa sổ): `maris.sh status` báo, `start`, `update`, `backup` từ chối chạy, và `maris.sh recover` đưa về bản cũ với dữ liệu lúc trước khi cập nhật.
 
 ## Image
 
