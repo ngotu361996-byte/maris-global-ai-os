@@ -496,7 +496,17 @@ const logLine = z.object({
   message: z.string().trim().min(1).max(1000),
 });
 
-export const claimJobSchema = z.object({});
+/**
+ * A worker asking for a job says what this program can do (job kinds and features), as in its
+ * heartbeat. MARIS trusts what is said with the claim over what the device last reported: another
+ * copy of the worker, older, may run beside this one under the same device key.
+ */
+export const claimJobSchema = z.object({
+  capabilities: z
+    .array(z.string().regex(/^[a-z][a-z0-9_.]{1,39}$/))
+    .max(32)
+    .optional(),
+});
 export type ClaimJob = z.input<typeof claimJobSchema>;
 
 export const jobProgressSchema = z.object({
@@ -704,4 +714,22 @@ export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
     if (out.length === FIND_TEXT.areasMax) break;
   }
   return out;
+}
+
+/** Job kinds added after workers began to say what they can do with each claim. */
+const KINDS_SAID_WITH_CLAIM: readonly string[] = ['media.find_text'];
+
+/**
+ * What the program that sent a claim can do: of what the device may do (its heartbeat, filtered by
+ * MARIS), only what the claim itself lists. A claim that lists nothing comes from an older worker:
+ * it knows no feature and none of the kinds added since.
+ */
+export function claimCapabilities(
+  device: readonly string[],
+  claimed: readonly string[] | undefined,
+): string[] {
+  if (claimed) return device.filter((c) => claimed.includes(c));
+  return device.filter(
+    (c) => !(WORKER_FEATURES as readonly string[]).includes(c) && !KINDS_SAID_WITH_CLAIM.includes(c),
+  );
 }

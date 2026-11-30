@@ -857,6 +857,9 @@ export class JobRunner {
     private readonly say: (msg: string) => void,
   ) {}
 
+  /** What this program can do now, said with every claim (kept up to date by the caller). */
+  capabilities: string[] = [];
+
   start(): void {
     void this.poll();
   }
@@ -876,7 +879,7 @@ export class JobRunner {
     let wait = JOB_POLL_SEC;
     if (!this.stopped && this.running.size < LOCAL_MAX) {
       try {
-        const r = await claimJob(this.server, this.token);
+        const r = await claimJob(this.server, this.token, this.capabilities);
         wait = r.pollSec;
         if (r.job) {
           void this.run(r.job);

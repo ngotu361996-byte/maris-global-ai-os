@@ -39,8 +39,16 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
   const agent = (k: string) => ({ 'X-Maris-Device': k });
   const C = '/api/v1/content';
   const F = (id = ids.video) => `${C}/assets/${id}/find-text`;
+  /** What each simulated worker says it can do, sent with its claims as a real worker does. */
+  const said = new Map<string, string[]>();
   const claim = async (k: string) =>
-    (await http.post('/api/v1/agent/jobs/claim').set(agent(k)).send({}).expect(200)).body.job;
+    (
+      await http
+        .post('/api/v1/agent/jobs/claim')
+        .set(agent(k))
+        .send({ capabilities: said.get(k) })
+        .expect(200)
+    ).body.job;
   const finish = (k: string, id: string, body: object) =>
     http.post(`/api/v1/agent/jobs/${id}/finish`).set(agent(k)).send(body).expect(200);
   const upload = (path: string, name: string, data: Buffer) =>
@@ -61,6 +69,7 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
         .expect(200)
     ).body.token as string;
     await http.post('/api/v1/agent/heartbeat').set(agent(key)).send(beat(caps)).expect(200);
+    said.set(key, caps);
     return { id: c.device.id as string, key };
   }
   let plain = { id: '', key: '' };

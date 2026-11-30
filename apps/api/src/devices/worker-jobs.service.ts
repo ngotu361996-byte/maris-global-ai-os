@@ -25,10 +25,13 @@ import {
   type JobProgressResponse,
   type WorkerJobKind,
   type WorkerJobLogResponse,
+  type ClaimJob,
   type WorkerJobResponse,
   type WorkerJobStatus,
 } from '@maris/contracts';
 import {
+  claimCapabilities,
+  claimJobSchema,
   createWorkerJobSchema,
   finishJobSchema,
   jobInputFor,
@@ -323,13 +326,14 @@ export class WorkerJobsService {
   // ---------------------------------------------------------------- worker side (device key)
 
   /** The worker asks for one job. It gets none while paused, full, or short of resources. */
-  claim(deviceKey: string | undefined): Promise<ClaimJobResponse> {
+  claim(deviceKey: string | undefined, raw: ClaimJob = {}): Promise<ClaimJobResponse> {
+    const body = claimJobSchema.parse(raw);
     const none: ClaimJobResponse = { job: null, pollSec: JOB_POLL_SEC };
     return this.devices.withDevice(deviceKey, async (tx, d) => {
       await sweep(tx, d.tenantId);
-      const kinds = isCodeRunner(d.kind)
-        ? d.capabilities
-        : d.capabilities.filter((c) => !isCodeJobKind(c));
+      // What the program asking can do, not what another copy of it last reported.
+      const caps = claimCapabilities(d.capabilities, body.capabilities);
+      const kinds = isCodeRunner(d.kind) ? caps : caps.filter((c) => !isCodeJobKind(c));
       if (d.status !== 'active' || d.maxJobs === 0 || kinds.length === 0) return none;
       const [{ n }] = (await tx
         .select({ n: sql<number>`count(*)::int` })
@@ -366,13 +370,13 @@ export class WorkerJobsService {
             sql`(cardinality(${workerJobs.targetKinds}) = 0 OR ${d.kind} = ANY(${workerJobs.targetKinds}))`,
             gpuOk ? sql`true` : eq(workerJobs.needGpu, false),
             // A job that uses a feature goes only to a worker that lists it (see WORKER_FEATURES).
-            d.capabilities.includes('media.video.subtitles')
+            caps.includes('media.video.subtitles')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SUBTITLES})`,
-            d.capabilities.includes('media.video.covers')
+            caps.includes('media.video.covers')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_COVERS})`,
-            d.capabilities.includes('media.video.subtitle_on_cover')
+            caps.includes('media.video.subtitle_on_cover')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SUBTITLE_ON_COVER})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
@@ -412,7 +416,7 @@ export class WorkerJobsService {
           id: row!.id,
           kind: row!.kind as WorkerJobKind,
           // An older worker refuses fields it does not know; this job uses none of them.
-          input: jobInputFor(row!.kind, row!.input, d.capabilities) as typeof row.input,
+          input: jobInputFor(row!.kind, row!.input, caps) as typeof row.input,
           timeoutSec: row!.timeoutSec,
           leaseSec: JOB_LEASE_SEC,
         },

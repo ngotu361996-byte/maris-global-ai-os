@@ -252,18 +252,24 @@ def text_areas(heat, share):
     boxes.sort(reverse=True)
     out = []
     for weight, left, top, right, bottom in boxes[:TEXT_AREAS_MAX]:
-        # A margin of one cell and 1% of the frame, so the outline of the letters is inside too.
-        x1 = max(0.0, float(left - 1) / gw * 100 - 1)
-        y1 = max(0.0, float(top - 1) / gh * 100 - 1)
-        x2 = min(100.0, float(right + 1) / gw * 100 + 1)
-        y2 = min(100.0, float(bottom + 1) / gh * 100 + 1)
-        x, y = round(x1, 1), round(y1, 1)
+        # The exact pixels with text inside the box of cells.
+        part = heat[top * c : bottom * c, left * c : right * c] >= share
+        rows = np.nonzero(part.any(axis=1))[0]
+        cols = np.nonzero(part.any(axis=0))[0]
+        py1, py2 = top * c + int(rows[0]), top * c + int(rows[-1]) + 1
+        px1, px2 = left * c + int(cols[0]), left * c + int(cols[-1]) + 1
+        # The detector marks the core of a line, thinner than its letters: the letters reach about
+        # 0.8 of the core's height further on each side (for a block of lines, 2% of the frame).
+        grow = min(0.8 * (py2 - py1), 0.02 * max(h, w)) + 1
+        x1, y1 = max(0.0, px1 - grow), max(0.0, py1 - grow)
+        x2, y2 = min(float(w), px2 + grow), min(float(h), py2 + grow)
+        x, y = round(x1 / w * 100, 1), round(y1 / h * 100, 1)
         out.append(
             {
                 "x": x,
                 "y": y,
-                "w": round(x2 - x, 1),
-                "h": round(y2 - y, 1),
+                "w": round(min(100.0, x2 / w * 100) - x, 1),
+                "h": round(min(100.0, y2 / h * 100) - y, 1),
                 # Share of the frames in which this text shows, at its strongest place.
                 "share": round(float(cells[top:bottom, left:right].max()), 2),
             }
