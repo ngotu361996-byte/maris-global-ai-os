@@ -433,12 +433,36 @@ describe('Sprint 53 (e2e): subtitles from speech, by hand and by AI translation'
       await db`SELECT count(*)::int AS n FROM ai.provider_calls WHERE task_id = ${done.aiTaskId}`;
     expect(calls[0]!.n).toBeGreaterThan(0);
 
-    // An answer with a line missing fails with the reason; nothing is half saved.
-    translate = () => '[1] Bonjour à tous';
+    // A line the AI left out keeps its source text and is named, so a person can fix it by hand;
+    // other numbering styles of the answer are read too.
+    translate = () => '**[1]** Bonjour à tous';
+    const partial = await waitStatus(
+      (await T(ids.imported, { language: 'fr' }).expect(201)).body.id,
+    );
+    expect(partial).toMatchObject({ status: 'ready', cueCount: 2 });
+    expect(partial.errorMessage).toContain('bỏ sót 1 trên 2 dòng (dòng 2)');
+    const pd = (await http.get(`${C}/subtitles/${partial.id}`).set(as()).expect(200)).body;
+    expect(pd.cues[0].text).toBe('Bonjour à tous');
+    expect(pd.cues[1].text).toBe('Cần câu mới');
+    const fixed = (
+      await http
+        .patch(`${C}/subtitles/${partial.id}`)
+        .set(as())
+        .send({
+          revision: pd.revision,
+          cues: [pd.cues[0], { ...pd.cues[1], text: 'Une nouvelle canne' }],
+        })
+        .expect(200)
+    ).body;
+    expect(fixed.errorMessage).toBeNull();
+    await http.delete(`${C}/subtitles/${partial.id}`).set(as()).expect(200);
+
+    // An answer that is not a translation fails with the reason; nothing is half saved.
+    translate = () => 'Je ne peux pas traduire cela.';
     const bad = (await T(ids.imported, { language: 'fr' }).expect(201)).body;
     const failed = await waitStatus(bad.id);
     expect(failed).toMatchObject({ status: 'failed', cueCount: 0 });
-    expect(failed.errorMessage).toContain('thiếu 1 trên 2');
+    expect(failed.errorMessage).toContain('thiếu 2 trên 2');
     translate = null;
     await http.delete(`${C}/subtitles/${bad.id}`).set(as()).expect(200);
   });

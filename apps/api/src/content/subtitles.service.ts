@@ -85,22 +85,44 @@ export function translatePrompt(cues: readonly Cue[], from: string, to: string):
   ].join('\n');
 }
 
-/** The translated cues: the source's times with the AI's text. Throws when lines are missing. */
-export function parseTranslation(answer: string, source: readonly Cue[]): Cue[] {
+/** One numbered line of the AI's answer: "[3] text", also "**[3]** text", "[3]: text", "3. text". */
+const NUMBERED = /^\s*(?:[-*]\s*)?\**\s*(?:\[(\d{1,5})\]|(\d{1,5})[.):：])\**\s*[:：.\-–]?\s*(.*)$/;
+
+/**
+ * The translated cues: the source's times with the AI's text. A line the AI left out keeps its
+ * source text and is named in `missing`, so a person can fix it by hand; when more than half are
+ * missing the answer is not a translation and this throws.
+ */
+export function parseTranslation(
+  answer: string,
+  source: readonly Cue[],
+): { cues: Cue[]; missing: number[] } {
   const text = new Map<number, string>();
   for (const line of answer.split(/\r?\n/)) {
-    const m = /^\s*\[(\d{1,5})\]\s*(.*)$/.exec(line);
+    const m = NUMBERED.exec(line);
     if (!m) continue;
-    const t = m[2]!.trim();
-    if (t && !text.has(Number(m[1]))) text.set(Number(m[1]), t);
+    const n = Number(m[1] ?? m[2]);
+    const t = m[3]!.replace(/\*+$/, '').trim();
+    if (t && n >= 1 && n <= source.length && !text.has(n)) text.set(n, t);
   }
-  const missing = source.filter((_, i) => !text.has(i + 1)).length;
-  if (missing > 0) throw new Error(`AI trả thiếu ${missing} trên ${source.length} dòng phụ đề`);
-  return source.map((c, i) => ({
-    start: c.start,
-    end: c.end,
-    text: text.get(i + 1)!.slice(0, SUBTITLE_LIMITS.cueTextMax),
-  }));
+  const missing = source.map((_, i) => i + 1).filter((n) => !text.has(n));
+  if (missing.length * 2 > source.length)
+    throw new Error(`AI trả thiếu ${missing.length} trên ${source.length} dòng phụ đề`);
+  return {
+    cues: source.map((c, i) => ({
+      start: c.start,
+      end: c.end,
+      text: (text.get(i + 1) ?? c.text).slice(0, SUBTITLE_LIMITS.cueTextMax),
+    })),
+    missing,
+  };
+}
+
+/** The note shown on a translation with lines the AI left out. */
+export function missingNote(missing: readonly number[], total: number): string | null {
+  if (missing.length === 0) return null;
+  const list = missing.slice(0, 20).join(', ') + (missing.length > 20 ? ', …' : '');
+  return `AI bỏ sót ${missing.length} trên ${total} dòng (dòng ${list}); các dòng này còn chữ gốc, bấm Sửa để dịch tay.`;
 }
 
 /**
@@ -228,7 +250,7 @@ export class SubtitlesService implements OnModuleInit {
         .set({
           ...(body.title ? { title: body.title } : {}),
           ...(body.language ? { language: body.language } : {}),
-          ...(body.cues ? { cues: body.cues } : {}),
+          ...(body.cues ? { cues: body.cues, errorMessage: null } : {}),
           revision: row.revision + 1,
           updatedBy: ctx.userId,
           updatedAt: new Date(),
@@ -391,6 +413,7 @@ export class SubtitlesService implements OnModuleInit {
           return;
         if (task.status === 'paused') await this.tasks.cancelInTx(tx, tenantId, taskId);
         let cues: Cue[] | null = null;
+        let note: string | null = null;
         let error: string | null = null;
         if (task.status === 'completed') {
           const src = row.fromId
@@ -401,7 +424,9 @@ export class SubtitlesService implements OnModuleInit {
           if (!src) error = 'Phụ đề gốc đã bị xóa trong lúc AI dịch';
           else
             try {
-              cues = parseTranslation(task.result ?? '', src.cues);
+              const parsed = parseTranslation(task.result ?? '', src.cues);
+              cues = parsed.cues;
+              note = missingNote(parsed.missing, src.cues.length);
             } catch (e) {
               error = (e as Error).message;
             }
@@ -414,7 +439,7 @@ export class SubtitlesService implements OnModuleInit {
           .update(contentSubtitles)
           .set(
             cues
-              ? { status: 'ready', cues, errorMessage: null, updatedAt: new Date() }
+              ? { status: 'ready', cues, errorMessage: note, updatedAt: new Date() }
               : {
                   status: 'failed',
                   errorMessage: (error ?? 'Lỗi').slice(0, 1000),
