@@ -158,7 +158,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Runtime database role
         run: sed 's/DATABASE maris /DATABASE maris_loadtest /' infra/postgres-init.sql | psql "$DATABASE_ADMIN_URL"
-      - run: pnpm --filter @maris/contracts --filter @maris/db --filter @maris/api --filter @maris/loadtest build
+      - run: pnpm --filter "@maris/api..." --filter @maris/loadtest build
       - run: node packages/db/dist/migrate-cli.js
       - name: Start the API (production mode, behind a proxy as in the Docker package)
         run: |
@@ -175,7 +175,7 @@ jobs:
           cat "$RUNNER_TEMP/load.md" >> "$GITHUB_STEP_SUMMARY"
       - name: API log on failure
         if: failure()
-        run: tail -n 200 "$RUNNER_TEMP/api.log"
+        run: tail -n 200 "$RUNNER_TEMP/api.log" || echo "API chưa khởi động"
 
   # MARIS Desktop Pro (spec Part 36): build the Tauri NSIS setup on Windows, install it silently,
   # check the installed app (version, Windows Credential Manager, hardware report), uninstall.
