@@ -163,6 +163,8 @@
   "POST content/assets/:id/analyze content.manage",
   "POST content/assets/:id/analyze/describe content.generate",
   "POST content/assets/:id/find-text content.manage",
+  "GET content/assets/:id/localize content.read",
+  "POST content/assets/:id/localize content.generate",
   "GET content/assets/:id/media-jobs content.read",
   "POST content/assets/:id/process-image content.manage",
   "POST content/assets/:id/process-video content.manage",

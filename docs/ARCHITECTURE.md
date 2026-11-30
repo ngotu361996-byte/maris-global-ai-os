@@ -486,6 +486,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - AI mô tả cảnh (Sprint 59): `ContentScenesService.describe` chạy trên máy chủ, không qua Worker. Nó đọc bảng ảnh của lần chia
   cảnh mới nhất, gọi AI Router với ảnh đó (`ChatTurn.images`) sau Dừng khẩn cấp và Cost Governor, kiểm tra câu trả lời bằng
   `parseSceneNotes` (AI không được tin: phải đúng số cảnh) rồi lưu vào `content.scene_notes` theo việc Worker cùng audit.
+- Làm bản theo ngôn ngữ (Sprint 60): `ContentLocalizeService` nối nhận dạng lời nói, AI dịch và lồng tiếng thành một lần chạy
+  (`content.localizations`). Nó không làm bước nào, chỉ gọi dịch vụ sẵn có rồi chờ `SubtitlesService.onSettled`; chuyển bước
+  bằng UPDATE có điều kiện theo trạng thái (`move`) để hai nơi gọi không chạy trùng. `GET .../localize` cũng thử chuyển bước,
+  nên một lần báo bị lỡ (máy chủ khởi động lại) được bù khi có người xem.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

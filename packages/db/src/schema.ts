@@ -1068,6 +1068,27 @@ export const contentSceneNotes = content.table('scene_notes', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+export type LocalizationStatus = 'transcribing' | 'translating' | 'dubbing' | 'ready' | 'failed';
+
+/** One run that makes a video ready for another language (Sprint 60): subtitle, then voice. */
+export const contentLocalizations = content.table('localizations', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  language: text('language').notNull(),
+  dub: boolean('dub').notNull(),
+  voice: text('voice').notNull(),
+  budgetUsd: numeric('budget_usd', { precision: 10, scale: 4 }).notNull(),
+  status: text('status').$type<LocalizationStatus>().notNull(),
+  speechSubtitleId: uuid('speech_subtitle_id'),
+  subtitleId: uuid('subtitle_id'),
+  voiceItemId: uuid('voice_item_id'),
+  errorMessage: text('error_message'),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export type ContentGenerationStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export const contentGenerations = content.table('generations', {

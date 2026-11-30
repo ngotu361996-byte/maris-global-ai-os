@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 59, AI mô tả từng cảnh)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 60, AI Phụ đề làm bản theo ngôn ngữ)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59: AI mô tả từng cảnh (phần còn lại của `vid.analyze`) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60: agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,19 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 60 – AI Phụ đề làm bản theo ngôn ngữ (Giai đoạn 15)
+
+- Agent "AI Phụ đề và Bản địa hóa" trong bản thiết kế Media AI; chủ hệ thống bảo làm tiếp sau Sprint 59. Không thêm quyền, không đổi Worker hay `run.py`
+- Một lần chạy nối ba việc trước đây làm tay: máy Worker nghe lời nói thành phụ đề (`media.transcribe`), AI dịch sang ngôn ngữ đã chọn (AI task), giọng đọc AI đọc theo thời điểm từng dòng (lồng tiếng Sprint 56). Kết quả vẫn là một bản phụ đề thường và một mục âm thanh **bản nháp**; lần chạy **không** dựng video, không đăng gì
+- Migration `0045_localizations.sql`: bảng `content.localizations` (RLS theo tenant) ghi lần chạy đang ở bước nào (`transcribing`, `translating`, `dubbing`, `ready`, `failed`) và đã tạo phụ đề, giọng đọc nào
+- `POST /content/assets/:id/localize` (`content.generate`, 201, tối đa 20 lần/phút; body `language` mặc định `vi`, `dub` mặc định bật, `voice`, `budgetUsd`, `targetDeviceId`) và `GET /content/assets/:id/localize` (`content.read`: lần chạy mới nhất). Audit `content.localization.started` và `content.localization.finished`
+- Dùng lại cái đã có: phụ đề lời nói đã sẵn sàng (nghe hoặc nhập từ tệp) thì không nghe lại; bản dịch đã có và mới hơn phụ đề gốc thì không dịch lại; lời nói đã đúng ngôn ngữ cần thì bỏ bước dịch. Chưa có phụ đề lời nói thì người chạy phải có thêm `content.manage` (vì phải giao việc cho Worker)
+- `ContentLocalizeService` không tự làm bước nào, chỉ chuyển bước: mỗi bước là dịch vụ sẵn có với kiểm tra, audit, Dừng khẩn cấp và Cost Governor của nó. `SubtitlesService.onSettled` báo khi nhận dạng hoặc dịch xong; mỗi lần chuyển bước là một lệnh UPDATE có điều kiện nên hai nơi gọi cùng lúc không chạy một bước hai lần. Một video chỉ có một lần chạy cùng lúc (409 `LOCALIZE_RUNNING`). Bước nào lỗi thì lần chạy dừng kèm lý do của bước đó; lỗi nội bộ không lộ câu truy vấn ra giao diện
+- Sửa nhỏ Sprint 59 (chủ hệ thống thử với gpt-4o-mini, câu nào cũng mở đầu "Cảnh một…"): lời dặn AI mô tả cảnh thêm "không mở đầu bằng số thứ tự của cảnh"
+- Web: khung "Làm bản theo ngôn ngữ (tự động)" trong Xử lý video (chọn ngôn ngữ, ô Lồng tiếng, các bước đang chạy). Xong thì ô "In phụ đề lên video" và "Giọng đọc lồng vào" được chọn sẵn
+- Test: `sprint60.e2e-spec.ts` (8 test: mặc định; quyền; chạy đủ ba bước; dùng lại phụ đề; AI dịch hỏng rồi chạy lại; giọng đọc lỗi; Worker không nghe được; Dừng khẩn cấp)
+- Giới hạn: chưa thử trên trình duyệt và chưa thử với Whisper, AI dịch, giọng đọc thật trong môi trường phát triển. Máy chủ khởi động lại giữa lúc lồng tiếng thì lần chạy báo lỗi sau 20 phút và phải bấm làm lại. Chưa dịch chữ trên ảnh (phần còn lại của agent này trong bản thiết kế). Để sprint sau: AI xóa chữ, Sprint C
 
 ## Sprint 59 – AI mô tả từng cảnh của video (Giai đoạn 15)
 

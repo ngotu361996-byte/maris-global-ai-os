@@ -683,7 +683,7 @@ export const SCENE_NOTE_LIMITS = {
 
 /** What the AI is told when it describes the scenes of a video. */
 export const SCENE_NOTE_RULES =
-  'Bạn mô tả các cảnh của một video bán hàng cho người dựng video. Chỉ tả những gì nhìn thấy rõ trong ảnh: người, vật, hành động, chữ in trên hình. Không đoán tên thương hiệu, giá hay công dụng nếu không thấy trong ảnh. Viết tiếng Việt, mỗi cảnh một câu ngắn. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+  'Bạn mô tả các cảnh của một video bán hàng cho người dựng video. Chỉ tả những gì nhìn thấy rõ trong ảnh: người, vật, hành động, chữ in trên hình. Không đoán tên thương hiệu, giá hay công dụng nếu không thấy trong ảnh. Viết tiếng Việt, mỗi cảnh một câu ngắn. Vào thẳng nội dung, không mở đầu bằng “Cảnh một”, “Cảnh 2” hay số thứ tự của cảnh. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
 
 /** The request sent with the sheet of pictures: how the sheet is laid out and what to answer. */
 export function sceneNotePrompt(

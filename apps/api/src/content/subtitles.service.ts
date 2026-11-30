@@ -148,6 +148,21 @@ export class SubtitlesService implements OnModuleInit {
     this.tasks.onFinished((tenantId, taskId) => this.translated(tenantId, taskId));
   }
 
+  private readonly settledListeners: ((tenantId: string, subtitleId: string) => Promise<void>)[] =
+    [];
+
+  /** Called after a transcription or a translation of a subtitle ended, well or badly. */
+  onSettled(listener: (tenantId: string, subtitleId: string) => Promise<void>): void {
+    this.settledListeners.push(listener);
+  }
+
+  private async notifySettled(tenantId: string, subtitleId: string): Promise<void> {
+    for (const l of this.settledListeners)
+      await l(tenantId, subtitleId).catch((e: Error) =>
+        this.logger.error(`settled listener: ${e.message}`),
+      );
+  }
+
   list(ctx: Ctx, assetId: string): Promise<SubtitlesResponse> {
     return this.db.withContext(ctx, async (tx) => {
       await this.content.assetIn(tx, ctx, assetId);
@@ -397,20 +412,20 @@ export class SubtitlesService implements OnModuleInit {
    * source's times), or the subtitle is marked failed with the reason.
    */
   async translated(tenantId: string, taskId: string): Promise<void> {
-    await this.db
+    const settled = await this.db
       .withContext({ tenantId }, async (tx) => {
         const [row] = await tx
           .select()
           .from(contentSubtitles)
           .where(and(eq(contentSubtitles.taskId, taskId), eq(contentSubtitles.tenantId, tenantId)))
           .for('update');
-        if (!row || row.status !== 'translating') return;
+        if (!row || row.status !== 'translating') return null;
         const [task] = await tx.select().from(aiTasks).where(eq(aiTasks.id, taskId));
         if (
           !task ||
           !['completed', 'failed', 'cancelled', 'rejected', 'paused'].includes(task.status)
         )
-          return;
+          return null;
         if (task.status === 'paused') await this.tasks.cancelInTx(tx, tenantId, taskId);
         let cues: Cue[] | null = null;
         let note: string | null = null;
@@ -462,10 +477,13 @@ export class SubtitlesService implements OnModuleInit {
             costUsd: task.costUsd,
           },
         });
+        return row.id;
       })
-      .catch((e: Error) =>
-        this.logger.error(`subtitle translation for task ${taskId}: ${e.message}`),
-      );
+      .catch((e: Error) => {
+        this.logger.error(`subtitle translation for task ${taskId}: ${e.message}`);
+        return null;
+      });
+    if (settled) await this.notifySettled(tenantId, settled);
   }
 
   // ---------------------------------------------------------------- worker side (device key)
@@ -483,7 +501,7 @@ export class SubtitlesService implements OnModuleInit {
     const result = parsed.data;
     const ctx = jobCtx(job);
     const subtitleId = (job.input as { subtitleId: string }).subtitleId;
-    return this.db.withContext(ctx, async (tx) => {
+    const saved = await this.db.withContext(ctx, async (tx) => {
       await this.jobs.lockRunningIn(tx, device, jobId);
       const row = await this.row(tx, ctx, subtitleId, true).catch(() => null);
       if (!row || row.jobId !== jobId) throw notFound();
@@ -523,6 +541,8 @@ export class SubtitlesService implements OnModuleInit {
       });
       return { subtitleId, cues: cues.length, duplicate: false };
     });
+    if (!saved.duplicate) await this.notifySettled(job.tenantId, subtitleId);
+    return saved;
   }
 
   /** The cues a video job prints on its picture, for the worker running it. */
