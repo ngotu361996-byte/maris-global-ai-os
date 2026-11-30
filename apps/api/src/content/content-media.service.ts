@@ -145,6 +145,7 @@ export class ContentMediaService {
           voiceItemId: rest.voiceItemId,
           voiceVersion,
           subtitleId: rest.subtitleId,
+          covers: rest.covers.length,
           startSec: rest.startSec,
           endSec: rest.endSec,
         },
@@ -472,6 +473,9 @@ function outputNote(
       parts.push(
         `giọng đọc “${voiceTitle}” (${video.voiceMix === 'replace' ? 'thay tiếng gốc' : 'trộn tiếng gốc'})`,
       );
+    // Jobs queued before Sprint 54 have no covers.
+    const covers = (video.covers as VideoInput['covers'] | undefined)?.length ?? 0;
+    if (covers) parts.push(`che ${covers} vùng`);
     if (video.subtitleId) parts.push('in phụ đề');
     if (video.denoise) parts.push('giảm nhiễu');
     if (video.sharpen) parts.push('tăng nét');

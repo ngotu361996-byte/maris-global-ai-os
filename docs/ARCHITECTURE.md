@@ -469,6 +469,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   agent/jobs/:id/subtitle`, dời theo đoạn cắt (`shiftCues`), ghi `subtitles.srt` vào thư mục việc và thêm bộ lọc `subtitles` của
   FFmpeg (chạy với cwd là thư mục đó, nên không có đường dẫn trong bộ lọc).
 - Body JSON của API tối đa 1 MB (một phụ đề 3000 dòng).
+- Che chữ cũ (Sprint 54): `media.video` nhận `covers` (tối đa 4 vùng, phần trăm của hình nguồn như đang hiển thị, `blur` hoặc
+  `color`). `coverFilters` trong `apps/worker/src/video.ts` thêm các bước che vào đầu `filter_complex`, trước khi đổi cỡ, nên vùng
+  che đi theo hình ở mọi tỉ lệ khung; logo và phụ đề mới nằm trên vùng đã che. Việc cũ không có `covers` vẫn chạy.
 
 ## Kiểm thử bảo mật (Giai đoạn 12)
 

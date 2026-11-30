@@ -20,6 +20,9 @@ import { btnCls, btnGhostCls, inputCls } from '@/components/ui';
 import { api, apiDownload } from '@/lib/api';
 import { parseClock } from './VideoProcessor';
 
+/** inputCls is full width; a class added beside `w-full` does not reliably win, so replace it. */
+const narrowCls = inputCls.replace('w-full', 'w-auto');
+
 const langLabel = (l: TranscribeLanguage) =>
   l === 'auto' ? 'Tự nhận biết' : SUBTITLE_LANGUAGE_LABEL[l];
 
@@ -385,7 +388,7 @@ export function SubtitlePanel({
                       <>
                         <select
                           aria-label="Dịch sang"
-                          className={`${inputCls} w-auto`}
+                          className={narrowCls}
                           value={target[s.id] ?? (s.language === 'en' ? 'vi' : 'en')}
                           onChange={(e) =>
                             setTarget({ ...target, [s.id]: e.target.value as SubtitleLanguage })

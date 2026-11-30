@@ -25,10 +25,12 @@ import {
   type MediaJobResponse,
   type MediaJobsResponse,
   type SubtitlesResponse,
+  type VideoCover,
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
+import { CoverPicker } from './CoverPicker';
 import { MediaJobList } from './MediaJobList';
 
 /** "1:05", "65" or "1:02:03" in seconds; empty is null; anything else is NaN. */
@@ -63,6 +65,7 @@ export function VideoProcessor({
   const [cover, setCover] = useState(true);
   const [subtitles, setSubtitles] = useState<SubtitlesResponse['subtitles']>([]);
   const [subtitleId, setSubtitleId] = useState('');
+  const [covers, setCovers] = useState<VideoCover[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(
@@ -158,6 +161,7 @@ export function VideoProcessor({
           folderId: String(f.get('folderId') ?? '') || null,
           targetDeviceId: String(f.get('device') ?? '') || null,
           subtitleId: subtitleId || null,
+          covers,
           subtitleStyle: {
             size: f.get('subtitleSize') ?? 'medium',
             position: f.get('subtitlePosition') ?? 'bottom',
@@ -361,6 +365,7 @@ export function VideoProcessor({
               </label>
             </div>
           )}
+          <CoverPicker asset={asset} covers={covers} onChange={setCovers} />
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
               In phụ đề lên video
