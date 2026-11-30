@@ -89,8 +89,12 @@ export function heartbeat(
   return post(`${server}/agent/heartbeat`, body, { 'X-Maris-Device': token });
 }
 
-export function claimJob(server: string, token: string): Promise<ClaimJobResponse> {
-  return post(`${server}/agent/jobs/claim`, {}, { 'X-Maris-Device': token });
+export function claimJob(
+  server: string,
+  token: string,
+  capabilities: string[],
+): Promise<ClaimJobResponse> {
+  return post(`${server}/agent/jobs/claim`, { capabilities }, { 'X-Maris-Device': token });
 }
 
 export function jobProgress(

@@ -136,6 +136,7 @@ async function cmdRun(args: string[]): Promise<void> {
         ...(await sampler.sample()),
         capabilities: caps,
       });
+      if (runner) runner.capabilities = caps;
       if (runner && !runnerStarted) {
         runner.start();
         runnerStarted = true;

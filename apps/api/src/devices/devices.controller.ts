@@ -20,6 +20,8 @@ import {
   finishJobSchema,
   jobProgressSchema,
   WORKER_JOB_STATUSES,
+  claimJobSchema,
+  type ClaimJob,
   type ClaimJobResponse,
   type CreateWorkerJob,
   type FinishJob,
@@ -327,8 +329,11 @@ export class DeviceAgentController {
   @Post('jobs/claim')
   @HttpCode(200)
   @RateLimit({ name: 'agent-claim', limit: 600, windowSec: 60, by: 'ip' })
-  claim(@Headers('x-maris-device') key: string | undefined): Promise<ClaimJobResponse> {
-    return this.jobs.claim(key);
+  claim(
+    @Headers('x-maris-device') key: string | undefined,
+    @Body(new ZodPipe(claimJobSchema)) body: ClaimJob,
+  ): Promise<ClaimJobResponse> {
+    return this.jobs.claim(key, body);
   }
 
   @Post('jobs/:id/progress')

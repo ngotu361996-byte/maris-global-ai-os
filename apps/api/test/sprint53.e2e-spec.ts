@@ -64,8 +64,16 @@ describe('Sprint 53 (e2e): subtitles from speech, by hand and by AI translation'
       .set('Content-Type', 'application/octet-stream')
       .set('X-File-Name', encodeURIComponent(name))
       .send(data);
+  /** What each simulated worker says it can do, sent with its claims as a real worker does. */
+  const said = new Map<string, string[]>();
   const claim = async (key: string) =>
-    (await http.post('/api/v1/agent/jobs/claim').set(agent(key)).send({}).expect(200)).body.job;
+    (
+      await http
+        .post('/api/v1/agent/jobs/claim')
+        .set(agent(key))
+        .send({ capabilities: said.get(key) })
+        .expect(200)
+    ).body.job;
   const ids = {
     video: '',
     other: '',
@@ -89,6 +97,7 @@ describe('Sprint 53 (e2e): subtitles from speech, by hand and by AI translation'
         .expect(200)
     ).body;
     await http.post('/api/v1/agent/heartbeat').set(agent(p.token)).send(beat(caps)).expect(200);
+    said.set(p.token as string, caps);
     return { id: c.device.id as string, key: p.token as string };
   }
   async function waitStatus(id: string, ms = 15_000) {

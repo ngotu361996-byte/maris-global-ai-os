@@ -1553,11 +1553,15 @@ test('real models: text printed in a video is found in the Media AI container', 
   )) as { frames: number; areas: { x: number; y: number; w: number; h: number; share: number }[] };
   assert.equal(result.frames, 24);
   const covers = coversFromTextAreas(result);
-  const line = covers.find((c) => c.y < 80 && c.y + c.h > 83.5);
+  // The line's letters are at 22.6–77.4% across and 80.0–82.1% down; the area holds them closely.
+  const line = covers.find((c) => c.y <= 80 && c.y + c.h >= 82.1);
   assert.ok(line, `the subtitle line is found: ${JSON.stringify(result.areas)}`);
-  assert.ok(line.x < 30 && line.x + line.w > 70 && line.h < 15, JSON.stringify(line));
-  const mark = covers.find((c) => c.y < 4 && c.x < 5);
+  assert.ok(line.x <= 22.6 && line.x + line.w >= 77.4, JSON.stringify(line));
+  assert.ok(line.x > 18 && line.x + line.w < 82 && line.y > 77 && line.h < 6, JSON.stringify(line));
+  // The watermark's letters are at 3.9–30.0% across and 3.1–5.0% down.
+  const mark = covers.find((c) => c.y <= 3.1 && c.x <= 3.9);
   assert.ok(mark, `the watermark is found: ${JSON.stringify(result.areas)}`);
+  assert.ok(mark.x + mark.w >= 30 && mark.y + mark.h >= 5 && mark.h < 5, JSON.stringify(mark));
   assert.ok(covers.length <= 3, 'the moving picture itself is not text');
   assert.ok(notes.some((n) => /khung hình/.test(n)));
 });

@@ -477,6 +477,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   việc (`WorkerJobsService.claim`), MARIS bỏ qua việc `media.video` dùng tính năng mà Worker không ghi, và `jobInputFor` bỏ
   các trường của tính năng đó khỏi dữ liệu giao đi. Thêm trường mới cho một loại việc thì thêm một tính năng, phép thử
   trong `jobFeatures` (và điều kiện SQL tương ứng trong `worker-jobs.service.ts`), và phần bỏ trường trong `jobInputFor`.
+- Hai bản Worker chung một khóa thiết bị: `capabilities` của thiết bị là của lần báo cáo gần nhất, nên một bản Worker cũ chạy song
+  song có thể xin được việc mà bản mới báo là làm được. Vì vậy mỗi lần xin việc Worker gửi lại `capabilities` của chính nó, và
+  `claimCapabilities` lấy phần chung của danh sách đó với danh sách của thiết bị (không kèm danh sách: Worker cũ, không tính năng).
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

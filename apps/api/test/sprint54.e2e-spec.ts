@@ -109,7 +109,11 @@ describe('Sprint 54 (e2e): a video job covers areas of the source picture', () =
         .expect(202)
     ).body;
     const claimed = (
-      await http.post('/api/v1/agent/jobs/claim').set(agent(key)).send({}).expect(200)
+      await http
+        .post('/api/v1/agent/jobs/claim')
+        .set(agent(key))
+        .send({ capabilities: ['media.video', 'media.video.subtitles', 'media.video.covers'] })
+        .expect(200)
     ).body.job;
     expect(claimed.id).toBe(job.id);
     expect(claimed.input.covers).toEqual([

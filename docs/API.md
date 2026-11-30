@@ -66,7 +66,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/agent/jobs/:id/subtitle` | thiết bị (`X-Maris-Device`) |  |
 | POST | `/agent/jobs/:id/transcript` | thiết bị (`X-Maris-Device`) | `language`: string, `languageProbability?`: number, `durationSec`: number, `segments`: object[] |
 | GET | `/agent/jobs/:id/workspace` | thiết bị (`X-Maris-Device`) |  |
-| POST | `/agent/jobs/claim` | thiết bị (`X-Maris-Device`) |  |
+| POST | `/agent/jobs/claim` | thiết bị (`X-Maris-Device`) | `capabilities?`: string[] |
 | POST | `/agent/pair` | thiết bị (`X-Maris-Device`) | `pairing`: string, `info`: object |
 
 ## ai – AI Gateway, Chat, Agent, Skill, Giao việc, Bộ nhớ
