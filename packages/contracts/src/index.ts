@@ -36,3 +36,4 @@ export * from './license';
 export * from './updates';
 export * from './demo';
 export * from './media-ai';
+export * from './subtitles';

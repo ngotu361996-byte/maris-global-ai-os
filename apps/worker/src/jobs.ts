@@ -1,13 +1,19 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm, stat, statfs } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import { join } from 'node:path';
 import {
   IMAGE_PRESET_INFO,
   JOB_POLL_SEC,
   MEDIA_LIMITS,
+  shiftCues,
+  SUBTITLE_LIMITS,
+  toSrt,
+  transcriptResultSchema,
   VIDEO_COVER,
   workerJobInputSchemas,
+  type Cue,
+  type TranscriptResult,
   type ImagePreset,
   type MediaOutput,
   type AgentJob,
@@ -24,6 +30,8 @@ import {
   uploadJobOutput,
   uploadJobOutputFile,
   uploadEditResult,
+  fetchJobSubtitle,
+  sendTranscript,
 } from './client';
 import { runEditPlan } from './edit';
 import { mediaAiProblem, mediaAiReady, runMediaAi } from './media-ai';
@@ -31,7 +39,17 @@ import { loadSharp, renderImage } from './image';
 import { AGENT_VERSION, parseNvidiaSmi } from './metrics';
 import { DevTestCancelled, runDevTest } from './devtest';
 import { dockerAvailable, runSandbox } from './sandbox';
-import { coverArgs, cutRange, findFfmpeg, probeVideo, runFfmpeg, videoArgs } from './video';
+import {
+  coverArgs,
+  cutRange,
+  findFfmpeg,
+  probeSound,
+  probeVideo,
+  runFfmpeg,
+  speechArgs,
+  SUBTITLE_FILE,
+  videoArgs,
+} from './video';
 
 /** Ollama on this machine only; the address is fixed so a job cannot point the worker elsewhere. */
 export const OLLAMA_URL = 'http://127.0.0.1:11434';
@@ -72,6 +90,10 @@ export interface JobContext {
   ): Promise<{ itemId: string }>;
   /** Sends one DEMO screenshot of this dev.test job. */
   uploadPreview(index: number, data: Buffer): Promise<void>;
+  /** Sends the timed text of this transcription job. */
+  sendTranscript(result: TranscriptResult): Promise<{ cues: number }>;
+  /** The subtitle this video job prints on its picture. */
+  subtitle(): Promise<Cue[]>;
 }
 
 export class JobError extends Error {
@@ -439,6 +461,18 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const voice = input.voiceItemId
         ? await fetchTo({ itemId: input.voiceItemId }, 'voice', 'giọng đọc', maxBytes)
         : null;
+      let cues: Cue[] | null = null;
+      if (input.subtitleId) {
+        try {
+          cues = await ctx.subtitle();
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_DOWNLOAD_FAILED',
+            `Không tải được phụ đề: ${(e as Error).message}`,
+          );
+        }
+      }
 
       let probe;
       try {
@@ -448,6 +482,9 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       }
       const cut = cutRange(input, probe.durationSec, MEDIA_LIMITS.videoMaxSec);
       if (typeof cut === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', cut);
+      // Only the cues of the cut, moved to start at 0 like the output.
+      const shown = cues ? shiftCues(cues, cut.start, cut.length) : [];
+      if (cues) await writeFile(join(dir, SUBTITLE_FILE), toSrt(shown), 'utf8');
       ctx.report(
         5,
         'Bắt đầu xử lý',
@@ -461,12 +498,23 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         if (ctx.signal.aborted) throw cancelled();
         const label = IMAGE_PRESET_INFO[preset].label;
         const out = join(dir, `${preset}.mp4`);
-        const plan = videoArgs({ source, logo, voice, out, preset, probe, cut, input });
+        const plan = videoArgs({
+          source,
+          logo,
+          voice,
+          subtitles: shown.length > 0,
+          out,
+          preset,
+          probe,
+          cut,
+          input,
+        });
         const base = 5 + (i / steps) * 90;
         ctx.report(Math.round(base), `Đang làm video ${label}`);
         try {
           await runFfmpeg(ff.ffmpeg, plan.args, {
             signal: ctx.signal,
+            cwd: dir,
             onProgress: (sec) =>
               ctx.report(
                 Math.min(99, Math.round(base + (Math.min(1, sec / cut.length) * 90) / steps)),
@@ -540,7 +588,126 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   },
+
+  async 'media.transcribe'(raw, ctx) {
+    const input = workerJobInputSchemas['media.transcribe'].parse(raw);
+    const ff = await findFfmpeg();
+    if (!ff)
+      throw new JobError(
+        'MEDIA_UNAVAILABLE',
+        'Máy này chưa cài FFmpeg (cài bằng: winget install --id Gyan.FFmpeg -e, rồi mở lại cửa sổ)',
+      );
+    if (!(await mediaAiReady('speech')))
+      throw new JobError(
+        'MEDIA_AI_UNAVAILABLE',
+        (await mediaAiProblem('speech')) ?? 'Media AI chưa sẵn sàng',
+      );
+    const cancelled = () => new JobError('CANCELLED', 'Đã dừng');
+    const dir = await mkdtemp(join(os.tmpdir(), 'maris-speech-'));
+    try {
+      ctx.report(2, 'Tải video hoặc âm thanh gốc');
+      const source = join(dir, 'source');
+      try {
+        await ctx.downloadTo(
+          { assetId: input.assetId },
+          source,
+          MEDIA_LIMITS.videoMaxMb * 1024 * 1024,
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_DOWNLOAD_FAILED',
+          `Không tải được tệp gốc: ${(e as Error).message}`,
+        );
+      }
+      let probe;
+      try {
+        probe = await probeSound(ff.ffprobe, source);
+      } catch (e) {
+        throw new JobError('MEDIA_VIDEO_INVALID', `Không đọc được tệp: ${(e as Error).message}`);
+      }
+      if (!probe.hasAudio) throw new JobError('MEDIA_NO_AUDIO', 'Tệp này không có tiếng');
+      const maxSec = SUBTITLE_LIMITS.transcribeMaxMin * 60;
+      if (probe.durationSec > maxSec + 1)
+        throw new JobError(
+          'MEDIA_TOO_LONG',
+          `Tệp dài hơn ${SUBTITLE_LIMITS.transcribeMaxMin} phút, cắt ngắn trước khi làm phụ đề`,
+        );
+      const total = probe.durationSec;
+      ctx.report(5, 'Tách tiếng', `Dài ${Math.round(total)} giây`);
+      const wav = join(dir, 'speech.wav');
+      try {
+        await runFfmpeg(ff.ffmpeg, speechArgs(source, wav, maxSec), { signal: ctx.signal });
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError('MEDIA_AUDIO_FAILED', `Không tách được tiếng: ${(e as Error).message}`);
+      }
+      await rm(source, { force: true });
+      const audio = await readFile(wav);
+      await rm(wav, { force: true });
+      ctx.report(10, 'Đang nhận dạng lời nói');
+      const started = Date.now();
+      let out: Buffer;
+      try {
+        out = await runMediaAi(
+          'transcribe',
+          audio,
+          ctx.signal,
+          Math.max(60_000, ctx.timeoutSec * 1000 - (Date.now() - started) - 60_000),
+          {
+            language: input.language,
+            onProgress: (sec) =>
+              ctx.report(
+                Math.min(95, 10 + Math.round((Math.min(sec, total) / total) * 85)),
+                `Đã nghe ${clockText(sec)} / ${clockText(total)}`,
+              ),
+          },
+        );
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError(
+          'MEDIA_TRANSCRIBE_FAILED',
+          `Không nhận dạng được: ${(e as Error).message}`,
+        );
+      }
+      let result: TranscriptResult;
+      try {
+        result = transcriptResultSchema.parse(JSON.parse(out.toString('utf8')));
+      } catch {
+        throw new JobError('MEDIA_TRANSCRIBE_FAILED', 'Media AI trả kết quả không đọc được');
+      }
+      let saved: { cues: number };
+      try {
+        saved = await ctx.sendTranscript(result);
+      } catch (e) {
+        if (ctx.signal.aborted) throw cancelled();
+        throw new JobError('MEDIA_UPLOAD_FAILED', `Không gửi được phụ đề: ${(e as Error).message}`);
+      }
+      const secs = Math.round((Date.now() - started) / 1000);
+      ctx.report(
+        100,
+        'Đã gửi phụ đề',
+        `${saved.cues} dòng, ngôn ngữ ${result.language}, nhận dạng mất ${secs} giây`,
+      );
+      return {
+        subtitleId: input.subtitleId,
+        language: result.language,
+        durationSec: result.durationSec,
+        cues: saved.cues,
+        seconds: secs,
+      };
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  },
 };
+
+/** 75 -> "1:15", 3725 -> "1:02:05". */
+function clockText(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const t = `${Math.floor((s % 3600) / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${t.padStart(5, '0')}` : t;
+}
 
 /** Models installed in Ollama on this machine, or null when Ollama is not running. */
 export async function ollamaModels(): Promise<string[] | null> {
@@ -567,6 +734,7 @@ export async function capabilities(opts: { allowCode: boolean }): Promise<Worker
   if (await loadSharp()) kinds.push('media.image');
   if (await findFfmpeg()) kinds.push('media.video');
   if (await mediaAiReady()) kinds.push('media.ai.image');
+  if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   return kinds;
 }
 
@@ -687,6 +855,9 @@ export class JobRunner {
             data,
             controller.signal,
           ),
+        sendTranscript: (result) =>
+          sendTranscript(this.server, this.token, job.id, result, controller.signal),
+        subtitle: () => fetchJobSubtitle(this.server, this.token, job.id, controller.signal),
         upload: (preset, fileName, data) =>
           uploadJobOutput(
             this.server,

@@ -452,8 +452,23 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `media.ai.image` (Docker chạy, có ảnh `maris/media-ai:<phiên bản>`, gói mô hình đã kiểm SHA-256) mới nhận.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
-  --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `selftest`.
+  --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.
 - CI job `media-ai` dựng ảnh, chạy `selftest`, tải gói mô hình thật và chạy cả hai thao tác trên một ảnh mẫu.
+
+## Phụ đề (Sprint 53)
+
+- `content.subtitles` (RLS theo tenant): phụ đề của một video hoặc âm thanh trong kho nội dung gốc, các dòng (`cues`: bắt đầu,
+  kết thúc, chữ) trong một cột jsonb, `revision` để hai người sửa cùng lúc không ghi đè nhau (409 `SUBTITLE_CHANGED`). Nguồn:
+  `speech` (việc Worker `media.transcribe`), `import` (SRT/WebVTT, `parseSubtitleFile`), `translation` (`from_id` trỏ bản gốc).
+- Nhận dạng: việc nội bộ `media.transcribe` chỉ đọc được đúng tệp của nó; Worker tách WAV 16 kHz bằng FFmpeg, chạy `transcribe
+  <ngôn ngữ>` trong container Media AI với gói `speech` (dòng `progress <giây>` trên stderr thành tiến độ), gửi `POST
+  agent/jobs/:id/transcript`. API cắt đoạn dài thành dòng tối đa 84 ký tự (`segmentsToCues`), không có lời nói thì phụ đề lỗi.
+- Dịch: một AI task (`ai.tasks.subtitle_id`) qua cost governor, Emergency Stop và AI Provider như mọi việc AI; lời nhắc là các dòng
+  `[n] chữ`, câu trả lời phải đủ mọi dòng, thời điểm giữ nguyên. Xong task thì `SubtitlesService.translated` đặt sẵn sàng hoặc lỗi.
+- In lên video: `media.video` nhận `subtitleId` (phụ đề sẵn sàng của cùng video) và `subtitleStyle`; Worker tải dòng ở `GET
+  agent/jobs/:id/subtitle`, dời theo đoạn cắt (`shiftCues`), ghi `subtitles.srt` vào thư mục việc và thêm bộ lọc `subtitles` của
+  FFmpeg (chạy với cwd là thư mục đó, nên không có đường dẫn trong bộ lọc).
+- Body JSON của API tối đa 1 MB (một phụ đề 3000 dòng).
 
 ## Kiểm thử bảo mật (Giai đoạn 12)
 

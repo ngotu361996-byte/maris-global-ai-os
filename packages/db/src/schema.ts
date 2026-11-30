@@ -322,6 +322,8 @@ export const aiTasks = ai.table('tasks', {
   workflowRunId: uuid('workflow_run_id'),
   workflowNodeId: text('workflow_node_id'),
   contentItemId: uuid('content_item_id'),
+  /** A subtitle translation (Sprint 53): the prompt is sent as it is, the answer parsed back. */
+  subtitleId: uuid('subtitle_id'),
   status: text('status').$type<AiTaskStatus>().notNull().default('pending'),
   progress: text('progress'),
   approvedBy: uuid('approved_by'),
@@ -1019,6 +1021,35 @@ export const contentEditPlans = content.table('edit_plans', {
   decidedBy: uuid('decided_by'),
   decidedAt: ts('decided_at'),
   decisionNote: text('decision_note').notNull().default(''),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export type SubtitleStatus = 'transcribing' | 'translating' | 'ready' | 'failed';
+export type SubtitleSource = 'speech' | 'translation' | 'import';
+export interface SubtitleCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export const contentSubtitles = content.table('subtitles', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  title: text('title').notNull(),
+  language: text('language'),
+  source: text('source').$type<SubtitleSource>().notNull(),
+  fromId: uuid('from_id'),
+  status: text('status').$type<SubtitleStatus>().notNull(),
+  cues: jsonb('cues').$type<SubtitleCue[]>().notNull().default([]),
+  revision: integer('revision').notNull().default(1),
+  jobId: uuid('job_id'),
+  taskId: uuid('task_id'),
+  detectedLanguage: text('detected_language'),
+  errorMessage: text('error_message'),
+  createdBy: uuid('created_by').notNull(),
+  updatedBy: uuid('updated_by'),
   createdAt: ts('created_at').notNull().defaultNow(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });

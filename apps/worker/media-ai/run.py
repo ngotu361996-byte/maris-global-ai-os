@@ -2,11 +2,14 @@
 
     run.py remove_bg     image on stdin -> PNG with a transparent background on stdout (BiRefNet)
     run.py upscale       image on stdin -> PNG four times larger on stdout (Swin2SR)
+    run.py transcribe L  16 kHz mono WAV on stdin -> JSON of timed text on stdout (Whisper; L is a
+                         language code or auto); progress lines "progress <seconds>" go to stderr
     run.py selftest      checks both operations with tiny models made on the spot
 
 Models are read from /models (MARIS_MODELS to change it). Errors go to stderr with exit code 2.
 """
 import io
+import json
 import os
 import sys
 
@@ -14,6 +17,9 @@ import numpy as np
 from PIL import Image
 
 MODELS = os.environ.get("MARIS_MODELS", "/models")
+# Languages Whisper is asked for (TRANSCRIBE_LANGUAGES in the contracts); "auto" detects it.
+LANGUAGES = ("auto", "vi", "en", "zh", "th", "id", "ms", "ko", "ja", "fr", "de", "es")
+SAMPLE_RATE = 16000
 Image.MAX_IMAGE_PIXELS = 100_000_000
 # Largest longer side the upscaler takes (UPSCALE_MAX_INPUT in the contracts).
 UPSCALE_MAX_INPUT = 1024
@@ -125,6 +131,54 @@ def upscale(img, model="swin2sr-x4.onnx"):
     return res
 
 
+def read_wav(data):
+    """16-bit mono 16 kHz WAV (as the Worker's FFmpeg makes it) to float samples."""
+    import wave
+
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            if w.getnchannels() != 1 or w.getsampwidth() != 2 or w.getframerate() != SAMPLE_RATE:
+                raise Refused("âm thanh phải là WAV 16 bit, 1 kênh, 16 kHz")
+            frames = w.readframes(w.getnframes())
+    except Refused:
+        raise
+    except Exception as e:  # noqa: BLE001 - any decoder error is a bad input
+        raise Refused(f"không đọc được âm thanh: {e}") from e
+    return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def transcribe(audio, language, model_dir=None):
+    """Speech to timed text with faster-whisper (CPU, int8), skipping silence (Silero VAD)."""
+    if language not in LANGUAGES:
+        raise Refused(f"ngôn ngữ không hỗ trợ: {language}")
+    from faster_whisper import WhisperModel
+
+    path = model_dir or MODELS
+    if not os.path.isfile(os.path.join(path, "model.bin")):
+        raise Refused("thiếu mô hình nhận dạng lời nói: chạy maris-worker media-ai setup")
+    threads = int(os.environ.get("MARIS_THREADS", "0") or 0)
+    model = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=threads, local_files_only=True)
+    segments, info = model.transcribe(
+        audio,
+        language=None if language == "auto" else language,
+        beam_size=5,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    out = []
+    for seg in segments:
+        text = seg.text.strip()
+        if text:
+            out.append({"start": round(seg.start, 3), "end": round(seg.end, 3), "text": text})
+        print(f"progress {seg.end:.1f}", file=sys.stderr, flush=True)
+    return {
+        "language": info.language,
+        "languageProbability": round(float(info.language_probability), 3),
+        "durationSec": round(float(info.duration), 3),
+        "segments": out,
+    }
+
+
 def selftest():
     """Both operations end to end with tiny stand-in models (no download needed)."""
     import onnx
@@ -168,6 +222,23 @@ def selftest():
         raise AssertionError("upscale limit")
     except Refused:
         pass
+    # Speech: the WAV reader and the runtime load (the model itself is checked with the real pack).
+    buf = io.BytesIO()
+    import wave
+
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes((np.sin(np.arange(SAMPLE_RATE) / 10) * 8000).astype(np.int16).tobytes())
+    assert read_wav(buf.getvalue()).shape == (SAMPLE_RATE,), "read_wav"
+    import faster_whisper  # noqa: F401
+
+    try:
+        transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32), "xx")
+        raise AssertionError("transcribe language")
+    except Refused:
+        pass
     return "selftest ok"
 
 
@@ -176,17 +247,26 @@ def main(argv):
     if op == "selftest":
         print(selftest())
         return 0
+    if op == "transcribe":
+        result = transcribe(read_wav(sys.stdin.buffer.read()), argv[2] if len(argv) > 2 else "auto")
+        sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        report_memory(op)
+        return 0
     if op not in ("remove_bg", "upscale"):
-        raise Refused("lệnh không có: dùng remove_bg, upscale hoặc selftest")
+        raise Refused("lệnh không có: dùng remove_bg, upscale, transcribe hoặc selftest")
     img = read_image(sys.stdin.buffer.read())
     out = remove_bg(img) if op == "remove_bg" else upscale(img)
     sys.stdout.buffer.write(png(out))
+    report_memory(op)
+    return 0
+
+
+def report_memory(op):
     if os.environ.get("MARIS_REPORT_MEM"):
         import resource
 
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
         print(f"{op}: model input {SHAPES}, peak memory {peak} MB", file=sys.stderr)
-    return 0
 
 
 if __name__ == "__main__":

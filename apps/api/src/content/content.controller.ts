@@ -69,6 +69,18 @@ import {
   type DecideEditPlan,
   type EditPlanResponse,
   type EditPlansResponse,
+  createSubtitleSchema,
+  SUBTITLE_FORMATS,
+  transcriptResultSchema,
+  translateSubtitleSchema,
+  updateSubtitleSchema,
+  type CreateSubtitle,
+  type Cue,
+  type SubtitleDetailResponse,
+  type SubtitlesResponse,
+  type TranscriptResult,
+  type TranslateSubtitle,
+  type UpdateSubtitle,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -87,6 +99,7 @@ import { ContentMediaService } from './content-media.service';
 import { ContentService } from './content.service';
 import { ContentVoiceService } from './content-voice.service';
 import { EditPlansService } from './edit-plans.service';
+import { SubtitlesService } from './subtitles.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -95,6 +108,7 @@ const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
 });
 
 const libraryQuery = z.object({ library: z.enum(CONTENT_LIBRARIES) });
+const subtitleFormatQuery = z.object({ format: z.enum(SUBTITLE_FORMATS).default('srt') });
 const inlineQuery = z.object({ inline: z.enum(['0', '1']).default('0') });
 
 /** File uploads are the raw body (application/octet-stream) with the name in X-File-Name. */
@@ -145,6 +159,7 @@ export class ContentController {
     private readonly media: ContentMediaService,
     private readonly voice: ContentVoiceService,
     private readonly plans: EditPlansService,
+    private readonly subtitles: SubtitlesService,
   ) {}
 
   // ---------------------------------------------------------------- folders
@@ -664,7 +679,108 @@ export class ContentController {
   ): Promise<EditPlanResponse> {
     return this.plans.reject(ctxOf(user, tenant, req), id, body);
   }
+
+  // ---------------------------------------------------------------- subtitles (Media AI)
+
+  @Get('assets/:id/subtitles')
+  @RequirePermission('content.read')
+  subtitleList(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<SubtitlesResponse> {
+    return this.subtitles.list(ctxOf(user, tenant, req), id);
+  }
+
+  @Post('assets/:id/subtitles')
+  @HttpCode(201)
+  @RequirePermission('content.manage')
+  createSubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(createSubtitleSchema)) body: CreateSubtitle,
+    @Req() req: Request,
+  ): Promise<SubtitleDetailResponse> {
+    return this.subtitles.create(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('subtitles/:id')
+  @RequirePermission('content.read')
+  subtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<SubtitleDetailResponse> {
+    return this.subtitles.get(ctxOf(user, tenant, req), id);
+  }
+
+  @Patch('subtitles/:id')
+  @RequirePermission('content.manage')
+  updateSubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(updateSubtitleSchema)) body: UpdateSubtitle,
+    @Req() req: Request,
+  ): Promise<SubtitleDetailResponse> {
+    return this.subtitles.update(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('subtitles/:id/file')
+  @RequirePermission('content.read')
+  async subtitleFile(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(subtitleFormatQuery)) q: z.infer<typeof subtitleFormatQuery>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    const f = await this.subtitles.file(ctxOf(user, tenant, req), id, q.format);
+    const data = Buffer.from(f.body, 'utf8');
+    sendFile(res, { stream: Readable.from(data), size: data.length, name: f.name, mime: f.mime, inlineOk: false }, false);
+  }
+
+  @Post('subtitles/:id/retry')
+  @HttpCode(200)
+  @RequirePermission('content.manage')
+  retrySubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<SubtitleDetailResponse> {
+    return this.subtitles.retry(ctxOf(user, tenant, req), id);
+  }
+
+  @Post('subtitles/:id/translate')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  translateSubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(translateSubtitleSchema)) body: TranslateSubtitle,
+    @Req() req: Request,
+  ): Promise<SubtitleDetailResponse> {
+    return this.subtitles.translate(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Delete('subtitles/:id')
+  @RequirePermission('content.manage')
+  deleteSubtitle(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<{ deleted: true }> {
+    return this.subtitles.remove(ctxOf(user, tenant, req), id);
+  }
 }
+
 
 const outputQuery = z.object({ preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER]) });
 const stageQuery = z.object({ stage: z.enum(EDIT_RESULT_STAGES) });
@@ -679,6 +795,7 @@ export class ContentAgentController {
   constructor(
     private readonly media: ContentMediaService,
     private readonly plans: EditPlansService,
+    private readonly subtitles: SubtitlesService,
   ) {}
 
   @Get(':id/files/:assetId')
@@ -724,5 +841,27 @@ export class ContentAgentController {
     @Req() req: Request,
   ): Promise<{ planId: string; itemId: string | null; duplicate: boolean }> {
     return this.plans.agentResult(key, id, q.stage, uploadName(req), req);
+  }
+
+  /** The timed text of a transcription job (Media AI speech). */
+  @Post(':id/transcript')
+  @HttpCode(200)
+  @RateLimit({ name: 'agent-output', limit: 120, windowSec: 60, by: 'ip' })
+  transcript(
+    @Headers('x-maris-device') key: string | undefined,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(transcriptResultSchema)) body: TranscriptResult,
+  ): Promise<{ subtitleId: string; cues: number; duplicate: boolean }> {
+    return this.subtitles.agentTranscript(key, id, body);
+  }
+
+  /** The subtitle a video job prints on its picture. */
+  @Get(':id/subtitle')
+  @RateLimit({ name: 'agent-file', limit: 120, windowSec: 60, by: 'ip' })
+  subtitle(
+    @Headers('x-maris-device') key: string | undefined,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<{ cues: Cue[] }> {
+    return this.subtitles.agentCues(key, id);
   }
 }
