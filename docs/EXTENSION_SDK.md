@@ -12,7 +12,7 @@ Plugin là một tệp JSON định dạng `maris.plugin/v1`. Tệp gói nhiều
 | `version` | Phiên bản dạng `1.0.0` |
 | `permissions` | Quyền xin. Phải đúng và đủ quyền mà các thành phần cần (xem bảng dưới) |
 | `dependencies` | Plugin khác cần có: `{ "key": "…", "version": "^1.0.0" }` |
-| `compatibility.maris` | Phiên bản MARIS chạy được, ví dụ `>=0.12.0` |
+| `compatibility.maris` | Phiên bản MARIS chạy được, ví dụ `>=1.0.0` |
 | `resources.maxRunUsd` | Chi phí AI tối đa một lần chạy của bất kỳ thành phần nào (tối đa $5) |
 | `timeoutSec` | Thời gian tối đa của bất kỳ thành phần nào (10–600 giây) |
 | `contents.skills` | Danh sách tệp Skill `maris.skill/v1` |

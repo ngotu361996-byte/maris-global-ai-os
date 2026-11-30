@@ -32,7 +32,7 @@ Cột **Trạng thái**: *Có* là đã bàn giao đầy đủ; *Có, có giới
 | 22 | User Guide tiếng Việt | [USER_GUIDE.md](USER_GUIDE.md), [DEMO.md](DEMO.md) | Có | |
 | 23 | Developer Guide | [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) | Có | |
 | 24 | Administrator Guide | [ADMIN_GUIDE.md](ADMIN_GUIDE.md) | Có | |
-| 25 | Release Notes | [RELEASE_NOTES.md](RELEASE_NOTES.md) | Có | |
+| 25 | Release Notes | [RELEASE_NOTES.md](RELEASE_NOTES.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Có | Bản 1.0.0 chờ phê duyệt; cách phát hành ở danh sách kiểm tra |
 | 26 | Roadmap phát triển tiếp theo | [ROADMAP.md](ROADMAP.md) | Có | |
 
 ## Hai yêu cầu chung của Phần 42

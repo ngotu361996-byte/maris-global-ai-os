@@ -1,5 +1,6 @@
 {
   "name": "maris-global-ai-os",
+  "version": "1.0.0",
   "private": true,
   "packageManager": "pnpm@10.28.0",
   "engines": {
@@ -16,7 +17,9 @@
     "ext": "node packages/sdk/dist/cli.js",
     "worker": "node apps/worker/dist/cli.js",
     "loadtest": "node packages/loadtest/dist/cli.js",
-    "demo:seed": "node apps/api/dist/demo/seed-cli.js"
+    "demo:seed": "node apps/api/dist/demo/seed-cli.js",
+    "version:check": "node scripts/version.mjs check",
+    "version:set": "node scripts/version.mjs set"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

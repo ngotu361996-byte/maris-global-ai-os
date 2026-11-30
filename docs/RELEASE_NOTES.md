@@ -1,9 +1,10 @@
 # Release Notes
 
-## Bản phát hành đầu tiên của MARIS Enterprise 10.0 (ứng viên, chờ phê duyệt)
+## MARIS 1.0.0 (ứng viên, chưa phát hành)
 
-Giai đoạn 0–13 của đặc tả, Sprint 1–50. Số phiên bản và ngày phát hành được chốt ở Giai đoạn 14 (Release), sau khi chủ hệ thống
-nghiệm thu bản DEMO và phê duyệt rõ ràng. Chi tiết từng sprint ở [PROJECT_STATUS.md](../PROJECT_STATUS.md), báo cáo từng giai đoạn ở
+Bản phát hành đầu tiên của MARIS Enterprise 10.0: Giai đoạn 0–13 của đặc tả, Sprint 1–51. Mọi phần (máy chủ, web, Worker, Desktop,
+SDK) cùng số 1.0.0. Ngày phát hành được ghi khi chủ hệ thống nghiệm thu bản DEMO và phê duyệt rõ ràng; cách phát hành ở
+[RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). Chi tiết từng sprint ở [PROJECT_STATUS.md](../PROJECT_STATUS.md), báo cáo từng giai đoạn ở
 [docs/phases](phases).
 
 ### Nền tảng (Giai đoạn 1–2)
@@ -59,6 +60,13 @@ nghiệm thu bản DEMO và phê duyệt rõ ràng. Chi tiết từng sprint ở
 - Build DEMO và bản xem trước (ảnh chụp từng trang trước khi duyệt nâng cấp).
 - Bản cài DEMO có dữ liệu mẫu, trang Nghiệm thu 40 trung tâm, trang Nhật ký kiểm toán.
 - Bộ tài liệu bàn giao Phần 42 ([HANDOVER.md](HANDOVER.md)).
+
+### Phát hành (Giai đoạn 14)
+
+- Một số phiên bản cho mọi phần (`pnpm version:check`, `pnpm version:set`), CI kiểm mỗi lần.
+- Gói máy chủ dựng lại được (`deploy/package.sh`: cùng commit cho ra cùng tệp, kèm SHA-256).
+- Quy trình `Release` theo tag `v<phiên bản>`: gói máy chủ, bộ cài Worker, GPU Worker, Code Runner, Desktop, `SHA256SUMS`, bản nháp
+  GitHub Release. Ký và đưa lên Release Server do chủ hệ thống làm sau phê duyệt.
 
 ### Nâng cấp từ bản phát triển
 

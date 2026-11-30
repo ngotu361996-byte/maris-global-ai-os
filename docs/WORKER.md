@@ -29,7 +29,7 @@ Bộ cài không chứa khóa, token hay mật khẩu nào. Khóa thiết bị c
 server=https://maris.congty.vn
 ```
 
-**Cài hàng loạt (không hỏi):** `MARIS-Worker-Setup-0.37.0.exe /S /SERVER=https://maris.congty.vn /PAIRING=maris1.… /AUTOSTART=1`. Mã thoát 3 nghĩa là đã cài nhưng ghép nối không được.
+**Cài hàng loạt (không hỏi):** `MARIS-Worker-Setup-1.0.0.exe /S /SERVER=https://maris.congty.vn /PAIRING=maris1.… /AUTOSTART=1`. Mã thoát 3 nghĩa là đã cài nhưng ghép nối không được.
 
 Windows có thể hiện cảnh báo SmartScreen vì bộ cài chưa ký số: bấm **Thêm thông tin → Vẫn chạy**. Kiểm tra tệp bằng `Get-FileHash <tệp>` so với `SHA256SUMS-<phiên bản>.txt`.
 

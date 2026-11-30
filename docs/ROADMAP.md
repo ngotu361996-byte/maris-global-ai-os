@@ -8,7 +8,8 @@ thay đổi Production, tăng ngân sách, cấp thêm quyền.
 
 1. Chủ hệ thống nghiệm thu bản DEMO (trang Nghiệm thu DEMO), ghi kết quả 40 trung tâm.
 2. Sửa các trung tâm "Chưa đạt" theo ghi chú nghiệm thu.
-3. Chốt số phiên bản, phát hành qua Release Server sau khi có phê duyệt rõ ràng.
+3. Số phiên bản đã chốt 1.0.0 (Sprint 51). Phát hành qua Release Server sau khi có phê duyệt rõ ràng, theo
+   [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 ## Ưu tiên cao (trước khi dùng rộng)
 

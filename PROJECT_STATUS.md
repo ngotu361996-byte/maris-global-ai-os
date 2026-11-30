@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 50, tài liệu bàn giao)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **14 – Release (Sprint 51, chuẩn bị bản 1.0.0)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -16,8 +16,8 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 50,
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
-| 13. DEMO | Sprint 48–49 đã merge, Sprint 50 chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
-| 14. Release | Chưa bắt đầu |
+| 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
+| 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,7 +138,15 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 50,
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 50 – Tài liệu bàn giao Phần 42 (Giai đoạn 13)
+## Sprint 51 – Chuẩn bị phát hành 1.0.0 (Giai đoạn 14)
+
+- Một số phiên bản cho mọi phần: `scripts/version.mjs` (`pnpm version:check`, `pnpm version:set <v>`) đọc và ghi 14 chỗ: `package.json` gốc (nguồn) và của mọi workspace, `MARIS_VERSION` (Plugin kiểm tương thích), `AGENT_VERSION` của Worker, Desktop (`tauri.conf.json`, `Cargo.toml`, `Cargo.lock`). Đặt 1.0.0; CI build-test chạy `version:check`
+- `deploy/package.sh`: gói máy chủ `maris-server-<v>.tar.gz` từ `git archive` của một commit, tar sắp thứ tự, chủ và giờ cố định, gzip không tên: cùng commit cho ra cùng tệp. Kèm `SHA256SUMS-server-<v>.txt`. CI server-package dựng gói, kiểm có `deploy/maris.sh`, không có `.env`, `node_modules`
+- `.github/workflows/release.yml`: chỉ chạy khi có tag `v<phiên bản>`; kiểm tag trùng phiên bản, dựng gói máy chủ, bộ cài Worker, GPU Worker, Code Runner, Desktop, `SHA256SUMS-<v>.txt`, tạo **bản nháp** GitHub Release. Không ký, không đưa lên Release Server (khóa ký chỉ ở Release Server của chủ hệ thống)
+- `docs/RELEASE_CHECKLIST.md`: điều kiện trước khi xin phê duyệt (CI xanh, nghiệm thu DEMO không có "Chưa đạt", khôi phục thử…), phê duyệt, tag, đưa lên Release Server, kiểm lại trên bản cài thử
+- Chưa phát hành: chưa có tag, chưa có GitHub Release. Không có migration
+
+## Sprint 50 – Tài liệu bàn giao Phần 42 (Giai đoạn 13, đã merge)
 
 - `docs/HANDOVER.md`: 26 sản phẩm bàn giao, mỗi mục trỏ tới nơi nằm trong kho, trạng thái và giới hạn
 - Tài liệu sinh từ mã, test đỏ khi lệch (`UPDATE_DOCS=1` để cập nhật): `docs/API.md` (mọi route, quyền, trường body đọc từ schema Zod), `docs/DATABASE.md` (mọi bảng, cột, RLS từ database đã migrate), `docs/TEMPLATES.md` (Agent, Skill, Workflow, Connector mẫu)

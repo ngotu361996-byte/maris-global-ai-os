@@ -1,0 +1,107 @@
+name: Release
+
+# Builds every file of one MARIS release from a version tag (spec Part 37, Phase 14):
+#   server package, Worker / GPU Worker / Code Runner installers, MARIS Desktop Pro setup, SHA256SUMS.
+# It runs only when someone pushes a tag v<version>, and a tag is pushed only after the owner has
+# accepted the DEMO and approved the release (docs/RELEASE_CHECKLIST.md). The result is a DRAFT
+# GitHub release: nothing is published to customers here. Publishing to the MARIS Release Server
+# (signed with the owner's Ed25519 key, which is never in CI) is done in the Release Manager.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tag is the version of every part
+        id: v
+        run: |
+          node scripts/version.mjs check
+          v=$(node -p "require('./package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "tag $GITHUB_REF_NAME khác phiên bản v$v"; exit 1; }
+          echo "version=$v" >>"$GITHUB_OUTPUT"
+
+  server:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: deploy/package.sh dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: dist/release/
+
+  windows-installers:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @maris/contracts --filter @maris/worker build
+      - run: installers/windows/build.sh dist/installers
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/installers/
+
+  desktop:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @maris/desktop
+      - run: pnpm --filter @maris/desktop bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: apps/desktop/target/release/bundle/nsis/*-setup.exe
+
+  draft-release:
+    needs: [version, server, windows-installers, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: One SHA256SUMS for every file
+        run: |
+          cd out && rm -f SHA256SUMS-*.txt
+          sha256sum -- * >"SHA256SUMS-${{ needs.version.outputs.version }}.txt"
+          cat "SHA256SUMS-${{ needs.version.outputs.version }}.txt"
+      - name: Draft release (published by a person, after approval)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag \
+            --title "MARIS ${{ needs.version.outputs.version }}" --notes-file docs/RELEASE_NOTES.md
