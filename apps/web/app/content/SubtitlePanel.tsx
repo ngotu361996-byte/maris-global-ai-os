@@ -8,13 +8,17 @@ import {
   SUBTITLE_SOURCE_LABEL,
   SUBTITLE_STATUS_LABEL,
   TRANSCRIBE_LANGUAGES,
+  VOICE_INFO,
+  VOICES,
   type AssetResponse,
   type Cue,
+  type DubResponse,
   type SubtitleDetailResponse,
   type SubtitleLanguage,
   type SubtitleResponse,
   type SubtitlesResponse,
   type TranscribeLanguage,
+  type Voice,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls } from '@/components/ui';
 import { api, apiDownload } from '@/lib/api';
@@ -22,6 +26,10 @@ import { parseClock } from './VideoProcessor';
 
 /** inputCls is full width; a class added beside `w-full` does not reliably win, so replace it. */
 const narrowCls = inputCls.replace('w-full', 'w-auto');
+
+/** Most subtitles are translated into Vietnamese; a Vietnamese one into English. */
+const defaultTarget = (s: SubtitleResponse): SubtitleLanguage =>
+  s.language === 'vi' ? 'en' : 'vi';
 
 const langLabel = (l: TranscribeLanguage) =>
   l === 'auto' ? 'Tự nhận biết' : SUBTITLE_LANGUAGE_LABEL[l];
@@ -200,6 +208,8 @@ export function SubtitlePanel({
   const [target, setTarget] = useState<Record<string, SubtitleLanguage>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [dubVoice, setDubVoice] = useState<Voice | 'auto'>('auto');
+  const [dubbing, setDubbing] = useState<string | null>(null);
 
   const load = useCallback(
     () =>
@@ -232,6 +242,31 @@ export function SubtitlePanel({
   }
   const send = (path: string, method: string, body?: unknown) =>
     api(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
+  /** Reads every line of the subtitle aloud at its time: one voice track for the video. */
+  async function dub(s: SubtitleResponse) {
+    setBusy(true);
+    setDubbing(s.id);
+    try {
+      const r = await api<DubResponse>(`/content/subtitles/${s.id}/voiceover`, {
+        method: 'POST',
+        body: JSON.stringify({ voice: dubVoice }),
+      });
+      const notes = [
+        r.hurried ? `${r.hurried} dòng được đọc nhanh hơn cho kịp dòng sau` : '',
+        r.late ? `${r.late} dòng bắt đầu trễ vì dòng trước quá dài` : '',
+      ].filter(Boolean);
+      onDone(
+        `Đã tạo giọng đọc “${r.title}” (${r.lines} dòng, dài ${clock(r.durationSec)}${notes.length ? `; ${notes.join(', ')}` : ''}). ` +
+          'Chọn nó ở ô “Giọng đọc lồng vào” trong Xử lý video, chọn “Thay hẳn tiếng gốc”, rồi bấm Xử lý.',
+      );
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+      setDubbing(null);
+    }
+  }
 
   async function importFile(file: File) {
     if (file.size > SUBTITLE_LIMITS.importMaxChars * 4)
@@ -347,8 +382,9 @@ export function SubtitlePanel({
             <li key={s.id} className="rounded border border-line p-2">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <strong>
+                  {/* The language first: titles of one video's subtitles look alike. */}
+                  {s.language ? SUBTITLE_LANGUAGE_LABEL[s.language] : 'Chưa rõ ngôn ngữ'} ·{' '}
                   {s.title}
-                  {s.language ? ` · ${SUBTITLE_LANGUAGE_LABEL[s.language]}` : ''}
                 </strong>
                 <span className="text-muted">{SUBTITLE_STATUS_LABEL[s.status]}</span>
               </div>
@@ -389,7 +425,7 @@ export function SubtitlePanel({
                         <select
                           aria-label="Dịch sang"
                           className={narrowCls}
-                          value={target[s.id] ?? (s.language === 'en' ? 'vi' : 'en')}
+                          value={target[s.id] ?? defaultTarget(s)}
                           onChange={(e) =>
                             setTarget({ ...target, [s.id]: e.target.value as SubtitleLanguage })
                           }
@@ -408,13 +444,35 @@ export function SubtitlePanel({
                             act(
                               () =>
                                 send(`/content/subtitles/${s.id}/translate`, 'POST', {
-                                  language: target[s.id] ?? (s.language === 'en' ? 'vi' : 'en'),
+                                  language: target[s.id] ?? defaultTarget(s),
                                 }),
                               'AI đang dịch phụ đề. Bản dịch là một phụ đề mới, bản gốc giữ nguyên.',
                             )
                           }
                         >
                           AI dịch
+                        </button>
+                        <select
+                          aria-label="Giọng đọc"
+                          className={narrowCls}
+                          value={dubVoice}
+                          onChange={(e) => setDubVoice(e.target.value as Voice | 'auto')}
+                        >
+                          <option value="auto">Giọng tự chọn</option>
+                          {VOICES.map((v) => (
+                            <option key={v} value={v}>
+                              {VOICE_INFO[v].label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className={btnCls}
+                          disabled={busy}
+                          title="AI đọc từng dòng phụ đề này đúng thời điểm của nó, thành một bản giọng đọc để lồng vào video"
+                          onClick={() => void dub(s)}
+                        >
+                          {dubbing === s.id ? `Đang đọc ${s.cueCount} dòng…` : 'Lồng tiếng'}
                         </button>
                       </>
                     )}

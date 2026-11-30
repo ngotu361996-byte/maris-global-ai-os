@@ -696,6 +696,52 @@ export interface VoiceoverResponse {
   costUsd: number;
 }
 
+// ---------------------------------------------------------------- dubbing from subtitles
+
+/**
+ * A dubbed voice track (Sprint 56): every line of a ready subtitle is read aloud by a cloud voice
+ * and laid at the time of its cue, as one audio item in draft. A video job then lays it over the
+ * original sound or instead of it, like any voice-over.
+ */
+export const DUB_LIMITS = {
+  /** Most lines one dub reads (one call to the voice service each). */
+  maxCues: 300,
+  maxChars: 12_000,
+  /** Longest track, in seconds. */
+  maxSec: 900,
+  /** Samples a second of the track (what the voice service sends as raw sound). */
+  sampleRate: 24_000,
+  /** A line that does not fit before the next one is said at most this much faster. */
+  maxSpeed: 1.5,
+  /** Lines read at the same time. */
+  parallel: 4,
+} as const;
+
+export const dubSubtitleSchema = z
+  .object({
+    voice: z.union([z.literal(VOICE_AUTO), z.enum(VOICES)]).default(VOICE_AUTO),
+    /** How to read it (giọng, cảm xúc, nhịp); empty uses the language's default. */
+    style: z.string().trim().max(300).nullable().default(null),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .strict();
+export type DubSubtitleInput = z.input<typeof dubSubtitleSchema>;
+
+export interface DubResponse {
+  itemId: string;
+  title: string;
+  voice: Voice;
+  /** Lines read. */
+  lines: number;
+  chars: number;
+  costUsd: number;
+  durationSec: number;
+  /** Lines said faster to end before the next one. */
+  hurried: number;
+  /** Lines that begin late because the line before ran over. */
+  late: number;
+}
+
 // ---------------------------------------------------------------------------- quality checks
 
 /**

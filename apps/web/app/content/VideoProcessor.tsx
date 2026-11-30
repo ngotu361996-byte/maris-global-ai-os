@@ -14,6 +14,7 @@ import {
   SUBTITLE_POSITIONS,
   SUBTITLE_SIZE_LABEL,
   SUBTITLE_SIZES,
+  SUBTITLE_SOURCE_LABEL,
   VIDEO_PRESETS,
   VIDEO_QUALITIES,
   VIDEO_QUALITY_LABEL,
@@ -85,10 +86,20 @@ export function VideoProcessor({
     api<AssetResponse[]>('/content/assets?kind=image&limit=200')
       .then(setLogos)
       .catch(() => {});
-    api<ItemResponse[]>('/content/items?kind=audio&limit=200')
-      .then(setVoices)
-      .catch(() => {});
   }, [load]);
+  // A voice track made from a subtitle below (“Lồng tiếng”) appears here without a reload.
+  const loadVoices = useCallback(
+    () =>
+      api<ItemResponse[]>('/content/items?kind=audio&limit=200')
+        .then(setVoices)
+        .catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    void loadVoices();
+    const t = setInterval(() => void loadVoices(), 10_000);
+    return () => clearInterval(t);
+  }, [loadVoices]);
 
   // Subtitles become ready while this page is open (speech, AI translation): read them again
   // now and then, and whenever the list is opened.
@@ -329,6 +340,7 @@ export function VideoProcessor({
             <select
               className={inputCls}
               value={voiceId}
+              onFocus={() => void loadVoices()}
               onChange={(e) => setVoiceId(e.target.value)}
             >
               <option value="">Không lồng giọng đọc</option>
@@ -339,8 +351,9 @@ export function VideoProcessor({
               ))}
             </select>
             <span className="text-xs text-muted">
-              Tạo giọng đọc AI từ một kịch bản ở Kho thành phẩm (nút “Giọng đọc AI”), rồi chọn ở
-              đây.
+              Để lồng tiếng theo phụ đề: bấm “Lồng tiếng” ở một bản phụ đề trong mục Phụ đề bên
+              dưới, rồi chọn bản giọng đọc đó ở đây và chọn “Thay hẳn tiếng gốc”. Hoặc tạo giọng đọc
+              AI từ một kịch bản ở Kho thành phẩm (nút “Giọng đọc AI”).
             </span>
           </label>
           {voice && (
@@ -388,8 +401,9 @@ export function VideoProcessor({
                 <option value="">Không in phụ đề</option>
                 {subtitles.map((x) => (
                   <option key={x.id} value={x.id}>
-                    {x.title}
-                    {x.language ? ` (${SUBTITLE_LANGUAGE_LABEL[x.language]})` : ''}
+                    {/* The language first: titles of one video's subtitles look alike. */}
+                    {x.language ? SUBTITLE_LANGUAGE_LABEL[x.language] : 'Chưa rõ ngôn ngữ'} ·{' '}
+                    {SUBTITLE_SOURCE_LABEL[x.source]} · {x.cueCount} dòng
                   </option>
                 ))}
               </select>

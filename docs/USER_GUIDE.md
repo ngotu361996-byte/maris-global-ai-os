@@ -79,6 +79,12 @@ nếu muốn. Khi có vùng che và đã chọn phụ đề, mục **Vị trí**
 co cỡ chữ từng dòng** cho vừa vùng che: dòng ngắn giữ cỡ đã chọn, dòng dài nhỏ lại (không nhỏ hơn một nửa cỡ đã chọn). Cần máy
 Worker đã cài Media AI (`pnpm worker media-ai setup`).
 
+**Lồng tiếng theo phụ đề**: ở mục **Phụ đề**, tại bản phụ đề muốn đọc (thường là bản Tiếng Việt), chọn giọng rồi bấm **Lồng tiếng**.
+AI đọc từng dòng đúng thời điểm của nó và lưu thành một bản giọng đọc (bản nháp ở Kho thành phẩm). Sau đó ở **Xử lý video**, ô
+**Giọng đọc lồng vào** chọn bản đó, ô **Tiếng gốc của video** chọn **Thay hẳn tiếng gốc** (hoặc trộn), rồi bấm Xử lý. Dòng quá dài
+so với thời gian của nó được đọc nhanh hơn; nếu thông báo có dòng "bắt đầu trễ", hãy rút gọn các dòng đó ở nút **Sửa** rồi lồng
+tiếng lại. Cần một AI Provider loại OpenAI đang bật. Nút **AI dịch** mặc định dịch sang Tiếng Việt.
+
 ## 6. Kênh
 
 Mỗi kênh cần kết nối tài khoản thật trước. Quyền nào nền tảng chưa cấp thì chức năng đó ghi rõ là chưa dùng được.

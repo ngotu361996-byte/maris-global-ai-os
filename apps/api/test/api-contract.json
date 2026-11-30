@@ -200,6 +200,7 @@
   "GET content/subtitles/:id/file content.read",
   "POST content/subtitles/:id/retry content.manage",
   "POST content/subtitles/:id/translate content.generate",
+  "POST content/subtitles/:id/voiceover content.generate",
   "GET crm/contacts crm.read",
   "POST crm/contacts crm.manage",
   "GET crm/contacts/:id crm.read",

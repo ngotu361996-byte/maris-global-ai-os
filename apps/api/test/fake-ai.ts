@@ -63,6 +63,19 @@ export class FakeAi {
       return;
     }
 
+    if (path.endsWith('/audio/speech') && this.requests.at(-1)!.body?.response_format === 'pcm') {
+      // Raw sound (24 kHz, 16-bit, mono): 0.1 s of silence, a tone of 0.05 s for each letter of
+      // the text, 0.1 s of silence.
+      const letters = String(this.requests.at(-1)!.body?.input ?? '').length;
+      const pad = 2400;
+      const n = Math.round(letters * 0.05 * 24000);
+      const pcm = Buffer.alloc((pad * 2 + n) * 2);
+      for (let i = 0; i < n; i++)
+        pcm.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 220 * i) / 24000)), (pad + i) * 2);
+      res.setHeader('content-type', 'audio/pcm');
+      res.end(pcm);
+      return;
+    }
     if (path.endsWith('/audio/speech')) {
       // OpenAI text-to-speech: a few bytes that start like an MP3 file.
       res.setHeader('content-type', 'audio/mpeg');
