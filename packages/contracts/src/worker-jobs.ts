@@ -381,8 +381,22 @@ export const mediaVideoObject = z
       .array(videoCoverSchema)
       .max(VIDEO_COVERS_MAX, `Tối đa ${VIDEO_COVERS_MAX} vùng che`)
       .default([]),
+    /** Take out the stretches with no sound (Sprint 57); subtitles move with what is kept. */
+    cutSilence: z.boolean().default(false),
   })
   .strict();
+/**
+ * Cutting silence: quieter than `noiseDb` for at least `minSec` is silence; `keepSec` of it stays
+ * on each side so speech does not run together; at most `maxParts` parts are kept apart.
+ */
+export const SILENCE_CUT = { noiseDb: -35, minSec: 0.7, keepSec: 0.15, maxParts: 200 } as const;
+/** A voice laid over the video follows the video's own times, so the two do not go together. */
+export const silenceCutHasNoVoice = (v: { cutSilence?: boolean; voiceItemId?: string | null }) =>
+  !v.cutSilence || !v.voiceItemId;
+export const SILENCE_CUT_NO_VOICE = {
+  message: 'Không cắt khoảng lặng khi lồng giọng đọc: giọng đọc đi theo thời gian của video gốc',
+  path: ['cutSilence'],
+};
 /** The end of a cut must come after its start. */
 export const endAfterStart = (v: { startSec: number; endSec: number | null }) =>
   v.endSec === null || v.endSec > v.startSec;
@@ -452,7 +466,8 @@ export const workerJobInputSchemas = {
       message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
       path: ['endSec'],
     })
-    .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER),
+    .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER)
+    .refine(silenceCutHasNoVoice, SILENCE_CUT_NO_VOICE),
   'dev.test': z.object({ runId: z.uuid(), profile: devTestProfileSchema }).strict(),
   'media.ai.image': z
     .object({
@@ -626,12 +641,14 @@ export const WORKER_FEATURES = [
   'media.video.subtitles',
   'media.video.covers',
   'media.video.subtitle_on_cover',
+  'media.video.silence_cut',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.subtitles': 'in phụ đề lên video',
   'media.video.covers': 'che chữ cũ, phụ đề ở giữa hình',
   'media.video.subtitle_on_cover': 'đặt phụ đề đè lên vùng che',
+  'media.video.silence_cut': 'cắt khoảng lặng',
 };
 
 type Loose = Record<string, unknown>;
@@ -651,6 +668,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');
   if (usesSubtitleOnCover(i)) need.push('media.video.subtitle_on_cover');
+  if (i.cutSilence === true) need.push('media.video.silence_cut');
   return need;
 }
 
@@ -670,6 +688,7 @@ export function jobInputFor(
     const style = out.subtitleStyle as Loose | undefined;
     if (style?.position === 'middle') out.subtitleStyle = { ...style, position: 'bottom' };
   }
+  if (!capabilities.includes('media.video.silence_cut')) delete out.cutSilence;
   if (!capabilities.includes('media.video.subtitles')) {
     delete out.subtitleId;
     delete out.subtitleStyle;

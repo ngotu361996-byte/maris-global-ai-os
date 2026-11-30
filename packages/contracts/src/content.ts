@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   endAfterStart,
   mediaVideoObject,
+  SILENCE_CUT_NO_VOICE,
+  silenceCutHasNoVoice,
   SUBTITLE_NEEDS_COVER,
   subtitleHasItsCover,
   workerJobInputSchemas,
@@ -572,7 +574,8 @@ export const processVideoSchema = mediaVideoObject
     message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
     path: ['endSec'],
   })
-  .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER);
+  .refine(subtitleHasItsCover, SUBTITLE_NEEDS_COVER)
+  .refine(silenceCutHasNoVoice, SILENCE_CUT_NO_VOICE);
 export type ProcessVideo = z.input<typeof processVideoSchema>;
 
 export interface MediaJobResponse {

@@ -169,6 +169,7 @@ export function VideoProcessor({
           originalVolume: Number(f.get('originalVolume') ?? 25) / 100,
           denoise: f.get('denoise') === 'on',
           sharpen: f.get('sharpen') === 'on',
+          cutSilence: !voiceId && f.get('cutSilence') === 'on',
           quality: f.get('quality'),
           coverAtSec: cover ? (at ?? 1) : null,
           folderId: String(f.get('folderId') ?? '') || null,
@@ -444,6 +445,13 @@ export function VideoProcessor({
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" name="sharpen" /> Tăng độ nét
+            </label>
+            <label
+              className="flex items-center gap-2"
+              title="Bỏ các đoạn không có tiếng dài hơn 0,7 giây; phụ đề in lên video tự dời theo"
+            >
+              <input type="checkbox" name="cutSilence" disabled={!!voiceId} /> Cắt khoảng lặng
+              {voiceId ? <span className="text-xs text-muted">(không dùng cùng giọng đọc)</span> : null}
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={cover} onChange={(e) => setCover(e.target.checked)} />{' '}

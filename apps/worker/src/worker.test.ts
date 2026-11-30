@@ -949,6 +949,7 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
     subtitleId: '00000000-0000-4000-8000-000000000009',
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
     covers: [],
+    cutSilence: false,
   };
   const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
   const plan = videoArgs({
@@ -1040,6 +1041,7 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
     subtitleId: '00000000-0000-4000-8000-000000000009',
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
     covers: [],
+    cutSilence: false,
   };
   const bottomBrightness = async (video: string, at: number) => {
     const png = execFileSync(ff.ffmpeg, [
@@ -1192,6 +1194,7 @@ test('covers hide old text printed in the video (FFmpeg)', async (t) => {
     coverAtSec: null,
     subtitleId: null,
     subtitleStyle: { size: 'medium' as const, position: 'bottom' as const },
+    cutSilence: false,
   };
   const area = { x: 0, y: 75, w: 100, h: 25 };
   const results: Record<string, number> = {};
@@ -1665,6 +1668,239 @@ test('subtitles are printed on the covered area of the video (FFmpeg)', async (t
   assert.ok(top >= 0.6 * size.height && bottom <= 0.72 * size.height, `inside its height: ${where}`);
   // Centred on the area, not on the frame.
   assert.ok(Math.abs((left + right) / 2 - 0.3 * size.width) < 12, where);
+});
+
+test('silences are found in FFmpeg\'s report and the kept parts carry the subtitles along', async () => {
+  const { parseSilence, partsToKeep, partsLength, throughParts, cuesThroughParts, silenceArgs, videoArgs, parseProbe } =
+    await import('./video');
+  const { jobFeatures, jobInputFor, workerJobInputSchemas, SILENCE_CUT } = await import(
+    '@maris/contracts'
+  );
+  const a = silenceArgs('s.mp4', { start: 2, length: 10 }, -35, 0.7);
+  assert.equal(a[a.indexOf('-af') + 1], 'silencedetect=noise=-35dB:d=0.7');
+  assert.deepEqual(a.slice(a.indexOf('-ss'), a.indexOf('-i')), ['-ss', '2', '-t', '10']);
+  assert.ok(a.includes('-vn'));
+
+  const log = [
+    '[silencedetect @ 0x55] silence_start: 2.004',
+    '[silencedetect @ 0x55] silence_end: 5.01 | silence_duration: 3.006',
+    'frame=  100 fps=0.0 q=-0.0 size=N/A time=00:00:06.00',
+    '[silencedetect @ 0x55] silence_start: 9.2',
+  ].join('\n');
+  // A silence still open when the sound ends runs to the end.
+  assert.deepEqual(parseSilence(log, 10), [
+    { start: 2.004, end: 5.01 },
+    { start: 9.2, end: 10 },
+  ]);
+  assert.deepEqual(parseSilence('no silence here', 10), []);
+
+  // 0.15 s of each silence stays beside the speech; silence at the very end goes whole.
+  const parts = partsToKeep(parseSilence(log, 10), 10, 0.15, 200)!;
+  assert.deepEqual(
+    parts.map((p) => [Math.round(p.start * 1000) / 1000, Math.round(p.end * 1000) / 1000]),
+    [
+      [0, 2.154],
+      [4.86, 9.35],
+    ],
+  );
+  assert.equal(partsLength(parts), 6.644);
+  assert.equal(partsToKeep([], 10, 0.15, 200), null, 'no silence, nothing to cut');
+  assert.equal(partsToKeep([{ start: 3, end: 3.4 }], 10, 0.15, 200), null, 'a short pause stays');
+  assert.equal(partsToKeep([{ start: 0, end: 9.8 }], 10, 0.15, 200), null, 'all silence: left alone');
+  // More silences than parts allowed: the longest ones are cut.
+  const many = partsToKeep(
+    [
+      { start: 1, end: 2 },
+      { start: 3, end: 6 },
+      { start: 7, end: 8.5 },
+    ],
+    10,
+    0.15,
+    3,
+  )!;
+  assert.deepEqual(
+    many.map((p) => [p.start, p.end]),
+    [
+      [0, 3.15],
+      [5.85, 7.15],
+      [8.35, 10],
+    ],
+  );
+
+  // A moment inside what was taken out lands where the cut is.
+  assert.equal(throughParts(1, parts), 1);
+  assert.ok(Math.abs(throughParts(3, parts) - 2.154) < 1e-9);
+  assert.ok(Math.abs(throughParts(6, parts) - (2.154 + 1.14)) < 1e-9);
+  assert.deepEqual(
+    cuesThroughParts(
+      [
+        { start: 0.5, end: 1.5, text: 'trước' },
+        { start: 2.5, end: 4.5, text: 'trong khoảng lặng' },
+        { start: 5, end: 7, text: 'sau' },
+      ],
+      parts,
+    ),
+    [
+      { start: 0.5, end: 1.5, text: 'trước' },
+      { start: 2.294, end: 4.294, text: 'sau' },
+    ],
+  );
+
+  assert.equal(
+    parseProbe(
+      JSON.stringify({
+        streams: [{ codec_type: 'video', width: 640, height: 360, avg_frame_rate: '30000/1001' }],
+        format: { duration: '4' },
+      }),
+    ).fps,
+    30000 / 1001,
+  );
+
+  const job = { assetId: '00000000-0000-4000-8000-000000000001', presets: ['original'] };
+  const input = workerJobInputSchemas['media.video'].parse({ ...job, cutSilence: true });
+  const probe = { durationSec: 10, width: 640, height: 360, hasAudio: true, fps: 25 };
+  const plan = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: null,
+    out: 'o.mp4',
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 10 },
+    input,
+    parts,
+  });
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  const keep = "between(t,0.000,2.154)+between(t,4.860,9.350)";
+  assert.ok(graph.startsWith(`[0:v]fps=25,select='${keep}',setpts=N/(25*TB)[kept];[kept]scale=`), graph);
+  assert.ok(graph.includes(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB[a]`), graph);
+  assert.equal(plan.durationSec, 6.644);
+  assert.equal(plan.args[plan.args.lastIndexOf('-t') + 1], '6.644');
+  // Covers are laid on what is kept.
+  const covered = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: null,
+    out: 'o.mp4',
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 10 },
+    input: workerJobInputSchemas['media.video'].parse({
+      ...job,
+      cutSilence: true,
+      covers: [{ x: 0, y: 80, w: 100, h: 10, mode: 'color', color: '#000000' }],
+    }),
+    parts,
+  });
+  assert.match(covered.args[covered.args.indexOf('-filter_complex') + 1]!, /\[kept\]drawbox=/);
+  // Without parts the plan is what it always was.
+  const plain = videoArgs({
+    source: 's.mp4',
+    logo: null,
+    voice: null,
+    out: 'o.mp4',
+    preset: 'original',
+    probe,
+    cut: { start: 0, length: 10 },
+    input,
+    parts: null,
+  });
+  assert.doesNotMatch(plain.args.join(' '), /select=/);
+  assert.equal(plain.durationSec, 10);
+
+  // A voice laid over the video follows the video's own times: the two do not go together.
+  assert.throws(() =>
+    workerJobInputSchemas['media.video'].parse({
+      ...job,
+      cutSilence: true,
+      voiceItemId: '00000000-0000-4000-8000-000000000003',
+    }),
+  );
+  assert.deepEqual(jobFeatures('media.video', input), ['media.video.silence_cut']);
+  assert.deepEqual(jobFeatures('media.video', { ...job, cutSilence: false }), []);
+  // An older worker refuses a field it does not know, so it is left out for it.
+  assert.ok(!('cutSilence' in (jobInputFor('media.video', { ...job, cutSilence: false }, ['media.video']) as object)));
+  assert.ok('cutSilence' in (jobInputFor('media.video', input, ['media.video', 'media.video.silence_cut']) as object));
+  assert.equal(SILENCE_CUT.minSec, 0.7);
+});
+
+test('a video loses its silent stretches and keeps picture and sound together (FFmpeg)', async (t) => {
+  const { findFfmpeg, runFfmpeg, videoArgs, probeVideo, detectSilence, silenceArgs, parseSilence, partsToKeep } =
+    await import('./video');
+  const { workerJobInputSchemas, SILENCE_CUT } = await import('@maris/contracts');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('Chưa cài FFmpeg trên máy này');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-silence-test-'));
+  const src = join(dir, 'src.mp4');
+  // 8 seconds: a tone for 2 s, silence for 3 s, a tone for 2 s, silence for 1 s.
+  execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc=size=320x180:rate=25:duration=8',
+    '-f',
+    'lavfi',
+    '-i',
+    "sine=frequency=440:sample_rate=44100:duration=8,volume='if(lt(t,2)+between(t,5,7),1,0)':eval=frame",
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    '-c:a',
+    'aac',
+    src,
+  ]);
+  const signal = new AbortController().signal;
+  const probe = await probeVideo(ff.ffprobe, src);
+  assert.equal(probe.fps, 25);
+  const cut = { start: 0, length: 8 };
+  const log = await detectSilence(
+    ff.ffmpeg,
+    silenceArgs(src, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec),
+    { signal, timeoutMs: 60_000 },
+  );
+  const silences = parseSilence(log, cut.length);
+  assert.equal(silences.length, 2, log);
+  assert.ok(Math.abs(silences[0]!.start - 2) < 0.15 && Math.abs(silences[0]!.end - 5) < 0.15, log);
+  const parts = partsToKeep(silences, cut.length, SILENCE_CUT.keepSec, SILENCE_CUT.maxParts)!;
+  assert.equal(parts.length, 2);
+  const out = join(dir, 'out.mp4');
+  const plan = videoArgs({
+    source: src,
+    logo: null,
+    voice: null,
+    out,
+    preset: 'original',
+    probe,
+    cut,
+    input: workerJobInputSchemas['media.video'].parse({
+      assetId: '00000000-0000-4000-8000-000000000001',
+      presets: ['original'],
+      cutSilence: true,
+    }),
+    parts,
+  });
+  await runFfmpeg(ff.ffmpeg, plan.args, { signal, cwd: dir });
+  // 2 s + 0.15 s, then 0.15 s + 2 s: about 4.3 seconds of the 8 are left.
+  const made = await probeVideo(ff.ffprobe, out);
+  assert.ok(Math.abs(made.durationSec - 4.3) < 0.25, `the output is ${made.durationSec} s long`);
+  assert.ok(Math.abs(made.durationSec - plan.durationSec) < 0.15);
+  assert.ok(made.hasAudio);
+  // What is left has no silence long enough to cut: picture and sound were cut at the same places.
+  const after = parseSilence(
+    await detectSilence(ff.ffmpeg, silenceArgs(out, { start: 0, length: made.durationSec }, -35, 0.7), {
+      signal,
+      timeoutMs: 60_000,
+    }),
+    made.durationSec,
+  );
+  assert.deepEqual(after, []);
 });
 
 test('real models: text printed in a video is found in the Media AI container', async (t) => {

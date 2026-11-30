@@ -7,6 +7,7 @@ import {
   JOB_POLL_SEC,
   MEDIA_LIMITS,
   FIND_TEXT,
+  SILENCE_CUT,
   shiftCues,
   SUBTITLE_LIMITS,
   textAreasResultSchema,
@@ -52,6 +53,13 @@ import {
   runFfmpeg,
   speechArgs,
   SUBTITLE_COVER_FILE,
+  cuesThroughParts,
+  detectSilence,
+  parseSilence,
+  partsLength,
+  partsToKeep,
+  silenceArgs,
+  type Part,
   SUBTITLE_FILE,
   coverSpot,
   outputSize,
@@ -493,13 +501,44 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       }
       const cut = cutRange(input, probe.durationSec, MEDIA_LIMITS.videoMaxSec);
       if (typeof cut === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', cut);
+      // Silences are looked for once, in the sound of the cut; every output keeps the same parts.
+      let parts: Part[] | null = null;
+      if (input.cutSilence && probe.hasAudio && !voice) {
+        ctx.report(3, 'Tìm các khoảng lặng');
+        try {
+          const log = await detectSilence(
+            ff.ffmpeg,
+            silenceArgs(source, cut, SILENCE_CUT.noiseDb, SILENCE_CUT.minSec),
+            { signal: ctx.signal, timeoutMs: 10 * 60_000 },
+          );
+          parts = partsToKeep(
+            parseSilence(log, cut.length),
+            cut.length,
+            SILENCE_CUT.keepSec,
+            SILENCE_CUT.maxParts,
+          );
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_VIDEO_FAILED',
+            `Không tìm được khoảng lặng: ${(e as Error).message}`,
+          );
+        }
+      }
       // Only the cues of the cut, moved to start at 0 like the output.
-      const shown = cues ? shiftCues(cues, cut.start, cut.length) : [];
+      const inCut = cues ? shiftCues(cues, cut.start, cut.length) : [];
+      const shown = parts ? cuesThroughParts(inCut, parts) : inCut;
       if (cues) await writeFile(join(dir, SUBTITLE_FILE), toSrt(shown), 'utf8');
       ctx.report(
         5,
         'Bắt đầu xử lý',
-        `Video ${probe.width}×${probe.height}, ${Math.round(probe.durationSec)} giây${probe.hasAudio ? '' : ', không có tiếng'}; giữ ${cut.length} giây từ giây ${cut.start}`,
+        `Video ${probe.width}×${probe.height}, ${Math.round(probe.durationSec)} giây${probe.hasAudio ? '' : ', không có tiếng'}; giữ ${cut.length} giây từ giây ${cut.start}${
+          input.cutSilence
+            ? parts
+              ? `; cắt khoảng lặng, bớt ${Math.round((cut.length - partsLength(parts)) * 10) / 10} giây, còn ${parts.length} đoạn nối liền`
+              : '; không có khoảng lặng nào đủ dài để cắt'
+            : ''
+        }`,
       );
 
       const outputs: MediaOutput[] = [];
@@ -527,6 +566,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           voice,
           subtitles: shown.length > 0,
           subtitlesOnCover: onCover !== null,
+          parts,
           out,
           preset,
           probe,
@@ -848,6 +888,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.subtitles',
   'media.video.covers',
   'media.video.subtitle_on_cover',
+  'media.video.silence_cut',
 ];
 
 /**
