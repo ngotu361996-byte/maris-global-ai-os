@@ -1054,6 +1054,20 @@ export const contentSubtitles = content.table('subtitles', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+/** What an AI wrote about the scenes of one analysis (Sprint 59); `scenes` follows their order. */
+export const contentSceneNotes = content.table('scene_notes', {
+  jobId: uuid('job_id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  scenes: jsonb('scenes').$type<string[]>().notNull(),
+  summary: text('summary').notNull(),
+  providerId: uuid('provider_id'),
+  model: text('model').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export type ContentGenerationStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export const contentGenerations = content.table('generations', {

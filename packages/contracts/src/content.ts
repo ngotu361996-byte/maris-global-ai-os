@@ -667,6 +667,64 @@ export interface VideoAnalysisResponse {
    * column n % cols. Null until done, or when the item was deleted.
    */
   sheet: { itemId: string; cols: number; rows: number; cellW: number; cellH: number } | null;
+  /**
+   * What an AI that looks at pictures wrote about the scenes (Sprint 59): one text per scene, in
+   * order, and a summary of the video. Null until someone asks for it.
+   */
+  notes: { scenes: string[]; summary: string; model: string; at: string } | null;
+}
+
+/** Limits of describing scenes: letters per scene and for the summary, the sheet's largest file. */
+export const SCENE_NOTE_LIMITS = {
+  sceneMax: 300,
+  summaryMax: 600,
+  sheetMaxBytes: 4 * 1024 * 1024,
+} as const;
+
+/** What the AI is told when it describes the scenes of a video. */
+export const SCENE_NOTE_RULES =
+  'Bạn mô tả các cảnh của một video bán hàng cho người dựng video. Chỉ tả những gì nhìn thấy rõ trong ảnh: người, vật, hành động, chữ in trên hình. Không đoán tên thương hiệu, giá hay công dụng nếu không thấy trong ảnh. Viết tiếng Việt, mỗi cảnh một câu ngắn. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+
+/** The request sent with the sheet of pictures: how the sheet is laid out and what to answer. */
+export function sceneNotePrompt(
+  scenes: readonly { start: number; end: number }[],
+  sheet: { cols: number; rows: number },
+): string {
+  const clock = (t: number) =>
+    `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const list = scenes.map((s, i) => `Cảnh ${i + 1}: ${clock(s.start)}–${clock(s.end)}`).join('\n');
+  return `Ảnh đính kèm là một bảng gồm ${scenes.length} ô ảnh, xếp từ trái sang phải rồi từ trên xuống dưới, ${sheet.cols} ô một hàng. Ô thứ n là một khung hình của cảnh n trong video.\n${list}\nTrả lời đúng dạng: {"scenes": ["mô tả cảnh 1", "mô tả cảnh 2", …], "summary": "một hai câu về cả video"}. Mảng "scenes" phải có đúng ${scenes.length} phần tử, theo thứ tự cảnh.`;
+}
+
+/**
+ * The AI's answer as descriptions: the first JSON object in it, with exactly one text per scene.
+ * Throws with a reason a person can read when the answer cannot be used.
+ */
+export function parseSceneNotes(
+  answer: string,
+  count: number,
+): { scenes: string[]; summary: string } {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const o = raw as { scenes?: unknown; summary?: unknown };
+  if (!Array.isArray(o.scenes) || o.scenes.some((x) => typeof x !== 'string'))
+    throw new Error('AI không trả về danh sách mô tả cảnh');
+  if (o.scenes.length !== count)
+    throw new Error(`AI mô tả ${o.scenes.length} cảnh trong khi video có ${count} cảnh`);
+  const tidy = (t: string, max: number) => t.replace(/\s+/g, ' ').trim().slice(0, max);
+  const scenes = (o.scenes as string[]).map((t) => tidy(t, SCENE_NOTE_LIMITS.sceneMax));
+  if (scenes.some((t) => !t)) throw new Error('AI bỏ trống mô tả của một cảnh');
+  return {
+    scenes,
+    summary: typeof o.summary === 'string' ? tidy(o.summary, SCENE_NOTE_LIMITS.summaryMax) : '',
+  };
 }
 export interface VideoAnalysesResponse {
   /** The latest analysis of this video, if any. */

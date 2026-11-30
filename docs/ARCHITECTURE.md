@@ -483,6 +483,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Chia cảnh (Sprint 58): việc `media.analyze` cũng không có bảng riêng. Worker tìm chỗ chuyển cảnh bằng FFmpeg (`sceneArgs`,
   `scenesFromCuts`), gửi một bảng ảnh các cảnh làm kết quả `scenes` (một mục ảnh nháp, `content.media_outputs`) và trả danh sách
   cảnh trong `result`; API kiểm tra lại bằng `scenesResultSchema` trước khi đưa cho màn hình.
+- AI mô tả cảnh (Sprint 59): `ContentScenesService.describe` chạy trên máy chủ, không qua Worker. Nó đọc bảng ảnh của lần chia
+  cảnh mới nhất, gọi AI Router với ảnh đó (`ChatTurn.images`) sau Dừng khẩn cấp và Cost Governor, kiểm tra câu trả lời bằng
+  `parseSceneNotes` (AI không được tin: phải đúng số cảnh) rồi lưu vào `content.scene_notes` theo việc Worker cùng audit.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

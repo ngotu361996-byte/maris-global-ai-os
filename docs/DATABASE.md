@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 116 bảng trong 20 schema, sau 43 migration.
+Có 117 bảng trong 20 schema, sau 44 migration.
 
 ## ads
 
@@ -63,6 +63,7 @@ Có 116 bảng trong 20 schema, sau 43 migration.
 | `item_versions` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, item_id uuid NOT NULL, version integer NOT NULL, body text, file_name text, mime text, size_bytes bigint, sha256 text, storage_key text, source_asset_ids ARRAY NOT NULL, skill_id uuid, skill_version text, workflow_run_id uuid, ai_task_id uuid, note text, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, worker_job_id uuid, media_width integer, media_height integer, duration_ms integer |
 | `items` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, folder_id uuid, title text NOT NULL, kind text NOT NULL, language text NOT NULL, market text, platform text, status text NOT NULL, current_version integer NOT NULL, tags ARRAY NOT NULL, review_note text, submitted_by uuid, submitted_at timestamp with time zone, reviewed_by uuid, reviewed_at timestamp with time zone, published_url text, published_at timestamp with time zone, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, variant_of uuid |
 | `media_outputs` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, job_id uuid NOT NULL, preset text NOT NULL, item_id uuid NOT NULL, created_at timestamp with time zone NOT NULL |
+| `scene_notes` | bật, ép buộc | job_id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, scenes jsonb NOT NULL, summary text NOT NULL, provider_id uuid, model text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 | `subtitles` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, title text NOT NULL, language text, source text NOT NULL, from_id uuid, status text NOT NULL, cues jsonb NOT NULL, revision integer NOT NULL, job_id uuid, task_id uuid, detected_language text, error_message text, created_by uuid NOT NULL, updated_by uuid, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 
 ## crm

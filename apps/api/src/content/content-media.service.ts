@@ -48,7 +48,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { WorkerJobsService, type JobRow } from '../devices/worker-jobs.service';
 import { ContentService, type AssetRow } from './content.service';
 
-const { contentMediaOutputs, contentItems, contentItemVersions, contentSubtitles, devices, users } = schema;
+const { contentMediaOutputs, contentItems, contentItemVersions, contentSceneNotes, contentSubtitles, devices, users } = schema;
 type MediaInput = z.output<(typeof workerJobInputSchemas)['media.image']>;
 type VideoInput = z.output<(typeof workerJobInputSchemas)['media.video']>;
 type MediaKind = 'media.image' | 'media.video';
@@ -81,7 +81,11 @@ function textSearch(j: WorkerJobResponse): TextSearchResponse {
  * An analysis as the content screens show it; what the worker returned is checked again. The
  * scenes are shown only with their sheet of pictures (`sheetItemId`).
  */
-function analysis(j: WorkerJobResponse, sheetItemId: string | null): VideoAnalysisResponse {
+function analysis(
+  j: WorkerJobResponse,
+  sheetItemId: string | null,
+  notes: VideoAnalysisResponse['notes'] = null,
+): VideoAnalysisResponse {
   const result = j.status === 'completed' ? scenesResultSchema.safeParse(j.result) : null;
   return {
     id: j.id,
@@ -96,6 +100,8 @@ function analysis(j: WorkerJobResponse, sheetItemId: string | null): VideoAnalys
     durationSec: result?.success ? result.data.durationSec : null,
     scenes: result?.success ? result.data.scenes : null,
     sheet: result?.success && sheetItemId ? { itemId: sheetItemId, ...result.data.sheet } : null,
+    // Descriptions are of these scenes; they are shown only with them.
+    notes: result?.success && notes?.scenes.length === result.data.scenes.length ? notes : null,
   };
 }
 const featureText = (features: WorkerFeature[]) =>
@@ -344,7 +350,11 @@ export class ContentMediaService {
       const now = Date.now();
       return {
         analysis: found
-          ? analysis(found.response, await this.output(tx, found.response.id, VIDEO_SCENES))
+          ? analysis(
+              found.response,
+              await this.output(tx, found.response.id, VIDEO_SCENES),
+              await this.sceneNotes(tx, found.response.id),
+            )
           : null,
         workers: workers.map((w) => ({
           id: w.id,
@@ -666,6 +676,14 @@ export class ContentMediaService {
         ),
       );
     return { title: item.title, sources: version?.sources ?? [] };
+  }
+
+  /** What the AI wrote about the scenes of an analysis, if it was asked (Sprint 59). */
+  private async sceneNotes(tx: Tx, jobId: string): Promise<VideoAnalysisResponse['notes']> {
+    const [n] = await tx.select().from(contentSceneNotes).where(eq(contentSceneNotes.jobId, jobId));
+    return n
+      ? { scenes: n.scenes, summary: n.summary, model: n.model, at: n.updatedAt.toISOString() }
+      : null;
   }
 
   private async output(tx: Tx, jobId: string, preset: string): Promise<string | null> {

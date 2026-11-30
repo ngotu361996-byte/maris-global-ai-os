@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 58, chia cảnh video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 59, AI mô tả từng cảnh)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58: chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59: AI mô tả từng cảnh (phần còn lại của `vid.analyze`) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 59 – AI mô tả từng cảnh của video (Giai đoạn 15)
+
+- Phần còn lại của kỹ năng `vid.analyze`; chủ hệ thống bảo làm tiếp sau Sprint 58. Không thêm quyền, không đổi Worker hay `run.py`
+- Migration `0044_scene_notes.sql`: bảng `content.scene_notes` (một dòng cho mỗi lần chia cảnh, khóa là việc Worker, xóa theo việc; RLS theo tenant). Chia cảnh lại thì bắt đầu chưa có mô tả
+- `POST /content/assets/:id/analyze/describe` (`content.generate`, 201, tối đa 20 lần/phút, audit `content.media.analysis.described`): gửi **bảng ảnh các cảnh** của lần chia cảnh mới nhất cho một AI Provider đang bật kèm cách xếp ô và thời gian từng cảnh (`sceneNotePrompt`), nhận về một câu mô tả cho mỗi cảnh và một tóm tắt (`parseSceneNotes`: đúng số cảnh, mỗi cảnh tối đa 300 ký tự). Qua Dừng khẩn cấp, Cost Governor và AI Router như mọi lần gọi AI; mỗi lần gọi ghi `ai.provider_calls`. Gọi lại thì thay mô tả cũ
+- Lỗi: chưa chia cảnh xong 400 `SCENES_NOT_READY`; chưa có AI Provider 409 `NO_PROVIDER`; bảng ảnh quá 4 MB 400 `SCENES_SHEET_TOO_LARGE`; AI lỗi 502 `SCENES_AI_FAILED`; AI trả lời không dùng được (sai số cảnh, không phải JSON) 502 `SCENES_AI_UNREADABLE`. Khi lỗi, mô tả đã có được giữ nguyên
+- `GET /content/assets/:id/analyze` trả thêm `notes` (mô tả, tóm tắt, model, thời điểm)
+- Web: nút "AI mô tả các cảnh" trong khung "Các cảnh của video"; mô tả hiện dưới các ảnh và khi rê chuột lên từng cảnh
+- Test: `sprint59.e2e-spec.ts` (10 test: lời nhắc và đọc câu trả lời; điều kiện và quyền; gửi đúng bảng ảnh và lưu; gọi lại; câu trả lời hỏng; Provider lỗi; Dừng khẩn cấp và video cấm dùng; chia cảnh lại)
+- Giới hạn: AI chỉ thấy **một khung hình của mỗi cảnh**, ô ảnh không đánh số, nên có thể tả sai hoặc lệch cảnh; cần model nhìn được ảnh (model chỉ đọc chữ sẽ trả lời không dùng được). Chưa thử với AI thật trong môi trường phát triển (không có khóa). Mô tả chưa được dùng để tự chọn cảnh. Để sprint sau: agent AI Phụ đề, AI xóa chữ
 
 ## Sprint 58 – Chia cảnh video (Giai đoạn 15)
 

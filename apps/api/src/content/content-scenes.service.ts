@@ -1,0 +1,225 @@
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
+import { schema, uuidv7 } from '@maris/db';
+import {
+  parseSceneNotes,
+  SCENE_NOTE_LIMITS,
+  SCENE_NOTE_RULES,
+  sceneNotePrompt,
+  scenesResultSchema,
+  VIDEO_SCENES,
+  type VideoAnalysisResponse,
+} from '@maris/contracts';
+import type { ChatTurn } from '../ai/adapters';
+import { AiProvidersService } from '../ai/ai-providers.service';
+import { AiRouterService, type ProviderRow, type RouteResult } from '../ai/ai-router.service';
+import { orderCandidates, type Ctx } from '../ai/chat.service';
+import { ControlService, estopKey } from '../ai/control.service';
+import { CostGovernorService } from '../ai/cost-governor.service';
+import { applyRegistry, ModelsService } from '../ai/models.service';
+import { AuditService } from '../audit/audit.service';
+import { DbService } from '../db/db.service';
+import { WorkerJobsService } from '../devices/worker-jobs.service';
+import { SecretVaultService } from '../secrets/secret-vault.service';
+import { ContentMediaService } from './content-media.service';
+import { ContentService } from './content.service';
+
+const { aiProviderCalls, contentMediaOutputs, contentSceneNotes } = schema;
+const bad = (code: string, message: string) => new BadRequestException({ code, message });
+/** How long the AI may take to look at the sheet and answer. */
+const DESCRIBE_TIMEOUT_MS = 120_000;
+
+/**
+ * An AI that looks at pictures describes the scenes of a video (Sprint 59, the second part of the
+ * vid.analyze skill). It is shown the sheet of scene pictures a worker made and answers with one
+ * short text per scene and a summary. The call goes through the Emergency Stop, the Cost Governor
+ * and the AI Router like any other AI call and is recorded with them; nothing is sent anywhere.
+ */
+@Injectable()
+export class ContentScenesService {
+  private readonly logger = new Logger('ContentScenes');
+
+  constructor(
+    private readonly db: DbService,
+    private readonly content: ContentService,
+    private readonly media: ContentMediaService,
+    private readonly jobs: WorkerJobsService,
+    private readonly providers: AiProvidersService,
+    private readonly models: ModelsService,
+    private readonly governor: CostGovernorService,
+    private readonly router: AiRouterService,
+    private readonly control: ControlService,
+    private readonly vault: SecretVaultService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async describe(ctx: Ctx, assetId: string): Promise<VideoAnalysisResponse> {
+    const prepared = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const asset = await this.content.assetIn(tx, ctx, assetId);
+      if (asset.archivedAt)
+        throw new ConflictException({
+          code: 'CONTENT_STATE',
+          message: 'Video gốc đã được lưu trữ',
+        });
+      if (asset.rightsStatus === 'restricted')
+        throw bad(
+          'MEDIA_RIGHTS_RESTRICTED',
+          `Video gốc “${asset.title}” được đánh dấu Không được dùng`,
+        );
+      const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', assetId, 1);
+      const result =
+        found?.response.status === 'completed'
+          ? scenesResultSchema.safeParse(found.response.result)
+          : null;
+      if (!found || !result?.success)
+        throw bad('SCENES_NOT_READY', 'Chia cảnh video trước, rồi mới nhờ AI mô tả các cảnh');
+      const [out] = await tx
+        .select({ itemId: contentMediaOutputs.itemId })
+        .from(contentMediaOutputs)
+        .where(
+          and(
+            eq(contentMediaOutputs.jobId, found.response.id),
+            eq(contentMediaOutputs.preset, VIDEO_SCENES),
+          ),
+        );
+      if (!out) throw bad('SCENES_NOT_READY', 'Bảng ảnh các cảnh không còn; chia cảnh lại');
+      const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
+      const candidates = await this.governor.filter(
+        tx,
+        ctx.tenantId,
+        applyRegistry(
+          orderCandidates(rows, null, null),
+          await this.models.rows(tx, ctx.tenantId),
+          undefined,
+        ),
+      );
+      if (!candidates.length)
+        throw new ConflictException({
+          code: 'NO_PROVIDER',
+          message: 'Chưa có AI Provider nào đang bật',
+        });
+      return { jobId: found.response.id, sheetItemId: out.itemId, result: result.data, candidates };
+    });
+
+    const sheet = await this.sheetImage(ctx, prepared.sheetItemId);
+    const messages: ChatTurn[] = [
+      { role: 'system', content: SCENE_NOTE_RULES },
+      {
+        role: 'user',
+        content: sceneNotePrompt(prepared.result.scenes, prepared.result.sheet),
+        images: [sheet],
+      },
+    ];
+    const abort = new AbortController();
+    const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
+    const timer = setTimeout(() => abort.abort(), DESCRIBE_TIMEOUT_MS);
+    let routed: RouteResult;
+    try {
+      routed = await this.router.route({
+        candidates: prepared.candidates,
+        messages,
+        signal: abort.signal,
+        emit: () => undefined,
+        resolveKey: (p: ProviderRow) =>
+          p.secretRef
+            ? this.db.withContext(ctx, (tx) => this.vault.resolve(tx, ctx.tenantId, p.secretRef!))
+            : Promise.resolve(null),
+      });
+    } finally {
+      clearTimeout(timer);
+      unwatch();
+    }
+
+    let notes: { scenes: string[]; summary: string } | null = null;
+    let problem: string | null = null;
+    if (routed.status === 'complete')
+      try {
+        notes = parseSceneNotes(routed.content, prepared.result.scenes.length);
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+    else problem = routed.errorMessage ?? 'AI không trả lời';
+
+    await this.db.withContext(ctx, async (tx) => {
+      if (routed.calls.length) {
+        await tx.insert(aiProviderCalls).values(
+          routed.calls.map((c) => ({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            contentItemId: prepared.sheetItemId,
+            providerId: c.providerId,
+            model: c.model,
+            outcome: c.outcome,
+            errorCode: c.errorCode,
+            inputTokens: c.inputTokens,
+            outputTokens: c.outputTokens,
+            costUsd: c.costUsd == null ? null : String(c.costUsd),
+            latencyMs: c.latencyMs,
+          })),
+        );
+        await this.governor.afterSpend(tx, ctx.tenantId);
+      }
+      if (!notes) return;
+      const row = {
+        scenes: notes.scenes,
+        summary: notes.summary,
+        providerId: routed.provider?.id ?? null,
+        model: routed.model ?? '',
+        createdBy: ctx.userId,
+        updatedAt: new Date(),
+      };
+      await tx
+        .insert(contentSceneNotes)
+        .values({ jobId: prepared.jobId, tenantId: ctx.tenantId, assetId, ...row })
+        .onConflictDoUpdate({ target: contentSceneNotes.jobId, set: row });
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.analysis.described',
+        targetType: 'content_asset',
+        targetId: assetId,
+        metadata: {
+          jobId: prepared.jobId,
+          scenes: notes.scenes.length,
+          providerId: routed.provider?.id ?? null,
+          model: routed.model,
+          costUsd: routed.costUsd,
+        },
+        ip: ctx.ip,
+      });
+    });
+
+    if (!notes) {
+      this.logger.warn(
+        `scene notes for job ${prepared.jobId} failed: ${routed.errorCode ?? 'UNREADABLE'}`,
+      );
+      throw new HttpException(
+        {
+          code: routed.status === 'complete' ? 'SCENES_AI_UNREADABLE' : 'SCENES_AI_FAILED',
+          message: `AI chưa mô tả được các cảnh: ${problem}`,
+        },
+        502,
+      );
+    }
+    return (await this.media.analyses(ctx, assetId)).analysis!;
+  }
+
+  /** The sheet of scene pictures as the AI gets it; a sheet too large to send is refused. */
+  private async sheetImage(ctx: Ctx, itemId: string): Promise<{ mime: string; data: string }> {
+    const file = await this.content.versionFile(ctx, itemId, 1);
+    if (file.size > SCENE_NOTE_LIMITS.sheetMaxBytes) {
+      file.stream.destroy();
+      throw bad('SCENES_SHEET_TOO_LARGE', 'Bảng ảnh các cảnh quá lớn để gửi cho AI; chia cảnh lại');
+    }
+    const chunks: Buffer[] = [];
+    for await (const c of file.stream) chunks.push(c as Buffer);
+    return { mime: file.mime, data: Buffer.concat(chunks).toString('base64') };
+  }
+}
