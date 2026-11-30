@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 49, bản cài DEMO và nghiệm thu 40 trung tâm)**
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 50, tài liệu bàn giao)**
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -16,7 +16,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 49,
 | 10. AI Development Studio | Xong: Sprint 35–38 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-10-ai-development-studio.md) |
 | 11. Đóng gói | Xong: Sprint 39–43 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-11-packaging.md) |
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
-| 13. DEMO | Sprint 48 đã merge; Sprint 49 (bản cài DEMO có dữ liệu mẫu, trang nghiệm thu) chờ merge; còn tài liệu bàn giao và báo cáo (S50) |
+| 13. DEMO | Sprint 48–49 đã merge, Sprint 50 chờ merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Chưa bắt đầu |
 
 ## Sprint 1 (đã merge)
@@ -138,7 +138,15 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **13 – DEMO (Sprint 49,
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
 
-## Sprint 49 – Bản cài DEMO và nghiệm thu 40 trung tâm (Giai đoạn 13)
+## Sprint 50 – Tài liệu bàn giao Phần 42 (Giai đoạn 13)
+
+- `docs/HANDOVER.md`: 26 sản phẩm bàn giao, mỗi mục trỏ tới nơi nằm trong kho, trạng thái và giới hạn
+- Tài liệu sinh từ mã, test đỏ khi lệch (`UPDATE_DOCS=1` để cập nhật): `docs/API.md` (mọi route, quyền, trường body đọc từ schema Zod), `docs/DATABASE.md` (mọi bảng, cột, RLS từ database đã migrate), `docs/TEMPLATES.md` (Agent, Skill, Workflow, Connector mẫu)
+- Viết tay: `USER_GUIDE.md` (tiếng Việt), `ADMIN_GUIDE.md`, `DEVELOPER_GUIDE.md`, `SYSTEM_DIAGRAM.md` (Mermaid), `RELEASE_NOTES.md`, `ROADMAP.md`; README có mục Tài liệu
+- `docs/phases/phase-13-demo.md`: báo cáo nghiệm thu Giai đoạn 13
+- `sprint50.e2e-spec.ts`: tài liệu sinh khớp mã, danh mục đủ 26 mục, không đường dẫn hỏng trong các tài liệu bàn giao
+
+## Sprint 49 – Bản cài DEMO và nghiệm thu 40 trung tâm (Giai đoạn 13, đã merge)
 
 - Migration `0041`: cột `identity.tenants.is_demo`, schema `demo` với bảng `acceptance` (một kết quả mỗi trung tâm M01–M40, RLS theo tenant), quyền `acceptance.manage` (chủ, quản trị). Quyền này thuộc phần lõi, mở với mọi bản quyền
 - Doanh nghiệp DEMO: `POST /auth/tenants` nhận `demo: true`; `/auth/me` và `/tenants/current` trả `isDemo`. Mọi màn hình của doanh nghiệp DEMO có dải "DEMO – dữ liệu mẫu", ô chọn doanh nghiệp ghi `[DEMO]`

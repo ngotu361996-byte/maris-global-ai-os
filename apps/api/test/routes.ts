@@ -13,6 +13,8 @@ export interface Route {
   permission: string | null;
   /** The handler reads the request body: 'zod' when a ZodPipe checks it, 'raw' when nothing does. */
   body: 'zod' | 'raw' | null;
+  /** The Zod schema that checks the body, when there is one (for the API documentation). */
+  bodySchema?: unknown;
 }
 
 /** Every route of the running app, read from Nest's metadata (the same table the router uses). */
@@ -40,6 +42,7 @@ export function routes(app: INestApplication): Route[] {
           guards: guards.map((g) => g.name).join('+'),
           permission: Reflect.getMetadata('maris:permission', d.value) ?? Reflect.getMetadata('maris:permission', cls) ?? null,
           body: !bodyArgs.length ? null : bodyArgs.every(([, a]) => (a.pipes ?? []).some((p) => p instanceof ZodPipe)) ? 'zod' : 'raw',
+          bodySchema: (bodyArgs[0]?.[1].pipes?.find((p) => p instanceof ZodPipe) as { schema?: unknown } | undefined)?.schema,
         });
       }
     }

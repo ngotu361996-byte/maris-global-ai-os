@@ -1,0 +1,115 @@
+# Hướng dẫn sử dụng MARIS
+
+Dành cho chủ doanh nghiệp và nhân viên dùng MARIS hằng ngày. Người cài đặt, quản trị máy chủ xem [Hướng dẫn quản trị](ADMIN_GUIDE.md).
+Muốn thử trước trên dữ liệu mẫu, xem [Bản DEMO](DEMO.md).
+
+## 1. Đăng nhập và màn hình chính
+
+- Mở địa chỉ MARIS (ví dụ `http://localhost:3000` hoặc tên miền công ty), đăng nhập bằng email và mật khẩu.
+  Lần đầu cài, chọn **Khởi tạo chủ hệ thống** để tạo tài khoản Owner (chỉ làm được một lần).
+- Bật xác thực 2 lớp (MFA) cho tài khoản Owner và Quản trị: ứng dụng Google Authenticator hoặc tương tự.
+- Màn hình có 5 vùng:
+  - **Thanh trên**: ô tìm lệnh, ô chọn **doanh nghiệp** (mỗi doanh nghiệp là một tenant riêng, dữ liệu tách hẳn nhau),
+    nút Sáng/Tối, nút **Dừng khẩn cấp**, Đăng xuất.
+  - **Thanh bên trái**: các trung tâm, chia nhóm Điều hành, AI, Nội dung, Kênh, Bán hàng, Tài chính, Dữ liệu, Phát triển, Hạ tầng, Hệ thống.
+    Mục ghi "Chưa có" là chưa có màn hình riêng.
+  - **Giữa**: trung tâm đang mở.
+  - **Bên phải**: khung AI Chat dùng ở mọi trang.
+  - **Dưới**: công việc đang chạy, số việc chờ duyệt, cảnh báo ngân sách.
+- Bạn chỉ thấy và làm được những gì vai trò của bạn cho phép (Owner, Quản trị, Quản lý, Thành viên hoặc vai trò riêng).
+
+## 2. Nguyên tắc an toàn
+
+- **Không dán API key, mật khẩu vào chat hay ô ghi chú.** Key chỉ nhập ở **Secret Vault**; MARIS không bao giờ hiện lại giá trị.
+- Việc có rủi ro (đăng bài, đổi ngân sách quảng cáo, giao việc cho AI, phát hành phiên bản) đều **chờ người có quyền duyệt**.
+- **Dừng khẩn cấp** dừng ngay mọi AI và công việc AI của doanh nghiệp. Người có quyền phê duyệt bấm "Bật lại AI" để chạy lại.
+- Màn hình không có số giả: chưa kết nối nguồn dữ liệu thì ghi "Chưa kết nối".
+- Mọi thao tác thay đổi dữ liệu được ghi vào **Nhật ký kiểm toán**.
+
+## 3. Điều hành
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Tổng quan** (M01) | Số liệu tháng này: doanh thu, lợi nhuận, chi quảng cáo, đơn hàng, nội dung, khách chờ, AI đang chạy, hạn mức API, máy chủ, cảnh báo. Mỗi ô chỉ hiện với người có quyền |
+| **Nghiệm thu DEMO** | Thử và ghi kết quả 40 trung tâm ([DEMO.md](DEMO.md)) |
+| **AI Tổng điều hành** (M02) | Ra lệnh bằng lời; AI lập kế hoạch chia thành các việc cho Agent; bạn xem, sửa, chấp nhận hoặc bỏ |
+| **Giao việc** (M07) | Giao việc cho AI với mục tiêu, phạm vi, tiêu chí hoàn thành, ngân sách. Việc chờ duyệt rồi mới chạy; tạm dừng, chạy tiếp, hủy |
+
+## 4. AI
+
+1. **Secret Vault**: lưu API key, ví dụ tên `openai.api_key`.
+2. **AI Provider** (M04): Thêm AI, chọn loại (OpenAI, Claude, Gemini, Ollama, tương thích OpenAI), chọn key, bấm **Chọn model** rồi **Thử**.
+   AI trên cùng là AI chính, các AI sau là dự phòng khi AI chính lỗi. Đặt ngân sách tháng để chặn chi phí.
+3. **Chat AI** (M03): hỏi đáp, đính kèm tệp, nhập bằng giọng nói; **Hội đồng AI** cho nhiều model cùng bàn rồi tổng hợp.
+4. **AI Agent** (M05): cài 34 Agent mẫu (Tổng điều hành, Nghiên cứu, Viết nội dung, Chăm sóc khách hàng…), chỉnh vai trò, model, mức quyền.
+5. **Skill**: quy trình mẫu có ô nhập (ví dụ viết bài bán hàng); chạy thử với ngân sách.
+6. **Bộ nhớ và kiến thức** (M06): dự án và ghi nhớ (giọng văn, sản phẩm, chính sách) để AI dùng khi trả lời.
+7. **Trung tâm Plugin** (M33, M34): cài gói Skill, Workflow, Connector đã kiểm tra.
+
+## 5. Nội dung
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Kho nội dung gốc** (M09) | Tải lên ảnh, video, âm thanh, tài liệu; xếp thư mục; ghi quyền sử dụng (tự làm, được cấp phép…) |
+| **Kho thành phẩm** (M10–M15, M30) | Bài viết, ảnh, video, quảng cáo theo phiên bản. Trong một thành phẩm: AI viết phiên bản mới (M13), tạo cỡ ảnh cho từng kênh (M12), xử lý video bằng FFmpeg trên Worker (M11), giọng đọc AI (M14), **kiểm định chính sách** trước khi đăng (M30), gửi duyệt, duyệt hoặc trả lại (M15) |
+| **Lịch xuất bản** (M16) | Xem bài đã lên lịch và đã đăng của mọi kênh theo tuần, tháng |
+
+Chỉ thành phẩm **đã duyệt** và kiểm định không lỗi mới đăng được lên kênh.
+
+## 6. Kênh
+
+Mỗi kênh cần kết nối tài khoản thật trước. Quyền nào nền tảng chưa cấp thì chức năng đó ghi rõ là chưa dùng được.
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Meta** (M17, M29) | Kết nối Facebook; Page, Instagram, tài khoản quảng cáo; đăng bài đã duyệt; hạn mức API và các ngưỡng 75%, 85%, 90% |
+| **Google** (M18) | Tài khoản Google, hạn mức YouTube hôm nay, lượt gọi |
+| **TikTok** (M19) | Tài khoản TikTok, đăng video đã duyệt |
+| **YouTube** (M20) | Tải video đã duyệt lên kênh, theo dõi phần trăm đã tải |
+| **Website và SEO** (M21) | Số liệu Search Console, GA4, kiểm tra website |
+
+## 7. Bán hàng
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Hộp thư khách hàng** (M24) | Bình luận và tin nhắn Facebook, Instagram; AI gợi ý câu trả lời, người sửa rồi gửi |
+| **CRM và bán hàng** (M25) | Khách hàng, giai đoạn bán hàng (Mới, Đã liên hệ, Có nhu cầu, Đã mua, Không mua), ghi chú, lead từ quảng cáo |
+| **Trung tâm quảng cáo** (M23) | Chiến dịch Meta, chi tiêu, đề xuất của AI; đổi ngân sách hay trạng thái phải chờ duyệt |
+| **Quảng cáo đa nền tảng** | Meta, Google Ads, TikTok Ads trong một bảng |
+| **Shopify, POSCake** (M22, M26) | Sản phẩm, tồn kho, đơn hàng đồng bộ từ cửa hàng |
+
+## 8. Tài chính
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Doanh thu** (M27) | Doanh thu từ đơn hàng thật của Shopify, POSCake |
+| **Chi phí và lợi nhuận** | Giá vốn từng sản phẩm, chi phí cố định (mặt bằng, lương…), lợi nhuận |
+| **Hiệu suất kinh doanh** (M28) | Theo kênh, sản phẩm, chiến dịch |
+| **Báo cáo tài chính** | Báo cáo theo kỳ, chốt sổ, đối chiếu chi quảng cáo |
+
+## 9. Dữ liệu, Phát triển, Hạ tầng
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Workflow** (M08) | Dây chuyền tự động nhiều bước (AI, Skill, Connector, duyệt); chạy thử, xem nhật ký từng bước |
+| **Connector** (M35) | Kết nối dịch vụ ngoài (Telegram, GitHub, n8n…). Connector mới luôn **Chưa kích hoạt** cho tới khi người có quyền duyệt |
+| **AI Development Studio** (M36) | Kho mã, giao AI sửa mã trong nhánh riêng, chạy kiểm thử, xem ảnh DEMO; Error Center, Approval Center, Release Manager |
+| **VPS, Worker, GPU** (M31), **Việc của Worker** (M32) | Máy đã ghép nối, trạng thái, tài nguyên; giao và theo dõi việc |
+| **Giám sát hệ thống** (M37) | Tình trạng API, database, hàng đợi, cảnh báo |
+
+## 10. Hệ thống
+
+| Trung tâm | Dùng để |
+| --- | --- |
+| **Thành viên** (M39) | Mời người mới bằng đường dẫn (dùng một lần, hết hạn sau 7 ngày), đổi vai trò, gỡ |
+| **Secret Vault** (M40) | Lưu API key, token; chỉ ghi, không xem lại |
+| **Nhật ký kiểm toán** (M40) | Mọi thao tác, mới nhất trước; nút **Kiểm tra** xác nhận nhật ký không bị sửa |
+| **Bản quyền** (M39) | Bản quyền của bản cài: mô-đun, giới hạn người dùng, thiết bị, hạn dùng |
+| **Cập nhật phần mềm** (M38) | Kiểm tra bản mới, tải và chuẩn bị cài |
+
+## 11. Khi gặp sự cố
+
+- Thông báo lỗi luôn bằng tiếng Việt và nói cần làm gì. Lỗi "Thiếu quyền …": nhờ Owner cấp quyền cho vai trò của bạn.
+- "Bản quyền của bản cài này không gồm chức năng này": cần bản quyền có mô-đun đó.
+- AI không trả lời: kiểm tra AI Provider (nút Thử), ngân sách tháng, và xem có đang **Dừng khẩn cấp** không.
+- Kênh báo "cần kết nối lại": token hết hạn hoặc bị thu hồi, vào trung tâm kênh đó kết nối lại.
