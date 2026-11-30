@@ -216,6 +216,19 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/loadtest:
+    dependencies:
+      postgres:
+        specifier: 3.4.9
+        version: 3.4.9
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.7
+        version: 22.20.7
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   packages/sdk:
     dependencies:
       '@maris/contracts':

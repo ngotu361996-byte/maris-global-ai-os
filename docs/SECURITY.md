@@ -17,7 +17,7 @@
 | Secret Vault | AES-256-GCM với `VAULT_MASTER_KEY`; không endpoint nào trả giá trị | Sprint 44: giá trị secret không có trong câu trả lời của mọi trang danh sách, nhật ký, sự kiện, database ở dạng rõ |
 | Audit Log | Chuỗi băm, chỉ thêm (trigger chặn sửa, xóa) | Core |
 | Webhook Signature | Meta ký HMAC trên nội dung gốc; Connector có secret riêng | Sprint 11, 23 |
-| Rate Limiting | Redis, theo IP (và e-mail khi đăng nhập); mặc định 600 lần/phút | Sprint 2 |
+| Rate Limiting | Redis, theo IP (và e-mail khi đăng nhập); mặc định 600 lần/phút; sau proxy đọc IP thật qua `TRUST_PROXY` | Sprint 2, 45 |
 | Header HTTP | API: helmet (CSP, HSTS, nosniff, chống nhúng khung); Web: CSP `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` | Sprint 44 |
 | CORS | Chỉ địa chỉ web (`WEB_ORIGIN`), không wildcard | Sprint 44 |
 | Quét thư viện | `pnpm audit --audit-level high`; `cargo audit` cho Desktop | CI |

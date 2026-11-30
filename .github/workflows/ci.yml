@@ -126,6 +126,57 @@ jobs:
           $v = (Get-Content apps/worker/package.json -Raw | ConvertFrom-Json).version
           ./installers/windows/test-install.ps1 -Dir installers-out -Version $v
 
+  # Load test (spec Part 40): 100 simulated tenants against a test database for 60 seconds. Fails on
+  # a server error, on data seen across tenants, or when p95 latency passes 1 s on the CI runner.
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: maris
+          POSTGRES_PASSWORD: maris_dev
+          POSTGRES_DB: maris_loadtest
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U maris -d maris_loadtest" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_ADMIN_URL: postgres://maris:maris_dev@localhost:5432/maris_loadtest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Runtime database role
+        run: sed 's/DATABASE maris /DATABASE maris_loadtest /' infra/postgres-init.sql | psql "$DATABASE_ADMIN_URL"
+      - run: pnpm --filter "@maris/api..." --filter @maris/loadtest build
+      - run: node packages/db/dist/migrate-cli.js
+      - name: Start the API (production mode, behind a proxy as in the Docker package)
+        run: |
+          export MFA_ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")
+          export VAULT_MASTER_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")
+          DATABASE_URL=postgres://maris_app:maris_app_dev@localhost:5432/maris_loadtest REDIS_URL=redis://localhost:6379 \
+          NODE_ENV=production TRUST_PROXY=1 API_PORT=4000 FILE_STORAGE_DIR="$RUNNER_TEMP/files" DEV_WORKSPACE_DIR="$RUNNER_TEMP/dev" \
+            nohup node apps/api/dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:4000/api/v1/health && break; sleep 2; done
+      - name: 100 tenants, 60 seconds
+        run: |
+          node packages/loadtest/dist/cli.js --api http://localhost:4000/api/v1 --tenants 100 --seconds 60 --max-p95 1000 \
+            --md "$RUNNER_TEMP/load.md" --out "$RUNNER_TEMP/load.json"
+          cat "$RUNNER_TEMP/load.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: API log on failure
+        if: failure()
+        run: tail -n 200 "$RUNNER_TEMP/api.log" || echo "API chưa khởi động"
+
   # MARIS Desktop Pro (spec Part 36): build the Tauri NSIS setup on Windows, install it silently,
   # check the installed app (version, Windows Credential Manager, hardware report), uninstall.
   desktop-windows:

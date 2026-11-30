@@ -425,6 +425,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 
 - `apps/api/test/sprint44.e2e-spec.ts` đọc bảng route từ metadata của Nest (`ModulesContainer`, `PATH_METADATA`, `GUARDS_METADATA`, `maris:permission`) và bảng, chính sách từ `pg_catalog`, nên route và bảng mới tự vào bộ quét. Route công khai và ngữ cảnh hệ thống của RLS là danh sách được xem xét trong test. Chi tiết: `docs/SECURITY.md`.
 - `isPrivate` (`apps/api/src/ai/url-guard.ts`) đọc IPv6 thành 8 nhóm và kiểm IPv4 nằm bên trong; mọi kiểm tra SSRF (AI Provider, Connector, website, kho Git, giọng đọc) dùng chung hàm này.
+- Kiểm thử tải: `packages/loadtest` (CLI, chỉ chạy với database `*loadtest*` và API cục bộ trừ khi được phép). Một tiến trình API khoảng 300 thao tác/giây trên 4 CPU. Chạy nhiều tiến trình API cần chuyển các vòng `setInterval` trong API (outbox, Meta, TikTok, YouTube, website, cửa hàng, quảng cáo) sang một vai trò nền riêng. Chi tiết: `docs/LOAD_TEST.md`.
+- `TRUST_PROXY`: số là số bước proxy được tin, `true`/`false`, còn lại là danh sách địa chỉ (Express `trust proxy`).
 
 ## Quyết định
 
