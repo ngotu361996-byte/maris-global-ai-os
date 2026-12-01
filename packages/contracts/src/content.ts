@@ -6,6 +6,7 @@ import {
   SUBTITLE_NEEDS_COVER,
   subtitleHasItsCover,
   workerJobInputSchemas,
+  type AssembleTransition,
   type ImagePreset,
   type VideoCover,
   type WorkerJobStatus,
@@ -665,6 +666,11 @@ export interface AssemblyResponse {
   /** The parts, with the title of each video as it is now (null: the video is gone). */
   clips: { assetId: string; title: string | null; startSec: number; endSec: number | null }[];
   musicAssetId: string | null;
+  transition: AssembleTransition;
+  /** How many texts are printed on it. */
+  texts: number;
+  /** Why a waiting assembly is not taken: no Worker here knows what it asks for yet. */
+  waitingNote: string | null;
   /** The video made, once the worker has sent it. */
   output: { itemId: string; title: string; status: ItemStatus } | null;
 }

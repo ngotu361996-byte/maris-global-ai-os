@@ -1,10 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { schema } from '@maris/db';
 import {
+  ASSEMBLE_LIMITS,
   assembleVideoSchema,
+  jobFeatures,
   OFFLINE_AFTER_SEC,
   VIDEO_ASSEMBLED,
+  WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
   type AssembleVideo,
   type AssembliesResponse,
@@ -41,6 +44,18 @@ export class ContentAssembleService {
 
   assemble(ctx: Ctx, raw: AssembleVideo): Promise<AssemblyResponse> {
     const { targetDeviceId, ...input } = assembleVideoSchema.parse(raw);
+    // A part fades in and out, so with a fade it is at least twice the fade long.
+    const least = ASSEMBLE_LIMITS.transitionSec * 2;
+    if (input.transition === 'fade' && input.clips.length > 1) {
+      const short = input.clips.findIndex(
+        (c) => c.endSec !== null && c.endSec - c.startSec < least,
+      );
+      if (short >= 0)
+        throw new BadRequestException({
+          code: 'ASSEMBLE_PART_TOO_SHORT',
+          message: `Đoạn ${short + 1} cần dài ít nhất ${least} giây để làm hiệu ứng chuyển cảnh`,
+        });
+    }
     return this.db.withContext(ctx, async (tx) => {
       const titles = new Map<string, string>();
       for (const [i, c] of input.clips.entries()) {
@@ -81,6 +96,8 @@ export class ContentAssembleService {
           clips: input.clips,
           preset: input.preset,
           musicAssetId: input.musicAssetId,
+          transition: input.transition,
+          texts: input.texts.map((t) => t.text),
         },
         ip: ctx.ip,
       });
@@ -170,6 +187,30 @@ export class ContentAssembleService {
           )
       ).map((o) => [o.jobId, { itemId: o.itemId, title: o.title, status: o.status }]),
     );
+    // A waiting assembly that asks for something no Worker here knows yet says so.
+    const waiting = jobs.some((j) => j.status === 'queued' && jobFeatures(j.kind, j.input).length);
+    const able = waiting
+      ? await tx
+          .select({ id: devices.id, capabilities: devices.capabilities })
+          .from(devices)
+          .where(
+            and(
+              eq(devices.tenantId, ctx.tenantId),
+              eq(devices.status, 'active'),
+              isNull(devices.deletedAt),
+              sql`${KIND} = ANY(${devices.capabilities})`,
+            ),
+          )
+      : [];
+    const waitingNote = (j: WorkerJobResponse) => {
+      const need = jobFeatures(j.kind, j.input);
+      if (j.status !== 'queued' || !need.length) return null;
+      const can = able.filter((w) => !j.targetDeviceId || w.id === j.targetDeviceId);
+      if (!can.length || can.some((w) => need.every((f) => w.capabilities.includes(f))))
+        return null;
+      const lacks = need.filter((f) => !can.some((w) => w.capabilities.includes(f)));
+      return `Worker cần cập nhật để ${(lacks.length ? lacks : need).map((f) => WORKER_FEATURE_LABEL[f]).join(', ')}. Trên máy đó: cập nhật MARIS (git pull, pnpm install, pnpm build) rồi chạy lại Worker.`;
+    };
     return jobs.map((j, i) => {
       const input = inputs[i]!.success ? inputs[i]!.data : null;
       return {
@@ -190,6 +231,9 @@ export class ContentAssembleService {
           endSec: c.endSec,
         })),
         musicAssetId: input?.musicAssetId ?? null,
+        transition: input?.transition ?? 'none',
+        texts: input?.texts.length ?? 0,
+        waitingNote: waitingNote(j),
         output: outputs.get(j.id) ?? null,
       };
     });

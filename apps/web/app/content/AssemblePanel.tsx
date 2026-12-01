@@ -4,6 +4,12 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   ASSEMBLE_LIMITS,
+  ASSEMBLE_TEXT_POSITION_LABEL,
+  ASSEMBLE_TEXT_POSITIONS,
+  ASSEMBLE_TEXT_WHEN_LABEL,
+  ASSEMBLE_TEXT_WHENS,
+  ASSEMBLE_TRANSITION_LABEL,
+  ASSEMBLE_TRANSITIONS,
   IMAGE_FIT_LABEL,
   IMAGE_FITS,
   IMAGE_PRESET_INFO,
@@ -12,6 +18,9 @@ import {
   VIDEO_QUALITIES,
   VIDEO_QUALITY_LABEL,
   WORKER_JOB_STATUS_LABEL,
+  type AssembleTextPosition,
+  type AssembleTextWhen,
+  type AssembleTransition,
   type AssembleVideo,
   type AssembliesResponse,
   type AssemblyResponse,
@@ -50,6 +59,15 @@ export function partsOf(rows: PartRow[]): AssembleVideo['clips'] | string {
     clips.push({ assetId: r.assetId, startSec, endSec });
   }
   return clips;
+}
+
+/** One text of the form, as the person typed it. */
+export interface TextRow {
+  key: number;
+  text: string;
+  when: AssembleTextWhen;
+  position: AssembleTextPosition;
+  seconds: number;
 }
 
 const usable = (a: AssetResponse) => !!a.file && !a.archivedAt && a.rightsStatus !== 'restricted';
@@ -94,6 +112,8 @@ export function AssemblePanel({
   const [musicPct, setMusicPct] = useState(20);
   const [clipPct, setClipPct] = useState(100);
   const [title, setTitle] = useState('');
+  const [transition, setTransition] = useState<AssembleTransition>('none');
+  const [texts, setTexts] = useState<TextRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -160,6 +180,15 @@ export function AssemblePanel({
           musicAssetId: music || null,
           musicVolume: musicPct / 100,
           title: title.trim() || null,
+          transition,
+          texts: texts
+            .filter((t) => t.text.trim())
+            .map((t) => ({
+              text: t.text.trim(),
+              when: t.when,
+              position: t.position,
+              seconds: t.seconds,
+            })),
         } satisfies AssembleVideo),
       });
       onDone('Đã gửi việc dựng video. Video mới sẽ nằm ở kho thành phẩm, trạng thái Nháp.');
@@ -199,8 +228,7 @@ export function AssemblePanel({
           <p className="text-xs text-muted">
             Các đoạn được nối theo thứ tự từ trên xuống. Để trống “Từ” là lấy từ đầu video, để trống
             “Đến” là lấy tới hết. Tối đa {ASSEMBLE_LIMITS.clipsMax} đoạn, tổng dài không quá{' '}
-            {ASSEMBLE_LIMITS.totalMaxSec / 60} phút. Bản này nối thẳng các đoạn, chưa có hiệu ứng
-            chuyển cảnh và chữ trên video.
+            {ASSEMBLE_LIMITS.totalMaxSec / 60} phút.
           </p>
           {rows.length > 0 && (
             <ol className="grid gap-2">
@@ -385,6 +413,20 @@ export function AssemblePanel({
                 />
               </label>
             )}
+            <label>
+              Chuyển cảnh giữa các đoạn
+              <select
+                className={`${inputCls} mt-1`}
+                value={transition}
+                onChange={(e) => setTransition(e.target.value as AssembleTransition)}
+              >
+                {ASSEMBLE_TRANSITIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {ASSEMBLE_TRANSITION_LABEL[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="sm:col-span-2">
               Tên video mới (để trống thì đặt theo đoạn đầu tiên)
               <input
@@ -395,6 +437,111 @@ export function AssemblePanel({
               />
             </label>
           </div>
+          {transition === 'fade' && (
+            <p className="text-xs text-muted">
+              Mỗi chỗ nối mờ dần trong {ASSEMBLE_LIMITS.transitionSec} giây (hai đoạn chồng lên
+              nhau), nên mỗi đoạn cần dài ít nhất {ASSEMBLE_LIMITS.transitionSec * 2} giây và video
+              ngắn đi một chút.
+            </p>
+          )}
+          <fieldset className="grid gap-2">
+            <legend className="mb-1">
+              Chữ trên video (tiêu đề mở đầu, lời kêu gọi cuối video)
+            </legend>
+            {texts.map((t, i) => {
+              const set = (patch: Partial<TextRow>) =>
+                setTexts((cur) => cur.map((x) => (x.key === t.key ? { ...x, ...patch } : x)));
+              return (
+                <div
+                  key={t.key}
+                  className="flex flex-wrap items-center gap-2 rounded border border-line p-2"
+                >
+                  <input
+                    aria-label={`Chữ ${i + 1}`}
+                    className={`${inputCls} min-w-48 flex-1`}
+                    placeholder="Ví dụ: Mua ngay hôm nay"
+                    maxLength={ASSEMBLE_LIMITS.textMaxChars}
+                    value={t.text}
+                    onChange={(e) => set({ text: e.target.value })}
+                  />
+                  <select
+                    aria-label={`Lúc hiện chữ ${i + 1}`}
+                    className={`${inputCls} !w-auto`}
+                    value={t.when}
+                    onChange={(e) => set({ when: e.target.value as AssembleTextWhen })}
+                  >
+                    {ASSEMBLE_TEXT_WHENS.map((w) => (
+                      <option key={w} value={w}>
+                        {ASSEMBLE_TEXT_WHEN_LABEL[w]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={`Vị trí chữ ${i + 1}`}
+                    className={`${inputCls} !w-auto`}
+                    value={t.position}
+                    onChange={(e) => set({ position: e.target.value as AssembleTextPosition })}
+                  >
+                    {ASSEMBLE_TEXT_POSITIONS.map((x) => (
+                      <option key={x} value={x}>
+                        {ASSEMBLE_TEXT_POSITION_LABEL[x]}
+                      </option>
+                    ))}
+                  </select>
+                  {t.when !== 'whole' && (
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        aria-label={`Số giây hiện chữ ${i + 1}`}
+                        className={`${inputCls} !w-16`}
+                        min={1}
+                        max={ASSEMBLE_LIMITS.textSecMax}
+                        value={t.seconds}
+                        onChange={(e) =>
+                          set({
+                            seconds: Math.min(
+                              ASSEMBLE_LIMITS.textSecMax,
+                              Math.max(1, Math.round(Number(e.target.value) || 1)),
+                            ),
+                          })
+                        }
+                      />
+                      giây
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className={`${btnGhostCls} px-2 py-0.5 text-xs`}
+                    onClick={() => setTexts((cur) => cur.filter((x) => x.key !== t.key))}
+                  >
+                    Bỏ
+                  </button>
+                </div>
+              );
+            })}
+            <div>
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={texts.length >= ASSEMBLE_LIMITS.textsMax}
+                onClick={() => {
+                  setTexts((cur) => [
+                    ...cur,
+                    {
+                      key: next,
+                      text: '',
+                      when: cur.some((x) => x.when === 'start') ? 'end' : 'start',
+                      position: 'bottom',
+                      seconds: 3,
+                    },
+                  ]);
+                  setNext((n) => n + 1);
+                }}
+              >
+                + Thêm chữ
+              </button>
+            </div>
+          </fieldset>
           {music && (
             <p className="text-xs text-muted">
               Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
@@ -421,6 +568,8 @@ export function AssemblePanel({
                       {new Date(a.createdAt).toLocaleString('vi-VN')}
                       {a.deviceName ? ` · ${a.deviceName}` : ''}
                       {a.musicAssetId ? ' · có nhạc nền' : ''}
+                      {a.transition === 'fade' ? ' · chuyển cảnh mờ dần' : ''}
+                      {a.texts ? ` · ${a.texts} dòng chữ` : ''}
                     </span>
                     {MOVING.includes(a.status) && !a.cancelRequested && (
                       <button
@@ -440,9 +589,12 @@ export function AssemblePanel({
                   {a.status === 'running' && a.progressNote && (
                     <p className="mt-1 text-xs text-muted">{a.progressNote}</p>
                   )}
-                  {a.status === 'queued' && (
-                    <p className="mt-1 text-xs text-muted">Đang chờ một Worker nhận việc.</p>
-                  )}
+                  {a.status === 'queued' &&
+                    (a.waitingNote ? (
+                      <p className="mt-1 text-xs text-amber-700">{a.waitingNote}</p>
+                    ) : (
+                      <p className="mt-1 text-xs text-muted">Đang chờ một Worker nhận việc.</p>
+                    ))}
                   {a.errorMessage && <p className="mt-1 text-xs text-danger">{a.errorMessage}</p>}
                   {a.output && (
                     <p className="mt-1 text-xs">
