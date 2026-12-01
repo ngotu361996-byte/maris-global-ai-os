@@ -51,6 +51,7 @@ describe('Sprint 61: what an assembly may be asked', () => {
       musicVolume: 0.2,
       voiceItemId: null,
       voiceVolume: 1,
+      voiceStartSec: 0,
       duckMusic: true,
       quality: 'standard',
       title: null,

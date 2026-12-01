@@ -527,6 +527,8 @@ export const mediaAssembleObject = z
     /** The version of that item, set by MARIS when the job is queued. */
     voiceVersion: z.number().int().min(1).nullable().default(null),
     voiceVolume: volume.default(1),
+    /** Where in the result the voice starts, in seconds (Sprint 64); before it, no voice. */
+    voiceStartSec: z.number().min(0).max(ASSEMBLE_LIMITS.totalMaxSec).default(0),
     /** Lower the music while the voice speaks. */
     duckMusic: z.boolean().default(true),
     quality: z.enum(VIDEO_QUALITIES).default('standard'),
@@ -772,6 +774,7 @@ export const WORKER_FEATURES = [
   'media.assemble.transition',
   'media.assemble.texts',
   'media.assemble.voice',
+  'media.assemble.voice_start',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -783,6 +786,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
+  'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
 };
 
 type Loose = Record<string, unknown>;
@@ -803,7 +807,11 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (typeof i.transition === 'string' && i.transition !== 'none')
       need.push('media.assemble.transition');
     if (Array.isArray(i.texts) && i.texts.length > 0) need.push('media.assemble.texts');
-    if (typeof i.voiceItemId === 'string') need.push('media.assemble.voice');
+    if (typeof i.voiceItemId === 'string') {
+      need.push('media.assemble.voice');
+      if (typeof i.voiceStartSec === 'number' && i.voiceStartSec > 0)
+        need.push('media.assemble.voice_start');
+    }
     return need;
   }
   if (kind !== 'media.video') return [];
@@ -838,6 +846,7 @@ export function jobInputFor(
       delete out.voiceVolume;
       delete out.duckMusic;
     }
+    if (!capabilities.includes('media.assemble.voice_start')) delete out.voiceStartSec;
     return out;
   }
   if (kind !== 'media.video') return input;

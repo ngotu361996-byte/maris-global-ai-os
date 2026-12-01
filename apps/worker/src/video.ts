@@ -1076,8 +1076,11 @@ const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts
 export function assembleArgs(o: {
   parts: readonly AssemblePart[];
   music: { file: string; volume: number } | null;
-  /** A voice-over over the whole video, cut where the video ends (Sprint 63). */
-  voice?: { file: string; volume: number } | null;
+  /**
+   * A voice-over laid over the video, cut where the video ends (Sprint 63). It starts `startSec`
+   * seconds into the result (Sprint 64).
+   */
+  voice?: { file: string; volume: number; startSec?: number } | null;
   /** Lower the music while the voice speaks. */
   duck?: boolean;
   clipVolume: number;
@@ -1136,10 +1139,12 @@ export function assembleArgs(o: {
   const mixed = ['[sound]'];
   const voiceIdx = o.parts.length + (o.music ? 1 : 0);
   const duck = !!(o.voice && o.music && o.duck);
-  if (o.voice)
+  if (o.voice) {
+    const wait = Math.round((o.voice.startSec ?? 0) * 1000);
     graph.push(
-      `[${voiceIdx}:a:0]${ASSEMBLE_SOUND},volume=${o.voice.volume},apad,atrim=0:${total}${duck ? ',asplit=2[voice][key]' : '[voice]'}`,
+      `[${voiceIdx}:a:0]${ASSEMBLE_SOUND},volume=${o.voice.volume}${wait > 0 ? `,adelay=${wait}:all=1` : ''},apad,atrim=0:${total}${duck ? ',asplit=2[voice][key]' : '[voice]'}`,
     );
+  }
   if (o.music) {
     const fade = Math.min(1, total / 2);
     graph.push(

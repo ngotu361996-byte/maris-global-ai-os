@@ -32,8 +32,14 @@ export function ScenePicker({
   asset,
   onPick,
   onError,
+  hint = 'Ô “Cắt từ” và “Đến” bên dưới tự điền theo.',
+  clearSignal = 0,
 }: {
   asset: AssetResponse;
+  /** What a click on scenes does on the page that shows them. */
+  hint?: string;
+  /** Changing this number forgets the scenes clicked, e.g. once they have been used. */
+  clearSignal?: number;
   /** The part to keep, in seconds; `end` null runs to the end of the video. */
   onPick: (cut: { start: number; end: number | null } | null) => void;
   onError?: (e: unknown) => void;
@@ -65,6 +71,8 @@ export function ScenePicker({
     }, 2000);
     return () => clearInterval(timer);
   }, [running, path]);
+
+  useEffect(() => setChosen(null), [clearSignal]);
 
   const sheetItem = analysis?.sheet?.itemId ?? null;
   useEffect(() => {
@@ -169,7 +177,7 @@ export function ScenePicker({
         <>
           <p className="mt-2 text-xs text-muted">
             {scenes.length} cảnh. Bấm một cảnh để giữ riêng cảnh đó; bấm thêm một cảnh khác để giữ
-            từ cảnh này đến cảnh kia. Ô “Cắt từ” và “Đến” bên dưới tự điền theo.
+            từ cảnh này đến cảnh kia. {hint}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {scenes.map((s, i) => {

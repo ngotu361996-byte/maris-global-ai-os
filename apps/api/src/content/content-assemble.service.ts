@@ -103,6 +103,7 @@ export class ContentAssembleService {
           musicAssetId: input.musicAssetId,
           voiceItemId: input.voiceItemId,
           voiceVersion,
+          voiceStartSec: input.voiceStartSec,
           transition: input.transition,
           texts: input.texts.map((t) => t.text),
         },

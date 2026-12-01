@@ -30,7 +30,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
 import { api } from '@/lib/api';
-import { clock } from './ScenePicker';
+import { clock, ScenePicker } from './ScenePicker';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
@@ -106,7 +106,12 @@ export function AssemblePanel({
   const [voices, setVoices] = useState<ItemResponse[]>([]);
   const [voice, setVoice] = useState('');
   const [voicePct, setVoicePct] = useState(100);
+  const [voiceStart, setVoiceStart] = useState('');
   const [duck, setDuck] = useState(true);
+  /** The video whose scenes are shown, and the scenes clicked in it (Sprint 64). */
+  const [sceneAsset, setSceneAsset] = useState('');
+  const [sceneCut, setSceneCut] = useState<{ start: number; end: number | null } | null>(null);
+  const [sceneClear, setSceneClear] = useState(0);
   const [data, setData] = useState<AssembliesResponse | null>(null);
   const [rows, setRows] = useState<PartRow[]>([]);
   const [next, setNext] = useState(1);
@@ -159,9 +164,18 @@ export function AssemblePanel({
     return () => clearInterval(timer);
   }, [open, moving, refresh]);
 
-  const add = (assetId: string) => {
+  const add = (assetId: string, cut?: { start: number; end: number | null }) => {
     if (rows.length >= ASSEMBLE_LIMITS.clipsMax) return;
-    setRows((cur) => [...cur, { key: next, assetId, start: '', end: '' }]);
+    setProblem(null);
+    setRows((cur) => [
+      ...cur,
+      {
+        key: next,
+        assetId,
+        start: cut && cut.start > 0 ? clock(cut.start) : '',
+        end: cut && cut.end !== null ? clock(cut.end) : '',
+      },
+    ]);
     setNext((n) => n + 1);
   };
   const change = (key: number, patch: Partial<PartRow>) => {
@@ -181,6 +195,11 @@ export function AssemblePanel({
     e.preventDefault();
     const clips = partsOf(rows);
     if (typeof clips === 'string') return setProblem(clips);
+    const voiceStartSec = voice ? (parseClock(voiceStart) ?? 0) : 0;
+    if (Number.isNaN(voiceStartSec) || voiceStartSec > ASSEMBLE_LIMITS.totalMaxSec)
+      return setProblem(
+        'Giọng đọc bắt đầu ở: viết dạng giây hoặc phút:giây, ví dụ 5 hoặc 0:05, trong độ dài của video.',
+      );
     setProblem(null);
     setBusy(true);
     try {
@@ -196,6 +215,7 @@ export function AssemblePanel({
           musicVolume: musicPct / 100,
           voiceItemId: voice || null,
           voiceVolume: voicePct / 100,
+          voiceStartSec,
           duckMusic: duck,
           title: title.trim() || null,
           transition,
@@ -223,6 +243,7 @@ export function AssemblePanel({
 
   const online = data?.workers.filter((w) => w.online) ?? [];
   const canAddSelected = !!selected && selected.kind === 'video' && usable(selected);
+  const sceneVideo = videos.find((v) => v.id === sceneAsset) ?? null;
 
   return (
     <Panel title="Dựng video từ nhiều đoạn">
@@ -336,6 +357,60 @@ export function AssemblePanel({
               </button>
             )}
           </div>
+          <fieldset className="grid gap-2 rounded border border-line p-2">
+            <legend className="px-1">Thêm đoạn bằng cách chọn cảnh</legend>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Video để chọn cảnh"
+                className={`${inputCls} !w-auto min-w-40 max-w-xs flex-1`}
+                value={sceneAsset}
+                onChange={(e) => {
+                  setSceneAsset(e.target.value);
+                  setSceneCut(null);
+                }}
+              >
+                <option value="">Chọn video để xem các cảnh…</option>
+                {videos.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.title}
+                  </option>
+                ))}
+              </select>
+              {sceneVideo && (
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={!sceneCut || rows.length >= ASSEMBLE_LIMITS.clipsMax}
+                  onClick={() => {
+                    if (!sceneCut) return;
+                    add(sceneVideo.id, sceneCut);
+                    // The next click starts a new choice instead of stretching this one.
+                    setSceneCut(null);
+                    setSceneClear((n) => n + 1);
+                  }}
+                >
+                  {sceneCut
+                    ? `+ Thêm thành đoạn ${rows.length + 1}: ${clock(sceneCut.start)} đến ${sceneCut.end === null ? 'hết' : clock(sceneCut.end)}`
+                    : '+ Thêm cảnh đã chọn thành đoạn'}
+                </button>
+              )}
+            </div>
+            {sceneVideo ? (
+              <ScenePicker
+                key={sceneVideo.id}
+                asset={sceneVideo}
+                onPick={setSceneCut}
+                clearSignal={sceneClear}
+                onError={onError}
+                hint="Rồi bấm nút “Thêm thành đoạn” ở trên; làm lại để thêm đoạn khác. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."
+              />
+            ) : (
+              <p className="text-xs text-muted">
+                Không cần gõ thời điểm: chọn một video, bấm “Chia cảnh” nếu video chưa được chia,
+                rồi bấm vào cảnh muốn lấy.
+              </p>
+            )}
+          </fieldset>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
               Khung hình
@@ -460,6 +535,20 @@ export function AssemblePanel({
                 />
               </label>
             )}
+            {voice && (
+              <label>
+                Giọng đọc bắt đầu ở (giây hoặc phút:giây)
+                <input
+                  className={`${inputCls} mt-1`}
+                  placeholder="0:00 (đầu video)"
+                  value={voiceStart}
+                  onChange={(e) => {
+                    setProblem(null);
+                    setVoiceStart(e.target.value);
+                  }}
+                />
+              </label>
+            )}
             <label>
               Chuyển cảnh giữa các đoạn
               <select
@@ -487,8 +576,9 @@ export function AssemblePanel({
           {voice && (
             <div className="grid gap-1 text-xs text-muted">
               <p>
-                Giọng đọc phát từ đầu video và bị cắt ở chỗ video kết thúc. Muốn chỉ nghe giọng đọc
-                thì kéo “Tiếng gốc của các đoạn” về 0.
+                Giọng đọc phát từ đầu video, hoặc từ thời điểm ghi ở ô “Giọng đọc bắt đầu ở”, và bị
+                cắt ở chỗ video kết thúc. Muốn chỉ nghe giọng đọc thì kéo “Tiếng gốc của các đoạn”
+                về 0.
               </p>
               {music && (
                 <label className="flex items-center gap-2 text-sm text-inherit">

@@ -64,6 +64,8 @@ const USES_SUBTITLE_ON_COVER = sql`((${schema.workerJobs.input}->>'subtitleId') 
 const USES_ASSEMBLE_TRANSITION = sql`COALESCE(${schema.workerJobs.input}->>'transition', 'none') <> 'none'`;
 const USES_ASSEMBLE_TEXTS = sql`jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0`;
 const USES_ASSEMBLE_VOICE = sql`(${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL`;
+const USES_ASSEMBLE_VOICE_START = sql`((${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL
+  AND COALESCE((${schema.workerJobs.input}->>'voiceStartSec')::numeric, 0) > 0)`;
 
 export interface JobCreateOptions {
   /** May this person queue code.run jobs (the infra.code permission)? */
@@ -400,6 +402,9 @@ export class WorkerJobsService {
             caps.includes('media.assemble.voice')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_VOICE})`,
+            caps.includes('media.assemble.voice_start')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_VOICE_START})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

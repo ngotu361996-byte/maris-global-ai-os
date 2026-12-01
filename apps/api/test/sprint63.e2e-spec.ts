@@ -65,7 +65,9 @@ describe('Sprint 63: what an assembly may be asked', () => {
       'media.assemble.texts',
       'media.assemble.voice',
     ]);
-    expect(now).toEqual(voiced);
+    // Such a worker is from before the voice could start later (Sprint 64): it is not told of it.
+    const { voiceStartSec: _later, ...known } = voiced;
+    expect(now).toEqual(known);
   });
 });
 

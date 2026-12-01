@@ -78,6 +78,7 @@ describe('Sprint 62: what an assembly may be asked', () => {
         'media.assemble.transition',
         'media.assemble.texts',
         'media.assemble.voice',
+        'media.assemble.voice_start',
       ]),
     ).toEqual(full);
   });
