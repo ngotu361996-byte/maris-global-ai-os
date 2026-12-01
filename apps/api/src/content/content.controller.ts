@@ -87,6 +87,9 @@ import {
   transcriptResultSchema,
   translateSubtitleSchema,
   assembleVariantsSchema,
+  editPlanVariantsSchema,
+  type EditPlanVariants,
+  type EditPlanVariantsResponse,
   assembleVideoSchema,
   assemblyDraftSchema,
   type AssemblyDraftInput,
@@ -721,6 +724,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<EditPlanResponse> {
     return this.plans.create(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** The same plan once per platform size (Sprint 71). */
+  @Post('assets/:id/edit-plans/variants')
+  @HttpCode(201)
+  @RequirePermission('content.manage')
+  @RateLimit({ name: 'content-edit-plan-variants', limit: 20, windowSec: 60, by: 'ip' })
+  createEditPlanVariants(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(editPlanVariantsSchema)) body: EditPlanVariants,
+    @Req() req: Request,
+  ): Promise<EditPlanVariantsResponse> {
+    return this.plans.variants(ctxOf(user, tenant, req), id, body);
   }
 
   @Get('edit-plans/:id')

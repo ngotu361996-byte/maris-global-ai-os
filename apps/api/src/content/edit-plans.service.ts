@@ -22,6 +22,11 @@ import {
   OFFLINE_AFTER_SEC,
   WORKER_FEATURE_LABEL,
   type CreateEditPlan,
+  editPlanVariantsSchema,
+  editVariantSteps,
+  IMAGE_PRESET_INFO,
+  type EditPlanVariants,
+  type EditPlanVariantsResponse,
   type DecideEditPlan,
   type EditPlanJob,
   type EditPlanResponse,
@@ -105,51 +110,112 @@ export class EditPlansService {
     const body = createEditPlanSchema.parse(raw);
     const recipe = body.recipe ? EDIT_RECIPE_INFO[body.recipe] : null;
     const steps = recipe ? editStepsSchema.parse(recipe.steps) : body.steps!;
-    const format = body.format ?? recipe?.format ?? 'png';
-    return this.db.withContext(ctx, async (tx) => {
-      const asset = await this.content.assetIn(tx, ctx, assetId);
-      usableImage(asset, 'Ảnh gốc');
-      await this.checkScene(tx, ctx, steps, assetId);
-      if (body.folderId) await this.content.folderIn(tx, ctx, body.folderId, 'output');
-      // A chosen machine whose Worker is older than what the plan asks for would never take it.
-      const need = jobFeatures(KIND, { steps });
-      if (body.targetDeviceId && need.length) {
-        const [d] = await tx
-          .select({ name: devices.name, capabilities: devices.capabilities })
-          .from(devices)
-          .where(and(eq(devices.tenantId, ctx.tenantId), eq(devices.id, body.targetDeviceId)));
-        const lacks = d ? need.filter((f) => !d.capabilities.includes(f)) : [];
-        if (d && lacks.length)
-          throw new ConflictException({
-            code: 'MEDIA_WORKER_OUTDATED',
-            message: `Worker trên máy “${d.name}” cần cập nhật để ${lacks.map((f) => WORKER_FEATURE_LABEL[f]).join(', ')}`,
-          });
-      }
-      const id = uuidv7();
-      const title = (body.title ?? recipe?.label ?? describe(steps)).slice(0, 120);
-      await tx.insert(contentEditPlans).values({
-        id,
-        tenantId: ctx.tenantId,
-        assetId,
-        folderId: body.folderId,
-        title,
-        recipe: body.recipe ?? null,
+    return this.db.withContext(ctx, (tx) =>
+      this.make(tx, ctx, assetId, {
         steps,
-        format,
-        status: 'previewing',
+        format: body.format ?? recipe?.format ?? 'png',
+        title: body.title ?? recipe?.label ?? describe(steps),
+        recipe: body.recipe ?? null,
+        folderId: body.folderId,
         targetDeviceId: body.targetDeviceId,
-        createdBy: ctx.userId,
-      });
-      const plan = await this.queue(tx, ctx, await this.row(tx, ctx, id), asset.title, true);
-      await this.log(tx, ctx, 'content.edit_plan.created', plan, {
-        assetId,
-        recipe: plan.recipe,
-        skills: steps.map((s) => s.skill),
-        format,
-        previewJobId: plan.previewJobId,
-      });
-      return (await this.responses(tx, ctx, [plan]))[0]!;
+      }),
+    );
+  }
+
+  /**
+   * Several plans at once (Sprint 71, skill img.market_variants): the same steps, once per platform
+   * size. Each is a plan of its own, with its own preview and decision; all are made or none is.
+   */
+  variants(ctx: Ctx, assetId: string, raw: EditPlanVariants): Promise<EditPlanVariantsResponse> {
+    const body = editPlanVariantsSchema.parse(raw);
+    const made = body.presets.map((preset) => ({
+      preset,
+      steps: editStepsSchema.safeParse(editVariantSteps(body.steps, preset, body.fit, body.background)),
+    }));
+    const wrong = made.find((m) => !m.steps.success);
+    if (wrong)
+      throw bad('EDIT_VARIANTS_INVALID', wrong.steps.error?.issues[0]?.message ?? 'Các bước không hợp lệ');
+    return this.db.withContext(ctx, async (tx) => {
+      const plans: EditPlanResponse[] = [];
+      for (const m of made)
+        plans.push(
+          await this.make(
+            tx,
+            ctx,
+            assetId,
+            {
+              steps: m.steps.data!,
+              format: body.format ?? 'jpeg',
+              title: `${body.title ?? describe(body.steps)} · ${IMAGE_PRESET_INFO[m.preset].label}`,
+              recipe: null,
+              folderId: body.folderId,
+              targetDeviceId: body.targetDeviceId,
+            },
+            { variantOf: body.presets.length, preset: m.preset },
+          ),
+        );
+      return { plans };
     });
+  }
+
+  /** Checks and stores one plan and queues its preview, in the caller's transaction. */
+  private async make(
+    tx: Tx,
+    ctx: Ctx,
+    assetId: string,
+    p: {
+      steps: EditStep[];
+      format: PlanRow['format'];
+      title: string;
+      recipe: PlanRow['recipe'];
+      folderId: string | null;
+      targetDeviceId: string | null;
+    },
+    more: Record<string, unknown> = {},
+  ): Promise<EditPlanResponse> {
+    const { steps, format } = p;
+    const asset = await this.content.assetIn(tx, ctx, assetId);
+    usableImage(asset, 'Ảnh gốc');
+    await this.checkScene(tx, ctx, steps, assetId);
+    if (p.folderId) await this.content.folderIn(tx, ctx, p.folderId, 'output');
+    // A chosen machine whose Worker is older than what the plan asks for would never take it.
+    const need = jobFeatures(KIND, { steps });
+    if (p.targetDeviceId && need.length) {
+      const [d] = await tx
+        .select({ name: devices.name, capabilities: devices.capabilities })
+        .from(devices)
+        .where(and(eq(devices.tenantId, ctx.tenantId), eq(devices.id, p.targetDeviceId)));
+      const lacks = d ? need.filter((f) => !d.capabilities.includes(f)) : [];
+      if (d && lacks.length)
+        throw new ConflictException({
+          code: 'MEDIA_WORKER_OUTDATED',
+          message: `Worker trên máy “${d.name}” cần cập nhật để ${lacks.map((f) => WORKER_FEATURE_LABEL[f]).join(', ')}`,
+        });
+    }
+    const id = uuidv7();
+    await tx.insert(contentEditPlans).values({
+      id,
+      tenantId: ctx.tenantId,
+      assetId,
+      folderId: p.folderId,
+      title: p.title.slice(0, 120),
+      recipe: p.recipe,
+      steps,
+      format,
+      status: 'previewing',
+      targetDeviceId: p.targetDeviceId,
+      createdBy: ctx.userId,
+    });
+    const plan = await this.queue(tx, ctx, await this.row(tx, ctx, id), asset.title, true);
+    await this.log(tx, ctx, 'content.edit_plan.created', plan, {
+      assetId,
+      recipe: plan.recipe,
+      skills: steps.map((s) => s.skill),
+      format,
+      previewJobId: plan.previewJobId,
+      ...more,
+    });
+    return (await this.responses(tx, ctx, [plan]))[0]!;
   }
 
   /**
