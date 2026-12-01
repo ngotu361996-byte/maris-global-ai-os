@@ -246,6 +246,78 @@ export function editVariantSteps(
   return last?.skill === 'img.layout' ? [...steps.slice(0, -1), resize, last] : [...steps, resize];
 }
 
+// ---------------------------------------------------------------- image editing by a cloud AI
+
+/**
+ * Editing an image by a description (Sprint 72, skill img.edit_prompt, provider capability
+ * image.edit): the image and the words go to the company's OpenAI provider, which draws a new
+ * image. It costs money for each image, so it goes through the Cost Governor and is recorded with
+ * the other AI calls. The result is a new item in draft, tagged as made by AI.
+ */
+export const IMAGE_EDIT_MODELS = ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'] as const;
+export type ImageEditModel = (typeof IMAGE_EDIT_MODELS)[number];
+export const IMAGE_EDIT_MODEL_LABEL: Record<ImageEditModel, string> = {
+  'gpt-image-2.6-flare': 'Nhanh (dùng hằng ngày)',
+  'gpt-image-2.6-sunburst': 'Kỹ (sửa chính xác hơn)',
+};
+export const IMAGE_EDIT_QUALITIES = ['low', 'medium', 'high'] as const;
+export type ImageEditQuality = (typeof IMAGE_EDIT_QUALITIES)[number];
+export const IMAGE_EDIT_QUALITY_LABEL: Record<ImageEditQuality, string> = {
+  low: 'Thấp (rẻ nhất, để thử)',
+  medium: 'Vừa',
+  high: 'Cao (đắt nhất)',
+};
+export const IMAGE_EDIT_SIZES = ['auto', '1024x1024', '1024x1536', '1536x1024'] as const;
+export type ImageEditSize = (typeof IMAGE_EDIT_SIZES)[number];
+export const IMAGE_EDIT_SIZE_LABEL: Record<ImageEditSize, string> = {
+  auto: 'Theo ảnh gốc',
+  '1024x1024': 'Vuông 1024×1024',
+  '1024x1536': 'Dọc 1024×1536',
+  '1536x1024': 'Ngang 1536×1024',
+};
+export const IMAGE_EDIT_LIMITS = {
+  promptMax: 2000,
+  /** Largest source image sent to the provider (it is sent inside the request). */
+  maxInputMb: 10,
+  timeoutSec: 240,
+  /** Prices used to record what an edit cost, in USD per million tokens. */
+  usdPerMillion: { textIn: 5, imageIn: 8, imageOut: 30 },
+} as const;
+/** The tag on every item an AI drew. */
+export const AI_IMAGE_TAG = 'ai-image';
+export const imageEditSchema = z
+  .object({
+    /** What to change, in words. */
+    prompt: z.string().trim().min(3, 'Hãy mô tả cần sửa gì').max(IMAGE_EDIT_LIMITS.promptMax),
+    model: z.enum(IMAGE_EDIT_MODELS).default('gpt-image-2.6-flare'),
+    quality: z.enum(IMAGE_EDIT_QUALITIES).default('medium'),
+    size: z.enum(IMAGE_EDIT_SIZES).default('auto'),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type ImageEditInput = z.input<typeof imageEditSchema>;
+/** What the provider says an edit used. */
+export interface ImageEditUsage {
+  textIn: number;
+  imageIn: number;
+  imageOut: number;
+}
+export function imageEditCostUsd(u: ImageEditUsage): number {
+  const p = IMAGE_EDIT_LIMITS.usdPerMillion;
+  return Math.round(u.textIn * p.textIn + u.imageIn * p.imageIn + u.imageOut * p.imageOut) / 1_000_000;
+}
+export interface ImageEditResponse {
+  itemId: string;
+  title: string;
+  model: ImageEditModel;
+  quality: ImageEditQuality;
+  width: number | null;
+  height: number | null;
+  /** From the tokens the provider reports; null when it reported none. */
+  costUsd: number | null;
+}
+
 export const decideEditPlanSchema = z.object({ note: z.string().trim().max(2000).default('') }).strict();
 export type DecideEditPlan = z.input<typeof decideEditPlanSchema>;
 

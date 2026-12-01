@@ -3,6 +3,10 @@ import type { AddressInfo } from 'node:net';
 
 export type FakeMode = 'ok' | '500' | '401' | '400' | 'slow' | 'midfail';
 
+/** A PNG header that says 1024×1536. */
+const FAKE_PNG_HEX =
+  '89504e470d0a1a0a0000000d49484452000004000000060008060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082';
+
 export interface FakeRequest {
   path: string;
   headers: IncomingMessage['headers'];
@@ -18,6 +22,8 @@ export class FakeAi {
   readonly modes: Record<string, FakeMode> = {};
   /** When set and it returns text, OpenAI-compatible requests stream that text instead of "Xin chào". */
   reply?: (body: any) => string | null;
+  /** When set and it returns an object, the image edit endpoint answers with it. */
+  imageReply?: (body: any) => object | null;
   private server!: Server;
   private sockets = new Set<import('node:net').Socket>();
   baseUrl = '';
@@ -63,6 +69,34 @@ export class FakeAi {
       return;
     }
 
+    if (path.endsWith('/images/edits')) {
+      // OpenAI image edit: a small PNG (its tail carries the prompt, so each edit is its own file)
+      // and the tokens the call used. `imageReply` may replace the whole answer.
+      const body = this.requests.at(-1)!.body;
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        JSON.stringify(
+          this.imageReply?.(body) ?? {
+            created: 1,
+            data: [
+              {
+                b64_json: Buffer.concat([
+                  Buffer.from(FAKE_PNG_HEX, 'hex'),
+                  Buffer.from(String(body?.prompt ?? '')),
+                ]).toString('base64'),
+              },
+            ],
+            usage: {
+              input_tokens: 1100,
+              input_tokens_details: { image_tokens: 1000, text_tokens: 100 },
+              output_tokens: 4000,
+              total_tokens: 5100,
+            },
+          },
+        ),
+      );
+      return;
+    }
     if (path.endsWith('/audio/speech') && this.requests.at(-1)!.body?.response_format === 'pcm') {
       // Raw sound (24 kHz, 16-bit, mono): 0.1 s of silence, a tone of 0.05 s for each letter of
       // the text, 0.1 s of silence.
