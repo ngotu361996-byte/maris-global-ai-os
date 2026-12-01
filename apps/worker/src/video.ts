@@ -836,6 +836,262 @@ export interface VideoPlan {
   durationSec: number;
 }
 
+// ------------------------------------------------------------------------------ smart reframe
+
+/**
+ * Smart reframe (Sprint 68, skill vid.smart_reframe): when a video is cropped to fill a frame of
+ * another shape, the crop follows the subject instead of staying in the middle. The subject is
+ * found without any AI model, from small grey frames: where the picture moves, and, in a still
+ * picture, where it has the most detail. The frame then moves like a calm camera: it stays put
+ * until the subject has clearly left its middle, then glides there.
+ */
+export const REFRAME = {
+  /** The size of the frames looked at, whatever the shape of the video. */
+  width: 64,
+  height: 36,
+  fps: 4,
+  maxFrames: 4000,
+  /** A change smaller than this between two frames is noise of the compression, not movement. */
+  noise: 8,
+  /** Mean change between two frames above which the video has cut to another shot. */
+  cutLevel: 40,
+  /** Movement is gathered over this long on each side of a frame. */
+  poolSec: 0.75,
+  /** How much detail counts beside movement. */
+  detail: 0.03,
+  /** The frame stays until the subject is this far (of the room to move) from where it looks. */
+  dead: 0.15,
+  /** How long the frame takes to glide to a new place. */
+  moveSec: 0.8,
+  /** More moves than this make the FFmpeg command too long; the frame is then made calmer. */
+  maxMoves: 120,
+} as const;
+
+/** How many frames a second are looked at: fewer for a long video. */
+export function reframeFps(lengthSec: number): number {
+  return Math.min(REFRAME.fps, Math.max(0.25, REFRAME.maxFrames / Math.max(lengthSec, 1)));
+}
+
+/** FFmpeg arguments that write the cut as small grey frames to stdout. */
+export function reframeFrameArgs(
+  source: string,
+  cut: { start: number; length: number },
+  fps: number,
+): string[] {
+  return [
+    '-hide_banner',
+    '-nostdin',
+    '-v',
+    'error',
+    '-ss',
+    String(cut.start),
+    '-t',
+    String(cut.length),
+    '-i',
+    source,
+    '-an',
+    '-vf',
+    `fps=${fps.toFixed(4)},scale=${REFRAME.width}:${REFRAME.height}:flags=area,format=gray`,
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'gray',
+    'pipe:1',
+  ];
+}
+
+/** What the frames say about the subject: for every frame, how much each cell matters. */
+export interface ReframeScan {
+  fps: number;
+  /** One map of REFRAME.width × REFRAME.height weights per frame. */
+  maps: Float32Array[];
+  /** Frames at which the video cuts to another shot. */
+  cuts: boolean[];
+}
+
+/** Reads the grey frames: movement (pooled over time, within a shot) plus detail. */
+export function scanReframe(frames: Buffer, fps: number): ReframeScan {
+  const W = REFRAME.width;
+  const H = REFRAME.height;
+  const size = W * H;
+  const n = Math.floor(frames.length / size);
+  const motion: Float32Array[] = [];
+  const detail: Float32Array[] = [];
+  const cuts: boolean[] = [];
+  for (let k = 0; k < n; k++) {
+    const cur = frames.subarray(k * size, (k + 1) * size);
+    const m = new Float32Array(size);
+    const d = new Float32Array(size);
+    let changed = 0;
+    if (k > 0) {
+      const prev = frames.subarray((k - 1) * size, k * size);
+      for (let i = 0; i < size; i++) {
+        const diff = Math.abs(cur[i]! - prev[i]!);
+        changed += diff;
+        m[i] = Math.max(0, diff - REFRAME.noise);
+      }
+    }
+    const cut = k > 0 && changed / size > REFRAME.cutLevel;
+    if (cut) m.fill(0);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        const dx = x + 1 < W ? Math.abs(cur[i]! - cur[i + 1]!) : 0;
+        const dy = y + 1 < H ? Math.abs(cur[i]! - cur[i + W]!) : 0;
+        d[i] = dx + dy;
+      }
+    motion.push(m);
+    detail.push(d);
+    cuts.push(cut);
+  }
+  const pool = Math.max(1, Math.round(REFRAME.poolSec * fps));
+  const maps: Float32Array[] = [];
+  for (let k = 0; k < n; k++) {
+    const map = new Float32Array(size);
+    // Only frames of the same shot are gathered (the first frame of a shot holds no movement).
+    let from = k;
+    while (from > 0 && k - from < pool && !cuts[from]) from--;
+    let to = k;
+    while (to + 1 < n && to - k < pool && !cuts[to + 1]) to++;
+    for (let j = from; j <= to; j++) {
+      const m = motion[j]!;
+      for (let i = 0; i < size; i++) map[i] = map[i]! + m[i]!;
+    }
+    const d = detail[k]!;
+    const count = to - from + 1;
+    for (let i = 0; i < size; i++) map[i] = map[i]! / count + REFRAME.detail * d[i]!;
+    maps.push(map);
+  }
+  return { fps, maps, cuts };
+}
+
+/** A place of the frame at a time of the cut: 0 is the left (or top) end, 1 the right (or bottom). */
+export interface ReframePoint {
+  t: number;
+  at: number;
+}
+
+/**
+ * Where a frame that shows `shown` (0–1) of the picture along one axis should be over time: the
+ * place that holds the most of what matters, followed calmly. Between two points the frame glides
+ * in a straight line; before the first and after the last it stays.
+ */
+export function reframePath(
+  scan: ReframeScan,
+  axis: 'x' | 'y',
+  shown: number,
+  dead: number = REFRAME.dead,
+): ReframePoint[] {
+  const W = REFRAME.width;
+  const H = REFRAME.height;
+  const len = axis === 'x' ? W : H;
+  const win = Math.max(1, Math.min(len, Math.round(len * shown)));
+  const room = len - win;
+  if (room <= 0 || scan.maps.length === 0) return [{ t: 0, at: 0.5 }];
+  const wanted = scan.maps.map((map) => {
+    const line = new Float64Array(len);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) line[axis === 'x' ? x : y]! += map[y * W + x]!;
+    let sum = 0;
+    for (let i = 0; i < win; i++) sum += line[i]!;
+    let best = -1;
+    let bestAt = room / 2;
+    for (let s = 0; s <= room; s++) {
+      if (s > 0) sum += line[s + win - 1]! - line[s - 1]!;
+      // Of two places as good as each other, the one nearer the middle wins.
+      const score = sum * (1 - 0.1 * Math.abs(s / room - 0.5));
+      if (score > best + 1e-9) {
+        best = score;
+        bestAt = s;
+      }
+    }
+    if (best <= 0) return 0.5;
+    // The frame is then put with what it holds in its middle, as far as the picture allows.
+    let weight = 0;
+    let moment = 0;
+    for (let i = bestAt; i < bestAt + win; i++) {
+      weight += line[i]!;
+      moment += line[i]! * (i + 0.5);
+    }
+    const middle = weight > 0 ? moment / weight : bestAt + win / 2;
+    return Math.min(room, Math.max(0, middle - win / 2)) / room;
+  });
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  const points: ReframePoint[] = [{ t: 0, at: round(wanted[0]!) }];
+  let at = wanted[0]!;
+  let busyUntil = 0;
+  for (let k = 1; k < wanted.length; k++) {
+    const t = k / scan.fps;
+    if (scan.cuts[k]) {
+      // Another shot: the frame is there at once.
+      points.push({ t: round(t - 0.001), at: round(at) }, { t: round(t), at: round(wanted[k]!) });
+      at = wanted[k]!;
+      busyUntil = t;
+    } else if (t >= busyUntil && Math.abs(wanted[k]! - at) > dead) {
+      // It glides to where the subject will be when it gets there (within the same shot).
+      let ahead = k;
+      const last = Math.min(wanted.length - 1, k + Math.round(REFRAME.moveSec * scan.fps));
+      while (ahead < last && !scan.cuts[ahead + 1]) ahead++;
+      points.push({ t: round(t), at: round(at) }, { t: round(t + REFRAME.moveSec), at: round(wanted[ahead]!) });
+      at = wanted[ahead]!;
+      busyUntil = t + REFRAME.moveSec;
+    }
+  }
+  if (points.length / 2 > REFRAME.maxMoves && dead < 0.9) return reframePath(scan, axis, shown, dead + 0.1);
+  return points;
+}
+
+/** The path as it is once only `parts` of the cut are kept, laid end to end. */
+export function reframeThroughParts(path: readonly ReframePoint[], parts: readonly Part[]): ReframePoint[] {
+  const at = (t: number) => {
+    let i = 0;
+    while (i + 1 < path.length && path[i + 1]!.t <= t) i++;
+    const a = path[i]!;
+    const b = path[i + 1];
+    if (!b || t <= a.t) return a.at;
+    return a.at + ((b.at - a.at) * (t - a.t)) / Math.max(b.t - a.t, 1e-6);
+  };
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  const out: ReframePoint[] = [];
+  let offset = 0;
+  for (const p of parts) {
+    out.push({ t: round(offset), at: round(at(p.start)) });
+    for (const q of path)
+      if (q.t > p.start && q.t < p.end) out.push({ t: round(offset + q.t - p.start), at: q.at });
+    offset += p.end - p.start;
+    out.push({ t: round(offset - 0.001), at: round(at(p.end)) });
+  }
+  return out;
+}
+
+/** The path as an FFmpeg expression of `t` giving 0–1: the first place plus every glide so far. */
+export function reframeExpr(path: readonly ReframePoint[]): string {
+  const terms = [String(path[0]?.at ?? 0.5)];
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i]!;
+    const b = path[i + 1]!;
+    const by = Math.round((b.at - a.at) * 1000) / 1000;
+    if (by === 0) continue;
+    const dur = Math.max(0.001, Math.round((b.t - a.t) * 1000) / 1000);
+    terms.push(`${by < 0 ? '-' : '+'}${Math.abs(by)}*clip((t-${a.t})/${dur},0,1)`);
+  }
+  return terms.join('');
+}
+
+/**
+ * How much of the source picture a frame of this size shows along each axis when the picture is
+ * cropped to fill it; null when the shapes are (nearly) the same and there is nowhere to move.
+ */
+export function reframeShown(
+  probe: Pick<Probe, 'width' | 'height'>,
+  frame: { width: number; height: number },
+): { axis: 'x' | 'y'; shown: number } | null {
+  const src = probe.width / probe.height;
+  const out = frame.width / frame.height;
+  if (Math.abs(src / out - 1) < 0.02) return null;
+  return src > out ? { axis: 'x', shown: out / src } : { axis: 'y', shown: src / out };
+}
+
 /**
  * Filters that hide areas of the source picture (Sprint 54): each area in percent of the frame as
  * shown, blurred (cropped, box-blurred, laid back) or filled with a colour. Returns the graph
@@ -895,6 +1151,11 @@ export function videoArgs(o: {
   parts?: readonly Part[] | null;
   /** Steady the picture (Sprint 65) from STABILIZE_FILE, which the first pass left in the working folder. */
   stabilize?: boolean;
+  /**
+   * Where the crop is over the time of the output (Sprint 68), along the axis the frame has room
+   * to move on; without it the crop stays in the middle.
+   */
+  reframe?: { axis: 'x' | 'y'; path: readonly ReframePoint[] } | null;
   out: string;
   preset: VideoPreset;
   probe: Probe;
@@ -919,7 +1180,14 @@ export function videoArgs(o: {
   if (look !== 'none') chain.push(COLOR_FILTER[look]);
   if (o.preset === 'original') chain.push(`scale=${W}:${H}`);
   else if (input.fit === 'cover')
-    chain.push(`scale=${W}:${H}:force_original_aspect_ratio=increase`, `crop=${W}:${H}`);
+    chain.push(
+      `scale=${W}:${H}:force_original_aspect_ratio=increase`,
+      o.reframe
+        ? o.reframe.axis === 'x'
+          ? `crop=${W}:${H}:x='(iw-ow)*(${reframeExpr(o.reframe.path)})':y=(ih-oh)/2`
+          : `crop=${W}:${H}:x=(iw-ow)/2:y='(ih-oh)*(${reframeExpr(o.reframe.path)})'`
+        : `crop=${W}:${H}`,
+    );
   else
     chain.push(
       `scale=${W}:${H}:force_original_aspect_ratio=decrease`,

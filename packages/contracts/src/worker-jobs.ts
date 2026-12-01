@@ -455,6 +455,11 @@ export const mediaVideoObject = z
     stabilize: z.boolean().default(false),
     /** A look for the colours (Sprint 65). */
     color: z.enum(VIDEO_COLORS).default('none'),
+    /**
+     * Smart reframe (Sprint 68): when the picture is cropped to fill a frame of another shape,
+     * the crop follows the subject instead of staying in the middle.
+     */
+    reframe: z.boolean().default(false),
   })
   .strict();
 /**
@@ -789,6 +794,7 @@ export const WORKER_FEATURES = [
   'media.video.silence_cut_voice',
   'media.video.stabilize',
   'media.video.color',
+  'media.video.reframe',
   'media.assemble.transition',
   'media.assemble.texts',
   'media.assemble.voice',
@@ -803,6 +809,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.silence_cut_voice': 'cắt khoảng lặng khi có giọng đọc',
   'media.video.stabilize': 'chống rung cho video (cần FFmpeg bản đầy đủ, có vid.stab)',
   'media.video.color': 'chỉnh màu video',
+  'media.video.reframe': 'cho khung hình bám theo chủ thể',
   'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
@@ -845,6 +852,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   }
   if (i.stabilize === true) need.push('media.video.stabilize');
   if (typeof i.color === 'string' && i.color !== 'none') need.push('media.video.color');
+  if (i.reframe === true) need.push('media.video.reframe');
   return need;
 }
 
@@ -881,6 +889,7 @@ export function jobInputFor(
   if (!capabilities.includes('media.video.silence_cut')) delete out.cutSilence;
   if (!capabilities.includes('media.video.stabilize')) delete out.stabilize;
   if (!capabilities.includes('media.video.color')) delete out.color;
+  if (!capabilities.includes('media.video.reframe')) delete out.reframe;
   if (!capabilities.includes('media.video.subtitles')) {
     delete out.subtitleId;
     delete out.subtitleStyle;

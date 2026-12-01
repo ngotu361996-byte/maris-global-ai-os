@@ -108,6 +108,11 @@ và được phóng to một chút để giấu mép, việc chạy lâu hơn kh
 hơn (cho video thiếu sáng) hoặc đen trắng. Chống rung cần FFmpeg bản đầy đủ (`winget install --id Gyan.FFmpeg -e`); máy không có thì
 việc chờ và danh sách ghi rõ lý do.
 
+**Khung hình bám theo chủ thể**: khi đổi video ngang thành dọc (hoặc vuông) với cách đưa vào khung là cắt cho vừa, đánh dấu
+**Khung hình bám theo chủ thể** trong **Xử lý video**. Phần hình được giữ lại sẽ đi theo nơi có chuyển động (người đang đi, tay đang
+cầm sản phẩm) thay vì luôn ở giữa; khung đứng yên khi chủ thể đứng yên và lướt nhẹ khi chủ thể đi xa. Tính năng này không dùng AI
+nhận dạng người nên có thể chưa đúng khi nền chuyển động nhiều hoặc có hai người ở hai phía: xem lại video trước khi dùng.
+
 **Thêm đoạn bằng cách chọn cảnh**: trong khung dựng video, ở phần **Thêm đoạn bằng cách chọn cảnh**, chọn một video (bấm
 **Chia cảnh** nếu video chưa được chia), bấm cảnh muốn lấy (bấm thêm một cảnh khác để lấy liền từ cảnh này đến cảnh kia) rồi bấm
 **+ Thêm thành đoạn**. Đoạn mới có sẵn "Từ" và "Đến", vẫn sửa tay được. Làm lại để thêm đoạn kế tiếp.
