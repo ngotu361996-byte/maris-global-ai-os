@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VisualCheckResponse } from './media-ai';
 import {
   ASSEMBLE_LIMITS,
   endAfterStart,
@@ -435,6 +436,8 @@ export interface ItemDetailResponse extends ItemResponse {
   approvalBlockers: string[];
   /** The automatic quality checks of the current version. */
   qa: QaReport | null;
+  /** What an AI found comparing the current version with its source image; null when not asked. */
+  visualCheck: VisualCheckResponse | null;
   /** AI writing runs for this item, newest first. */
   generations: GenerationResponse[];
   /** Items made from this one in other languages, markets or platforms. */

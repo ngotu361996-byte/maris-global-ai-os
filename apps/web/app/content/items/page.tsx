@@ -27,6 +27,7 @@ import { useMe } from '@/lib/useMe';
 import { AiWriter } from './AiWriter';
 import { MetaPublish } from './MetaPublish';
 import { QaBadge, QaPanel } from './QaPanel';
+import { VisualCheck } from './VisualCheck';
 import { VoiceOver } from './VoiceOver';
 import { TiktokPublish } from './TiktokPublish';
 import { YoutubePublish } from './YoutubePublish';
@@ -562,6 +563,13 @@ function ItemsPage() {
             <Notice kind="error">Chưa duyệt được: {detail.approvalBlockers.join('; ')}.</Notice>
           )}
           {detail.qa && <QaPanel qa={detail.qa} />}
+          {detail.status !== 'archived' && (
+            <VisualCheck
+              detail={detail}
+              busy={busy}
+              onRun={() => act('visual-check', undefined, 'AI đã so xong với ảnh gốc.')}
+            />
+          )}
           {(detail.status === 'approved' || detail.status === 'published') && (
             <>
               <MetaPublish key={`${detail.id}:${detail.currentVersion}`} detail={detail} />

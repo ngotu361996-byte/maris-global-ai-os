@@ -547,3 +547,94 @@ export interface ImageRelightResponse extends ImageEditResponse {
   light: ImageLight;
   from: ImageLightFrom;
 }
+
+/**
+ * Comparing an image item with the image it was made from (Sprint 76, skill qa.visual): an AI that
+ * looks at pictures is shown both and lists what changed that a reviewer must see: the product,
+ * text, logos, people, drawing faults. Its findings are warnings beside the automatic quality
+ * checks; a person still decides.
+ */
+export const VISUAL_VERDICTS = ['same', 'minor', 'changed'] as const;
+export type VisualVerdict = (typeof VISUAL_VERDICTS)[number];
+export const VISUAL_VERDICT_LABEL: Record<VisualVerdict, string> = {
+  same: 'Giống ảnh gốc ở những chỗ cần giữ',
+  minor: 'Có khác biệt nhỏ',
+  changed: 'Có thay đổi cần xem kỹ',
+};
+export const VISUAL_FINDING_KINDS = ['product', 'text', 'logo', 'person', 'artifact', 'other'] as const;
+export type VisualFindingKind = (typeof VISUAL_FINDING_KINDS)[number];
+export const VISUAL_FINDING_LABEL: Record<VisualFindingKind, string> = {
+  product: 'Sản phẩm',
+  text: 'Chữ',
+  logo: 'Logo',
+  person: 'Người',
+  artifact: 'Lỗi hình',
+  other: 'Khác',
+};
+export const VISUAL_CHECK_LIMITS = {
+  /** Largest image sent to the AI, each of the two. */
+  maxImageMb: 10,
+  maxFindings: 10,
+  noteMax: 300,
+  summaryMax: 500,
+  timeoutSec: 120,
+} as const;
+export interface VisualFinding {
+  kind: VisualFindingKind;
+  note: string;
+}
+export interface VisualCheckResponse {
+  /** The version of the item that was compared. */
+  version: number;
+  sourceAssetId: string;
+  verdict: VisualVerdict;
+  findings: VisualFinding[];
+  summary: string;
+  model: string;
+  checkedAt: string;
+}
+/** What the AI is told when it compares an image with its source. */
+export const VISUAL_CHECK_RULES =
+  'Bạn là người kiểm định hình ảnh quảng cáo. Bạn nhận hai ảnh: ảnh thứ nhất là ẢNH GỐC, ảnh thứ hai là ẢNH MỚI được làm ra từ ảnh gốc (có thể do AI vẽ lại). Hãy so hai ảnh và chỉ nêu những khác biệt mà người duyệt cần biết trước khi đăng: sản phẩm bị đổi hình dáng, màu, chất liệu, chi tiết hoặc số lượng; chữ, số, giá bị đổi, sai chính tả, mất dấu tiếng Việt hoặc bị méo; logo, nhãn hiệu bị đổi, mất hoặc xuất hiện logo lạ; người hoặc khuôn mặt bị thêm, bớt hoặc biến dạng; lỗi hình do AI (tay thừa ngón, vật méo, vệt nhòe, mép cắt lộ). Chỉ nêu điều nhìn thấy rõ, không đoán. Thay đổi đúng theo ghi chú của người làm (ví dụ đổi nền, đổi ánh sáng, dịch chữ, xóa vật thừa) không phải là lỗi, không cần nêu. Viết tiếng Việt, mỗi ý một câu ngắn nói rõ ở đâu trong ảnh. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+/** The request sent with the two images. */
+export function visualCheckPrompt(note: string): string {
+  return `${note ? `Ghi chú của người làm về ảnh mới: ${note.slice(0, 600)}\n` : ''}Trả lời đúng dạng: {"verdict": "same" | "minor" | "changed", "findings": [{"kind": "product" | "text" | "logo" | "person" | "artifact" | "other", "note": "khác biệt ở đâu"}], "summary": "một câu kết luận"}. "same": không có khác biệt nào cần nêu, "findings" để rỗng. "minor": chỉ khác biệt nhỏ, khó nhận ra. "changed": có khác biệt người xem nhận ra. Tối đa ${VISUAL_CHECK_LIMITS.maxFindings} ý, ý quan trọng nhất trước.`;
+}
+/**
+ * The AI's answer as findings: the first JSON object in it. Throws with a reason a person can read
+ * when the answer cannot be used.
+ */
+export function parseVisualCheck(answer: string): {
+  verdict: VisualVerdict;
+  findings: VisualFinding[];
+  summary: string;
+} {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const o = raw as { verdict?: unknown; findings?: unknown; summary?: unknown };
+  if (!VISUAL_VERDICTS.includes(o.verdict as VisualVerdict))
+    throw new Error('AI không cho biết kết luận');
+  if (!Array.isArray(o.findings)) throw new Error('AI không trả về danh sách khác biệt');
+  const tidy = (t: unknown, max: number) =>
+    typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+  const findings = (o.findings as { kind?: unknown; note?: unknown }[])
+    .map((f) => ({
+      kind: VISUAL_FINDING_KINDS.includes(f?.kind as VisualFindingKind)
+        ? (f.kind as VisualFindingKind)
+        : ('other' as const),
+      note: tidy(f?.note, VISUAL_CHECK_LIMITS.noteMax),
+    }))
+    .filter((f) => f.note)
+    .slice(0, VISUAL_CHECK_LIMITS.maxFindings);
+  let verdict = o.verdict as VisualVerdict;
+  // An answer that says "same" and lists differences is read as the differences say.
+  if (verdict === 'same' && findings.length) verdict = 'minor';
+  return { verdict, findings, summary: tidy(o.summary, VISUAL_CHECK_LIMITS.summaryMax) };
+}

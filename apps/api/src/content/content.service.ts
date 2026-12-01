@@ -48,6 +48,7 @@ import {
   type ItemResponse,
   type ItemStatus,
   type QaReport,
+  type VisualFinding,
   type Publish,
   type Review,
   type RightsStatus,
@@ -67,7 +68,7 @@ import { DbService, type Tx } from '../db/db.service';
 import { FileTooLargeError, LocalFileStorage, type StagedFile } from '../files/file-storage';
 import { cleanFileName, detectType, type DetectedType } from '../files/file-type';
 import { mediaInfo, type MediaInfo } from '../files/media-info';
-import { qaReport } from './content-qa';
+import { qaReport, withVisualFindings } from './content-qa';
 
 const {
   contentFolders,
@@ -75,6 +76,7 @@ const {
   contentItems,
   contentItemVersions,
   contentGenerations,
+  contentVisualChecks,
   users,
   aiSkills,
   aiTasks,
@@ -83,6 +85,7 @@ const {
 type AssetRow = typeof contentAssets.$inferSelect;
 type ItemRow = typeof contentItems.$inferSelect;
 type VersionRow = typeof contentItemVersions.$inferSelect;
+type VisualRow = typeof contentVisualChecks.$inferSelect;
 type GenerationRow = typeof contentGenerations.$inferSelect;
 export type { ItemRow, AssetRow };
 
@@ -703,7 +706,11 @@ export class ContentService {
       if (item.status !== 'draft' && item.status !== 'rejected')
         throw badState(`Không thể chuyển từ “${item.status}” sang “in_review”`);
       if (item.currentVersion < 1) throw badState('Chưa có phiên bản nào để duyệt');
-      const qa = qaOf(item, await this.currentVersionRow(tx, item));
+      const qa = qaOf(
+        item,
+        await this.currentVersionRow(tx, item),
+        await this.visualRow(tx, item),
+      );
       const errors = qa?.checks.filter((c) => c.level === 'error') ?? [];
       if (errors.length > 0)
         throw new ConflictException({
@@ -728,7 +735,11 @@ export class ContentService {
       const item = await this.item(tx, ctx, id, true);
       if (item.status !== 'in_review') throw badState('Chỉ duyệt được nội dung đang chờ duyệt');
       const blockers = await this.blockers(tx, ctx, item);
-      const qa = qaOf(item, await this.currentVersionRow(tx, item));
+      const qa = qaOf(
+        item,
+        await this.currentVersionRow(tx, item),
+        await this.visualRow(tx, item),
+      );
       if (blockers.length > 0)
         throw new ConflictException({
           code: 'CONTENT_RIGHTS_BLOCKED',
@@ -1010,6 +1021,27 @@ export class ContentService {
       });
   }
 
+  /** What an AI found comparing the current version with its source image, when it was asked. */
+  private async visualRow(tx: Tx, item: ItemRow): Promise<VisualRow | undefined> {
+    if (item.kind !== 'image' || item.currentVersion < 1) return undefined;
+    const [row] = await tx
+      .select()
+      .from(contentVisualChecks)
+      .where(
+        and(
+          eq(contentVisualChecks.itemId, item.id),
+          eq(contentVisualChecks.version, item.currentVersion),
+        ),
+      );
+    return row;
+  }
+
+  /** An item and its current version, for a service that works on the item's file. */
+  async itemWithVersion(tx: Tx, ctx: Ctx, id: string) {
+    const item = await this.item(tx, ctx, id);
+    return { item, version: await this.currentVersionRow(tx, item) };
+  }
+
   private async currentVersionRow(tx: Tx, item: ItemRow): Promise<VersionRow | undefined> {
     if (item.currentVersion < 1) return undefined;
     const [v] = await tx
@@ -1070,6 +1102,7 @@ export class ContentService {
   }
 
   private async detail(tx: Tx, ctx: Ctx, item: ItemRow): Promise<ItemDetailResponse> {
+    const visual = await this.visualRow(tx, item);
     const versions = await tx
       .select()
       .from(contentItemVersions)
@@ -1140,7 +1173,19 @@ export class ContentService {
       qa: qaOf(
         item,
         versions.find((v) => v.version === item.currentVersion),
+        visual,
       ),
+      visualCheck: visual
+        ? {
+            version: visual.version,
+            sourceAssetId: visual.sourceAssetId,
+            verdict: visual.verdict,
+            findings: visual.findings as VisualFinding[],
+            summary: visual.summary,
+            model: visual.model,
+            checkedAt: visual.updatedAt.toISOString(),
+          }
+        : null,
     };
   }
 
@@ -1379,9 +1424,9 @@ function versionResponse(
 }
 
 /** The quality checks of an item's current version, or null when it has none. */
-function qaOf(item: ItemRow, v: VersionRow | undefined): QaReport | null {
+function qaOf(item: ItemRow, v: VersionRow | undefined, visual?: VisualRow): QaReport | null {
   if (!v) return null;
-  return qaReport({
+  const report = qaReport({
     kind: item.kind,
     platform: item.platform,
     language: item.language,
@@ -1392,6 +1437,9 @@ function qaOf(item: ItemRow, v: VersionRow | undefined): QaReport | null {
     height: v.mediaHeight,
     durationMs: v.durationMs,
   });
+  return visual && visual.version === v.version
+    ? withVisualFindings(report, visual.findings as VisualFinding[])
+    : report;
 }
 
 /** What the audit log keeps of a quality check: the result and the codes found. */

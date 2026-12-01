@@ -1068,6 +1068,28 @@ export const contentSceneNotes = content.table('scene_notes', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+export type VisualVerdict = 'same' | 'minor' | 'changed';
+
+/** What an AI found when it compared an image item with its source (Sprint 76). */
+export const contentVisualChecks = content.table(
+  'visual_checks',
+  {
+    itemId: uuid('item_id').notNull(),
+    version: integer('version').notNull(),
+    tenantId: uuid('tenant_id').notNull(),
+    sourceAssetId: uuid('source_asset_id').notNull(),
+    verdict: text('verdict').$type<VisualVerdict>().notNull(),
+    findings: jsonb('findings').$type<{ kind: string; note: string }[]>().notNull(),
+    summary: text('summary').notNull(),
+    providerId: uuid('provider_id'),
+    model: text('model').notNull(),
+    createdBy: uuid('created_by').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.version] })],
+);
+
 export type LocalizationStatus = 'transcribing' | 'translating' | 'dubbing' | 'ready' | 'failed';
 
 /** One run that makes a video ready for another language (Sprint 60): subtitle, then voice. */

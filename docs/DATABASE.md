@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 118 bảng trong 20 schema, sau 45 migration.
+Có 119 bảng trong 20 schema, sau 46 migration.
 
 ## ads
 
@@ -66,6 +66,7 @@ Có 118 bảng trong 20 schema, sau 45 migration.
 | `media_outputs` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, job_id uuid NOT NULL, preset text NOT NULL, item_id uuid NOT NULL, created_at timestamp with time zone NOT NULL |
 | `scene_notes` | bật, ép buộc | job_id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, scenes jsonb NOT NULL, summary text NOT NULL, provider_id uuid, model text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 | `subtitles` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, title text NOT NULL, language text, source text NOT NULL, from_id uuid, status text NOT NULL, cues jsonb NOT NULL, revision integer NOT NULL, job_id uuid, task_id uuid, detected_language text, error_message text, created_by uuid NOT NULL, updated_by uuid, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
+| `visual_checks` | bật, ép buộc | item_id uuid NOT NULL, version integer NOT NULL, tenant_id uuid NOT NULL, source_asset_id uuid NOT NULL, verdict text NOT NULL, findings jsonb NOT NULL, summary text NOT NULL, provider_id uuid, model text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 
 ## crm
 
