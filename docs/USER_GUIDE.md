@@ -68,8 +68,9 @@ lại. Ảnh kết quả có cỡ của ảnh nền. Vẫn qua bản xem trướ
 
 **Thêm chữ quảng cáo**: cũng trong **Sửa ảnh bằng AI**, ở ô **Công thức** chọn *Thêm chữ quảng cáo (tiêu đề, giá, lời kêu gọi)*,
 rồi gõ **Tiêu đề** (bắt buộc), **Dòng phụ**, **Giá**, **Lời kêu gọi** (thành một nút, ví dụ "Mua ngay"). Chọn **Mẫu** (dải màu ở
-dưới, dải màu ở trên, hoặc chữ trên ảnh với phía dưới tối dần), **Cỡ ảnh** (giữ cỡ gốc hoặc cỡ của một nền tảng), **Logo** (một
-ảnh khác trong kho, không bắt buộc) và màu. Chữ được in đúng như bạn gõ, có dấu tiếng Việt; AI không vẽ chữ và không sửa ảnh.
+dưới, dải màu ở trên, hoặc chữ trên ảnh với phía dưới tối dần), **Logo** (một ảnh khác trong kho, không bắt buộc) và màu. Ở
+**Cỡ ảnh**, không tích ô nào là giữ cỡ gốc; tích từ hai cỡ trở lên (tối đa 5) thì mỗi cỡ ra một ảnh riêng, mỗi ảnh có bản xem
+trước và được duyệt riêng. Chữ được in đúng như bạn gõ, có dấu tiếng Việt; AI không vẽ chữ và không sửa ảnh.
 Vẫn qua bản xem trước và duyệt như các công thức khác.
 
 **Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm

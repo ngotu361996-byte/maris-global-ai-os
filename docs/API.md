@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 445 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 446 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -229,6 +229,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assets/:id/archive` | content.manage |  |
 | GET | `/content/assets/:id/edit-plans` | content.read |  |
 | POST | `/content/assets/:id/edit-plans` | content.manage | `recipe?`: marketplace_standard/transparent_png, `steps?`: any[], `title?`: string, `format?`: jpeg/webp/png, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
+| POST | `/content/assets/:id/edit-plans/variants` | content.manage | `steps`: any[], `presets`: feed_square/feed_portrait/story/landscape/thumbnail[], `fit?`: cover/contain, `background?`: string, `title?`: string, `format?`: jpeg/webp/png, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
 | GET | `/content/assets/:id/file` | content.read |  |
 | GET | `/content/assets/:id/find-text` | content.read |  |
 | POST | `/content/assets/:id/find-text` | content.manage | `targetDeviceId?`: uuid hoặc null |

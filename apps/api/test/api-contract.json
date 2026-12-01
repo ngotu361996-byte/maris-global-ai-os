@@ -161,6 +161,7 @@
   "POST content/assets/:id/archive content.manage",
   "GET content/assets/:id/edit-plans content.read",
   "POST content/assets/:id/edit-plans content.manage",
+  "POST content/assets/:id/edit-plans/variants content.manage",
   "GET content/assets/:id/file content.read",
   "GET content/assets/:id/analyze content.read",
   "GET content/assets/:id/find-text content.read",

@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import type { WorkerJobStatus } from './worker-jobs';
 import {
+  EDIT_PLAN_MAX_STEPS,
   editStepsSchema,
+  IMAGE_FITS,
   IMAGE_FORMATS,
+  IMAGE_PRESETS,
   type EditStep,
   type EditStepInput,
   type ImageFormat,
@@ -198,6 +201,51 @@ export const createEditPlanSchema = z
   });
 export type CreateEditPlan = z.input<typeof createEditPlanSchema>;
 
+/**
+ * Several plans from one (Sprint 71, skill img.market_variants): the same steps, once per platform
+ * size. The size is set just before the advertising layout, so its texts are drawn at each size.
+ */
+export const EDIT_VARIANT_LIMITS = { min: 2, max: 5 } as const;
+const variantPreset = z.enum(IMAGE_PRESETS).exclude(['original']);
+export type EditVariantPreset = z.output<typeof variantPreset>;
+export const editPlanVariantsSchema = z
+  .object({
+    steps: editStepsSchema,
+    presets: z
+      .array(variantPreset)
+      .min(EDIT_VARIANT_LIMITS.min, `Chọn ít nhất ${EDIT_VARIANT_LIMITS.min} cỡ ảnh`)
+      .max(EDIT_VARIANT_LIMITS.max)
+      .refine((p) => new Set(p).size === p.length, 'Mỗi cỡ ảnh chỉ chọn một lần'),
+    fit: z.enum(IMAGE_FITS).default('cover'),
+    background: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB')
+      .default('#ffffff'),
+    title: z.string().trim().min(1).max(90).optional(),
+    format: z.enum(IMAGE_FORMATS).optional(),
+    folderId: z.uuid().nullable().default(null),
+    targetDeviceId: z.uuid().nullable().default(null),
+  })
+  .strict()
+  .superRefine((v, c) => {
+    if (v.steps.some((s) => s.skill === 'img.resize_platform'))
+      c.addIssue({ code: 'custom', message: 'Bỏ bước đổi cỡ: mỗi biến thể tự có cỡ của nó', path: ['steps'] });
+    else if (v.steps.length >= EDIT_PLAN_MAX_STEPS)
+      c.addIssue({ code: 'custom', message: 'Quá nhiều bước để thêm bước đổi cỡ', path: ['steps'] });
+  });
+export type EditPlanVariants = z.input<typeof editPlanVariantsSchema>;
+/** The steps of one variant: the given steps with the platform size put before the layout, or last. */
+export function editVariantSteps(
+  steps: readonly EditStep[],
+  preset: EditVariantPreset,
+  fit: (typeof IMAGE_FITS)[number],
+  background: string,
+): EditStep[] {
+  const resize: EditStep = { skill: 'img.resize_platform', params: { preset, fit, background } };
+  const last = steps[steps.length - 1];
+  return last?.skill === 'img.layout' ? [...steps.slice(0, -1), resize, last] : [...steps, resize];
+}
+
 export const decideEditPlanSchema = z.object({ note: z.string().trim().max(2000).default('') }).strict();
 export type DecideEditPlan = z.input<typeof decideEditPlanSchema>;
 
@@ -240,6 +288,11 @@ export interface EditPlanResponse {
   decidedByName: string | null;
   decidedAt: string | null;
   decisionNote: string;
+}
+
+/** The plans made in one go, one per size. */
+export interface EditPlanVariantsResponse {
+  plans: EditPlanResponse[];
 }
 
 export interface EditPlansResponse {

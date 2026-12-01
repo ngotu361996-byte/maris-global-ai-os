@@ -6,6 +6,7 @@ import {
   EDIT_PLAN_STATUS_LABEL,
   EDIT_RECIPE_INFO,
   EDIT_RECIPES,
+  EDIT_VARIANT_LIMITS,
   IMAGE_PRESETS,
   IMAGE_PRESET_INFO,
   IMAGE_SKILL_INFO,
@@ -100,7 +101,7 @@ export function EditPlanner({
   const [bandColor, setBandColor] = useState('#111827');
   const [accent, setAccent] = useState('#f59e0b');
   const [logo, setLogo] = useState('');
-  const [adSize, setAdSize] = useState<ImagePreset | ''>('');
+  const [adSizes, setAdSizes] = useState<ImagePreset[]>([]);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -297,21 +298,6 @@ export function EditPlanner({
                   </select>
                 </label>
                 <label className="grid gap-1">
-                  Cỡ ảnh
-                  <select
-                    className={inputCls}
-                    value={adSize}
-                    onChange={(e) => setAdSize(e.target.value as ImagePreset | '')}
-                  >
-                    <option value="">Giữ cỡ ảnh gốc</option>
-                    {IMAGE_PRESETS.filter((x) => x !== 'original').map((x) => (
-                      <option key={x} value={x}>
-                        {IMAGE_PRESET_INFO[x].label} ({IMAGE_PRESET_INFO[x].width}×{IMAGE_PRESET_INFO[x].height})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="grid gap-1">
                   Logo (ảnh trong kho, không bắt buộc)
                   <select className={inputCls} value={logo} onChange={(e) => setLogo(e.target.value)}>
                     <option value="">{backdrops ? 'Không gắn logo' : 'Đang tải danh sách ảnh…'}</option>
@@ -335,6 +321,24 @@ export function EditPlanner({
                   </label>
                 </div>
               </div>
+              <fieldset className="grid gap-1">
+                <legend>Cỡ ảnh (không chọn: giữ cỡ gốc; chọn từ 2 cỡ: mỗi cỡ một ảnh, tối đa {EDIT_VARIANT_LIMITS.max})</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  {IMAGE_PRESETS.filter((x) => x !== 'original').map((x) => (
+                    <label key={x} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={adSizes.includes(x)}
+                        disabled={!adSizes.includes(x) && adSizes.length >= EDIT_VARIANT_LIMITS.max}
+                        onChange={(e) =>
+                          setAdSizes(e.target.checked ? [...adSizes, x] : adSizes.filter((y) => y !== x))
+                        }
+                      />
+                      {IMAGE_PRESET_INFO[x].label} ({IMAGE_PRESET_INFO[x].width}×{IMAGE_PRESET_INFO[x].height})
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             </>
           ) : (
             <p className="text-muted">{EDIT_RECIPE_INFO[recipe].description}</p>
@@ -344,46 +348,53 @@ export function EditPlanner({
               type="button"
               className={btnCls}
               disabled={busy || (recipe === 'scene' && !backdrop) || (recipe === 'layout' && !headline.trim())}
-              onClick={() =>
-                act(
+              onClick={() => {
+                const layout = {
+                  skill: 'img.layout',
+                  params: { template, headline, sub, price, cta, color: bandColor, accent, logoAssetId: logo || null },
+                };
+                const adTitle = `Chữ quảng cáo: ${headline.trim()}`;
+                const many = recipe === 'layout' && adSizes.length >= EDIT_VARIANT_LIMITS.min;
+                return act(
                   () =>
-                    post(
-                      `/content/assets/${asset.id}/edit-plans`,
-                      recipe === 'scene'
-                        ? {
-                            title: `Đặt lên ảnh nền: ${choices.find((b) => b.id === backdrop)?.title ?? ''}`.slice(0, 120),
-                            format: 'jpeg',
-                            steps: [
-                              { skill: 'img.remove_bg' },
-                              { skill: 'img.scene', params: { assetId: backdrop, sizePct, position, shadow } },
-                            ],
-                          }
-                        : recipe === 'layout'
-                          ? {
-                              title: `Chữ quảng cáo: ${headline.trim()}`.slice(0, 120),
-                              format: 'jpeg',
-                              steps: [
-                                ...(adSize ? [{ skill: 'img.resize_platform', params: { preset: adSize, fit: 'cover' } }] : []),
-                                {
-                                  skill: 'img.layout',
-                                  params: {
-                                    template,
-                                    headline,
-                                    sub,
-                                    price,
-                                    cta,
-                                    color: bandColor,
-                                    accent,
-                                    logoAssetId: logo || null,
-                                  },
-                                },
-                              ],
-                            }
-                          : { recipe },
-                    ),
-                  'Đã lập kế hoạch. Máy Worker sẽ làm bản xem trước nhỏ để bạn duyệt trước khi sửa ảnh thật.',
-                )
-              }
+                    many
+                      ? post(`/content/assets/${asset.id}/edit-plans/variants`, {
+                          title: adTitle.slice(0, 90),
+                          format: 'jpeg',
+                          steps: [layout],
+                          presets: adSizes,
+                          fit: 'cover',
+                        })
+                      : post(
+                          `/content/assets/${asset.id}/edit-plans`,
+                          recipe === 'scene'
+                            ? {
+                                title: `Đặt lên ảnh nền: ${choices.find((b) => b.id === backdrop)?.title ?? ''}`.slice(0, 120),
+                                format: 'jpeg',
+                                steps: [
+                                  { skill: 'img.remove_bg' },
+                                  { skill: 'img.scene', params: { assetId: backdrop, sizePct, position, shadow } },
+                                ],
+                              }
+                            : recipe === 'layout'
+                              ? {
+                                  title: adTitle.slice(0, 120),
+                                  format: 'jpeg',
+                                  steps: [
+                                    ...adSizes.map((preset) => ({
+                                      skill: 'img.resize_platform',
+                                      params: { preset, fit: 'cover' },
+                                    })),
+                                    layout,
+                                  ],
+                                }
+                              : { recipe },
+                        ),
+                  many
+                    ? `Đã lập ${adSizes.length} kế hoạch, mỗi cỡ một ảnh. Máy Worker sẽ làm bản xem trước nhỏ cho từng cái để bạn duyệt.`
+                    : 'Đã lập kế hoạch. Máy Worker sẽ làm bản xem trước nhỏ để bạn duyệt trước khi sửa ảnh thật.',
+                );
+              }}
             >
               Lập kế hoạch và xem trước
             </button>
