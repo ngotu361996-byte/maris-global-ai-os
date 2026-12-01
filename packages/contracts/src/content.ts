@@ -646,7 +646,7 @@ export interface TextSearchesResponse {
  * library laid end to end, with an audio of the library as music under them. The result is one
  * new video item in draft, traced to every video and the music it was made from.
  */
-export const assembleVideoSchema = mediaAssembleObject.extend({
+export const assembleVideoSchema = mediaAssembleObject.omit({ voiceVersion: true }).extend({
   /** Only this worker; null lets any worker that can assemble take it. */
   targetDeviceId: z.uuid().nullable().default(null),
 });
@@ -666,6 +666,8 @@ export interface AssemblyResponse {
   /** The parts, with the title of each video as it is now (null: the video is gone). */
   clips: { assetId: string; title: string | null; startSec: number; endSec: number | null }[];
   musicAssetId: string | null;
+  /** The voice-over laid over it (an audio item), if any. */
+  voiceItemId: string | null;
   transition: AssembleTransition;
   /** How many texts are printed on it. */
   texts: number;

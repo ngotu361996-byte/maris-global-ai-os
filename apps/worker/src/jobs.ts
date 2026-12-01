@@ -845,12 +845,37 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         }
         music = { file, volume: input.musicVolume };
       }
+      let voice: { file: string; volume: number } | null = null;
+      if (input.voiceItemId && input.voiceVolume > 0) {
+        ctx.report(11, 'Tải giọng đọc');
+        const file = join(dir, 'voice');
+        try {
+          await ctx.downloadTo({ itemId: input.voiceItemId }, file, maxBytes);
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_DOWNLOAD_FAILED',
+            `Không tải được giọng đọc: ${(e as Error).message}`,
+          );
+        }
+        try {
+          if (!(await probeSound(ff.ffprobe, file)).hasAudio) throw new Error('Tệp không có tiếng');
+        } catch (e) {
+          throw new JobError(
+            'MEDIA_AUDIO_INVALID',
+            `Không đọc được giọng đọc: ${(e as Error).message}`,
+          );
+        }
+        voice = { file, volume: input.voiceVolume };
+      }
       // The result's frame: the chosen one, or the first part's own.
       const size = outputSize(input.preset, probes.get(files[0]!.file)!);
       const out = join(dir, 'assembled.mp4');
       const plan = assembleArgs({
         parts,
         music,
+        voice,
+        duck: input.duckMusic,
         clipVolume: input.clipVolume,
         ...size,
         fit: input.fit,
@@ -869,7 +894,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       ctx.report(
         12,
         `Dựng ${parts.length} đoạn`,
-        `Video dựng ${size.width}×${size.height}, ${parts.length} đoạn, ${Math.round(plan.durationSec * 10) / 10} giây${music ? ', có nhạc nền' : ''}`,
+        `Video dựng ${size.width}×${size.height}, ${parts.length} đoạn, ${Math.round(plan.durationSec * 10) / 10} giây${music ? ', có nhạc nền' : ''}${voice ? ', có giọng đọc' : ''}`,
       );
       try {
         await runFfmpeg(ff.ffmpeg, plan.args, {
@@ -1165,6 +1190,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.transition',
   'media.assemble.texts',
+  'media.assemble.voice',
 ];
 
 /**

@@ -1061,6 +1061,8 @@ export function assembleTexts(
 
 /** Frames a second of an assembled video: its parts may differ, the result has one rate. */
 export const ASSEMBLE_FPS = 30;
+/** How the music gives way to a voice: pressed to about a quarter while the voice is heard. */
+const ASSEMBLE_DUCK = 'threshold=0.02:ratio=12:attack=30:release=500:makeup=1';
 const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 
 /**
@@ -1071,6 +1073,10 @@ const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts
 export function assembleArgs(o: {
   parts: readonly AssemblePart[];
   music: { file: string; volume: number } | null;
+  /** A voice-over over the whole video, cut where the video ends (Sprint 63). */
+  voice?: { file: string; volume: number } | null;
+  /** Lower the music while the voice speaks. */
+  duck?: boolean;
   clipVolume: number;
   width: number;
   height: number;
@@ -1087,6 +1093,7 @@ export function assembleArgs(o: {
   const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error'];
   for (const p of o.parts) args.push('-ss', String(p.start), '-t', String(p.length), '-i', p.file);
   if (o.music) args.push('-stream_loop', '-1', '-i', o.music.file);
+  if (o.voice) args.push('-i', o.voice.file);
   const frame =
     o.fit === 'cover'
       ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
@@ -1122,20 +1129,34 @@ export function assembleArgs(o: {
     graph.push(`${laid}concat=n=${o.parts.length}:v=1:a=1${picture}[sound]`);
   }
   if (o.texts) graph.push(`[joined]subtitles=${ASSEMBLE_TEXT_FILE}:charenc=UTF-8[v]`);
+  // The sound: the parts, then the music and the voice over them.
+  const mixed = ['[sound]'];
+  const voiceIdx = o.parts.length + (o.music ? 1 : 0);
+  const duck = !!(o.voice && o.music && o.duck);
+  if (o.voice)
+    graph.push(
+      `[${voiceIdx}:a:0]${ASSEMBLE_SOUND},volume=${o.voice.volume},apad,atrim=0:${total}${duck ? ',asplit=2[voice][key]' : '[voice]'}`,
+    );
   if (o.music) {
     const fade = Math.min(1, total / 2);
     graph.push(
-      `[${o.parts.length}:a:0]${ASSEMBLE_SOUND},volume=${o.music.volume},atrim=0:${total},afade=t=out:st=${Math.round((total - fade) * 1000) / 1000}:d=${fade}[music]`,
-      '[sound][music]amix=inputs=2:duration=first:normalize=0[a]',
+      `[${o.parts.length}:a:0]${ASSEMBLE_SOUND},volume=${o.music.volume},atrim=0:${total},afade=t=out:st=${Math.round((total - fade) * 1000) / 1000}:d=${fade}${duck ? '[loud]' : '[music]'}`,
     );
+    // While the voice speaks the music is pressed down, and comes back half a second after.
+    if (duck) graph.push(`[loud][key]sidechaincompress=${ASSEMBLE_DUCK}[music]`);
+    mixed.push('[music]');
   }
+  if (o.voice) mixed.push('[voice]');
+  const audio = mixed.length > 1 ? '[a]' : '[sound]';
+  if (mixed.length > 1)
+    graph.push(`${mixed.join('')}amix=inputs=${mixed.length}:duration=first:normalize=0[a]`);
   args.push(
     '-filter_complex',
     graph.join(';'),
     '-map',
     '[v]',
     '-map',
-    o.music ? '[a]' : '[sound]',
+    audio,
     '-c:a',
     'aac',
     '-b:a',

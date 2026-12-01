@@ -18,7 +18,7 @@ import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
 import { DbService, type Tx } from '../db/db.service';
 import { WorkerJobsService } from '../devices/worker-jobs.service';
-import { usableFile } from './content-media.service';
+import { ContentMediaService, usableFile } from './content-media.service';
 import { ContentService } from './content.service';
 
 const { contentAssets, contentItems, contentMediaOutputs, devices } = schema;
@@ -40,6 +40,7 @@ export class ContentAssembleService {
     private readonly audit: AuditService,
     private readonly content: ContentService,
     private readonly jobs: WorkerJobsService,
+    private readonly media: ContentMediaService,
   ) {}
 
   assemble(ctx: Ctx, raw: AssembleVideo): Promise<AssemblyResponse> {
@@ -69,6 +70,10 @@ export class ContentAssembleService {
         const music = await this.content.assetIn(tx, ctx, input.musicAssetId);
         usableFile(music, music.kind === 'video' ? 'video' : 'audio', 'Nhạc nền');
       }
+      // The voice-over is an audio item of the output library; its version is fixed now.
+      const voiceVersion = input.voiceItemId
+        ? (await this.media.voice(tx, ctx, input.voiceItemId)).version
+        : null;
       if (input.folderId) await this.content.folderIn(tx, ctx, input.folderId, 'output');
       const first = titles.get(input.clips[0]!.assetId)!;
       const job = await this.jobs.createIn(
@@ -77,7 +82,7 @@ export class ContentAssembleService {
         {
           kind: KIND,
           title: `Dựng video: ${input.title ?? first}`.slice(0, 120),
-          input,
+          input: { ...input, voiceVersion },
           targetDeviceId,
           maxAttempts: 2,
         },
@@ -96,6 +101,8 @@ export class ContentAssembleService {
           clips: input.clips,
           preset: input.preset,
           musicAssetId: input.musicAssetId,
+          voiceItemId: input.voiceItemId,
+          voiceVersion,
           transition: input.transition,
           texts: input.texts.map((t) => t.text),
         },
@@ -231,6 +238,7 @@ export class ContentAssembleService {
           endSec: c.endSec,
         })),
         musicAssetId: input?.musicAssetId ?? null,
+        voiceItemId: input?.voiceItemId ?? null,
         transition: input?.transition ?? 'none',
         texts: input?.texts.length ?? 0,
         waitingNote: waitingNote(j),

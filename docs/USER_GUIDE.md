@@ -103,6 +103,11 @@ gõ chữ, chọn lúc hiện (mở đầu video, cuối video làm lời kêu g
 trắng viền đen, tự xuống dòng cho vừa khung. Worker bản cũ không nhận việc có chuyển cảnh hay chữ; danh sách bên dưới sẽ ghi rõ
 "Worker cần cập nhật".
 
+**Giọng đọc trong video dựng**: ở ô **Giọng đọc** của khung dựng video, chọn một mục âm thanh trong kho thành phẩm (giọng AI đọc,
+giọng lồng tiếng theo phụ đề, hoặc tệp tự tải lên). Giọng đọc phát từ đầu video và bị cắt ở chỗ video kết thúc. Khi có cả nhạc nền,
+ô **Nhạc nền tự nhỏ lại khi có giọng đọc** (bật sẵn) làm nhạc lùi xuống lúc có tiếng nói rồi to lại sau đó. Muốn chỉ nghe giọng
+đọc thì kéo "Tiếng gốc của các đoạn" về 0.
+
 **AI mô tả các cảnh**: sau khi chia cảnh, bấm **AI mô tả các cảnh** (cần quyền dùng AI và một AI Provider đang bật có model nhìn
 được ảnh). AI xem bảng ảnh các cảnh rồi viết một câu cho mỗi cảnh và một tóm tắt cả video; mô tả hiện dưới các ảnh. Mỗi lần bấm
 là một lần gọi AI có tính phí. AI chỉ thấy một ảnh của mỗi cảnh nên có thể tả sai; hãy xem lại. Chia cảnh lại thì mô tả cũ không
