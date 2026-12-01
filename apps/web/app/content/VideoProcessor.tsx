@@ -15,6 +15,8 @@ import {
   SUBTITLE_SIZE_LABEL,
   SUBTITLE_SIZES,
   SUBTITLE_SOURCE_LABEL,
+  VIDEO_COLOR_LABEL,
+  VIDEO_COLORS,
   VIDEO_PRESETS,
   VIDEO_QUALITIES,
   VIDEO_QUALITY_LABEL,
@@ -173,6 +175,8 @@ export function VideoProcessor({
           originalVolume: Number(f.get('originalVolume') ?? 25) / 100,
           denoise: f.get('denoise') === 'on',
           sharpen: f.get('sharpen') === 'on',
+          stabilize: f.get('stabilize') === 'on',
+          color: f.get('color') ?? 'none',
           cutSilence: f.get('cutSilence') === 'on',
           quality: f.get('quality'),
           coverAtSec: cover ? (at ?? 1) : null,
@@ -480,6 +484,22 @@ export function VideoProcessor({
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" name="sharpen" /> Tăng độ nét
+            </label>
+            <label
+              className="flex items-center gap-2"
+              title="Làm hình bớt rung cho video quay cầm tay. Hình được phóng to một chút để giấu mép, và việc chạy lâu hơn vì video được xem hai lượt"
+            >
+              <input type="checkbox" name="stabilize" /> Chống rung
+            </label>
+            <label className="flex items-center gap-2">
+              Màu sắc
+              <select name="color" defaultValue="none" className={`${inputCls} !w-auto`}>
+                {VIDEO_COLORS.map((c) => (
+                  <option key={c} value={c}>
+                    {VIDEO_COLOR_LABEL[c]}
+                  </option>
+                ))}
+              </select>
             </label>
             <label
               className="flex items-center gap-2"

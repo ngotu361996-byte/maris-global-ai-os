@@ -61,6 +61,8 @@ const USES_SILENCE_CUT_VOICE = sql`((${schema.workerJobs.input}->>'cutSilence') 
   AND (${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL)`;
 const USES_SUBTITLE_ON_COVER = sql`((${schema.workerJobs.input}->>'subtitleId') IS NOT NULL
   AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'cover')`;
+const USES_STABILIZE = sql`(${schema.workerJobs.input}->>'stabilize') = 'true'`;
+const USES_COLOR = sql`COALESCE(${schema.workerJobs.input}->>'color', 'none') <> 'none'`;
 const USES_ASSEMBLE_TRANSITION = sql`COALESCE(${schema.workerJobs.input}->>'transition', 'none') <> 'none'`;
 const USES_ASSEMBLE_TEXTS = sql`jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0`;
 const USES_ASSEMBLE_VOICE = sql`(${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL`;
@@ -393,6 +395,12 @@ export class WorkerJobsService {
             caps.includes('media.video.silence_cut_voice')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_SILENCE_CUT_VOICE})`,
+            caps.includes('media.video.stabilize')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_STABILIZE})`,
+            caps.includes('media.video.color')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_COLOR})`,
             caps.includes('media.assemble.transition')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_TRANSITION})`,

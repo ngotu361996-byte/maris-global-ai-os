@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 64, chọn đoạn theo cảnh và giờ bắt đầu giọng đọc)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-01 · Giai đoạn hiện tại: **15 – Media AI (Sprint 65, chống rung và chỉnh màu video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63 (đã merge): giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại). Sprint 64: thêm đoạn dựng bằng cách bấm vào cảnh đã chia, giọng đọc bắt đầu ở thời điểm tùy chọn |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63 (đã merge): giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại). Sprint 64 (đã merge): thêm đoạn dựng bằng cách bấm vào cảnh đã chia, giọng đọc bắt đầu ở thời điểm tùy chọn. Sprint 65: chống rung và chỉnh màu trong Xử lý video (`vid.stabilize_color`, chưa có LUT thương hiệu) |
 
 ## Sprint 1 (đã merge)
 
@@ -159,6 +159,20 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web, khung dựng video: phần "Thêm đoạn bằng cách chọn cảnh" chọn một video, hiện các cảnh đã chia (dùng lại bảng cảnh của Xử lý video, có nút Chia cảnh và AI mô tả), bấm một hay nhiều cảnh liền nhau rồi bấm "Thêm thành đoạn" để thêm một đoạn có sẵn "Từ" và "Đến"; sau mỗi lần thêm, lựa chọn cảnh được xóa để chọn đoạn kế tiếp. Ô "Giọng đọc bắt đầu ở" (giây hoặc phút:giây) hiện khi đã chọn giọng đọc
 - Test: `sprint64.e2e-spec.ts` (5 test: mặc định và giới hạn của `voiceStartSec`; tính năng cần và đầu vào cho Worker cũ; từ chối giá trị sai; Worker Sprint 63 không nhận việc có giọng bắt đầu muộn, Worker mới nhận; giọng từ đầu video vẫn tới Worker cũ không kèm trường mới). Worker: test dựng thật bằng FFmpeg (giọng đọc lùi đúng một giây, video không dài ra; đặt quá độ dài video thì báo lý do). Thử trên trình duyệt: thêm hai đoạn bằng cách bấm cảnh rồi dựng với giọng đọc bắt đầu ở 0:02
 - Giới hạn: mỗi lần bấm "Thêm thành đoạn" lấy các cảnh liền nhau làm một đoạn (cảnh rời nhau thì thêm nhiều lần); chỉ có một giọng đọc cho một video dựng
+
+
+## Sprint 65 – Chống rung và chỉnh màu video (Giai đoạn 15)
+
+- Kỹ năng `vid.stabilize_color` của bản thiết kế Media AI, làm bằng FFmpeg trên CPU. Không thêm quyền, không có migration, không đổi `run.py`, không thêm đường dẫn API
+- Việc `media.video` (Xử lý video) nhận thêm `stabilize` (mặc định tắt) và `color` (`none`, `vivid`, `warm`, `cool`, `bright`, `mono`; mặc định `none`)
+- Chống rung dùng vid.stab hai lượt: lượt đầu đo độ rung của đoạn được giữ (`vidstabdetect`, một lần cho mọi tỉ lệ khung), lượt sau làm hình đứng yên (`vidstabtransform`, tự phóng to vừa đủ để giấu mép). Thứ tự khi chống rung: che vùng chữ cũ, chống rung, rồi mới bỏ khoảng lặng, vì lượt sau phải đọc đúng các khung hình lượt đầu đã đo; vùng che vì thế di chuyển cùng hình như chữ bên dưới nó
+- Bộ lọc `deshake` có sẵn của FFmpeg đã được thử làm phương án dự phòng và bị loại: trên video thử nó chỉ bớt khoảng một phần tư độ rung (vid.stab bớt khoảng ba phần tư). Vì vậy Worker chỉ ghi tính năng `media.video.stabilize` khi FFmpeg trên máy có vid.stab; máy không có thì không nhận việc chống rung và danh sách việc ghi rõ cần FFmpeg bản đầy đủ
+- Chỉnh màu là các bộ lọc `eq`, `colorbalance`, `hue` có trong mọi bản FFmpeg, đặt trước bước đổi khung nên màu nền (khi giữ trọn hình) không đổi theo. Tính năng Worker `media.video.color`
+- Lỗi bắt được khi thử trên trình duyệt: dùng cả chống rung lẫn kiểu màu ấm hoặc mát thì FFmpeg dừng hẳn (vid.stab không nhận định dạng RGB mà bộ lọc màu đòi). Đã cố định định dạng hình ở hai phía của vid.stab và thêm trường hợp này vào test FFmpeg thật
+- Ghi chú phiên bản của video nêu "chống rung" và kiểu màu; audit `content.media.requested` ghi thêm `stabilize`, `color`
+- Web: trong Xử lý video có ô "Chống rung" và ô chọn "Màu sắc"
+- Test: `sprint65.e2e-spec.ts` (5 test: mặc định và các kiểu màu; Worker cũ nhận việc thường không kèm trường mới; từ chối giá trị lạ; máy được chọn có Worker cũ thì 409; việc chỉnh màu tới Worker biết màu, việc chống rung chỉ tới Worker có vid.stab). Worker: test thứ tự bộ lọc, và test FFmpeg thật trên một video rung (độ rung sau chống rung dưới 40% ban đầu, kể cả khi kèm màu ấm; từng kiểu màu được đo trên hình). Thử trên trình duyệt: video rung, chọn Chống rung và màu ấm, việc xong, độ rung đo được giảm từ 10,9 xuống 2,7
+- Giới hạn: chưa có LUT thương hiệu (tệp `.cube` của riêng thương hiệu), mới có 5 kiểu màu dựng sẵn; chưa áp dụng cho video dựng từ nhiều đoạn (làm từng đoạn ở Xử lý video trước); chống rung làm việc chạy lâu hơn khoảng gấp đôi và hình bị phóng to một chút
 
 ## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)
 

@@ -3,6 +3,7 @@ import {
   IMAGE_PRESET_INFO,
   type SubtitleStyle,
   type VideoCover,
+  type VideoColor,
   type VideoPreset,
   type WorkerJobInput,
 } from '@maris/contracts';
@@ -788,6 +789,46 @@ export function sceneSheetArgs(
   ];
 }
 
+/** What the first pass of vid.stab writes, in FFmpeg's working folder. */
+export const STABILIZE_FILE = 'stabilize.trf';
+// optzoom zooms in just enough that the moved picture leaves no empty edge. vid.stab stops the
+// whole program on a picture format it does not know (a colour filter after it can ask for RGB),
+// so the format is fixed on both sides of it.
+const STABILIZE_FILTER = `format=yuv420p,vidstabtransform=input=${STABILIZE_FILE}:smoothing=15:optzoom=1:interpol=bicubic,format=yuv420p`;
+/** The looks of VIDEO_COLORS as FFmpeg filters known to every FFmpeg of the last years. */
+const COLOR_FILTER: Record<Exclude<VideoColor, 'none'>, string> = {
+  vivid: 'eq=contrast=1.06:saturation=1.25',
+  warm: 'colorbalance=rs=0.06:rm=0.06:rh=0.03:bs=-0.06:bm=-0.06:bh=-0.03',
+  cool: 'colorbalance=rs=-0.06:rm=-0.06:rh=-0.03:bs=0.06:bm=0.06:bh=0.03',
+  bright: 'eq=brightness=0.05:gamma=1.12',
+  mono: 'hue=s=0',
+};
+
+let steadies: Promise<boolean> | undefined;
+/**
+ * Can this machine's FFmpeg steady a picture? Only a build with vid.stab (libvidstab) can; FFmpeg's
+ * own deshake filter was tried and left most of the shake in, so it is not offered instead.
+ */
+export function canStabilize(ffmpeg: string): Promise<boolean> {
+  steadies ??= run(ffmpeg, ['-hide_banner', '-filters'], 10_000)
+    .then((out) => /\bvidstabdetect\b/.test(out) && /\bvidstabtransform\b/.test(out))
+    .catch(() => false);
+  return steadies;
+}
+
+/**
+ * The first pass of vid.stab: measures how the picture of the cut shakes and writes it to
+ * STABILIZE_FILE in FFmpeg's working folder. The second pass (in videoArgs) reads the same frames.
+ */
+export function stabilizeDetectArgs(source: string, cut: { start: number; length: number }): string[] {
+  return [
+    '-hide_banner', '-nostdin', '-y', '-v', 'error',
+    '-ss', String(cut.start), '-t', String(cut.length), '-i', source,
+    '-an', '-vf', `format=yuv420p,vidstabdetect=shakiness=5:accuracy=15:result=${STABILIZE_FILE}`,
+    '-f', 'null', '-progress', 'pipe:1', '-',
+  ];
+}
+
 export interface VideoPlan {
   args: string[];
   width: number;
@@ -852,6 +893,8 @@ export function videoArgs(o: {
   subtitlesOnCover?: boolean;
   /** Keep only these parts of the cut (its silences taken out); the output is as long as they are. */
   parts?: readonly Part[] | null;
+  /** Steady the picture (Sprint 65) from STABILIZE_FILE, which the first pass left in the working folder. */
+  stabilize?: boolean;
   out: string;
   preset: VideoPreset;
   probe: Probe;
@@ -870,6 +913,10 @@ export function videoArgs(o: {
 
   const bg = `0x${input.background.slice(1)}`;
   const chain: string[] = [];
+  // The look comes before the frame is fitted, so a background colour keeps its own colour.
+  // Jobs queued before Sprint 65 have no colour.
+  const look = (input.color ?? 'none') as VideoColor;
+  if (look !== 'none') chain.push(COLOR_FILTER[look]);
   if (o.preset === 'original') chain.push(`scale=${W}:${H}`);
   else if (input.fit === 'cover')
     chain.push(`scale=${W}:${H}:force_original_aspect_ratio=increase`, `crop=${W}:${H}`);
@@ -893,20 +940,33 @@ export function videoArgs(o: {
   const keep = parts
     ? parts.map((p) => `between(t,${p.start.toFixed(3)},${p.end.toFixed(3)})`).join('+')
     : '';
-  if (parts) {
+  const keepParts = (from: string) => {
     const fps = Math.min(60, Math.max(1, Math.round((probe.fps ?? 30) * 1000) / 1000));
-    graph.push(`[0:v]fps=${fps},select='${keep}',setpts=N/(${fps}*TB)[kept]`);
-  }
+    graph.push(`[${from}]fps=${fps},select='${keep}',setpts=N/(${fps}*TB)[kept]`);
+  };
   const length = parts ? partsLength(parts) : o.cut.length;
-  // Jobs queued before Sprint 54 have no covers.
-  const covered = coverFilters(
-    input.covers ?? [],
-    probe.width,
-    probe.height,
-    parts ? 'kept' : '0:v',
-  );
-  if (covered) graph.push(...covered.graph);
-  const src = covered ? covered.label : parts ? 'kept' : '0:v';
+  let src: string;
+  if (o.stabilize) {
+    // Steadying reads the frames of the cut one by one as the first pass saw them, so it comes
+    // before any frame is left out. Areas are covered before it: they move with the picture, as
+    // the text under them does.
+    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v');
+    if (covered) graph.push(...covered.graph);
+    graph.push(`[${covered ? covered.label : '0:v'}]${STABILIZE_FILTER}[steady]`);
+    if (parts) keepParts('steady');
+    src = parts ? 'kept' : 'steady';
+  } else {
+    if (parts) keepParts('0:v');
+    // Jobs queued before Sprint 54 have no covers.
+    const covered = coverFilters(
+      input.covers ?? [],
+      probe.width,
+      probe.height,
+      parts ? 'kept' : '0:v',
+    );
+    if (covered) graph.push(...covered.graph);
+    src = covered ? covered.label : parts ? 'kept' : '0:v';
+  }
   if (o.logo) {
     const margin = Math.round((Math.min(W, H) * input.logo.marginPct) / 100);
     const lw = Math.max(2, Math.round((W * input.logo.sizePct) / 100));

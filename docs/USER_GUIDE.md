@@ -103,6 +103,11 @@ gõ chữ, chọn lúc hiện (mở đầu video, cuối video làm lời kêu g
 trắng viền đen, tự xuống dòng cho vừa khung. Worker bản cũ không nhận việc có chuyển cảnh hay chữ; danh sách bên dưới sẽ ghi rõ
 "Worker cần cập nhật".
 
+**Chống rung và chỉnh màu**: trong **Xử lý video**, đánh dấu **Chống rung** cho video quay cầm tay bị rung; hình sẽ đứng yên hơn
+và được phóng to một chút để giấu mép, việc chạy lâu hơn khoảng gấp đôi. Ô **Màu sắc** cho chọn: tươi hơn, ấm hơn, mát hơn, sáng
+hơn (cho video thiếu sáng) hoặc đen trắng. Chống rung cần FFmpeg bản đầy đủ (`winget install --id Gyan.FFmpeg -e`); máy không có thì
+việc chờ và danh sách ghi rõ lý do.
+
 **Thêm đoạn bằng cách chọn cảnh**: trong khung dựng video, ở phần **Thêm đoạn bằng cách chọn cảnh**, chọn một video (bấm
 **Chia cảnh** nếu video chưa được chia), bấm cảnh muốn lấy (bấm thêm một cảnh khác để lấy liền từ cảnh này đến cảnh kia) rồi bấm
 **+ Thêm thành đoạn**. Đoạn mới có sẵn "Từ" và "Đến", vẫn sửa tay được. Làm lại để thêm đoạn kế tiếp.
