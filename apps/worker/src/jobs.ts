@@ -54,6 +54,7 @@ import {
   coverArgs,
   cutRange,
   findFfmpeg,
+  canStabilize,
   assembleArgs,
   assembleParts,
   assembledLength,
@@ -76,6 +77,7 @@ import {
   sceneSheet,
   sceneSheetArgs,
   silenceArgs,
+  stabilizeDetectArgs,
   voiceSilences,
   type Part,
   type Probe,
@@ -553,6 +555,29 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           );
         }
       }
+      // A shaky picture is measured once, on the cut; every output is steadied from that.
+      if (input.stabilize) {
+        if (!(await canStabilize(ff.ffmpeg)))
+          throw new JobError(
+            'MEDIA_UNAVAILABLE',
+            'FFmpeg trên máy này không có vid.stab nên không chống rung được (cài bản đầy đủ: winget install --id Gyan.FFmpeg -e)',
+          );
+        ctx.report(4, 'Đo độ rung của hình');
+        try {
+          await runFfmpeg(ff.ffmpeg, stabilizeDetectArgs(source, cut), {
+            signal: ctx.signal,
+            cwd: dir,
+            onProgress: (sec) =>
+              ctx.report(4, `Đo độ rung: ${Math.min(100, Math.round((sec / cut.length) * 100))}%`),
+          });
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_VIDEO_FAILED',
+            `Không đo được độ rung của video: ${(e as Error).message}`,
+          );
+        }
+      }
       // Only the cues of the cut, moved to start at 0 like the output.
       const inCut = cues ? shiftCues(cues, cut.start, cut.length) : [];
       const shown = parts ? cuesThroughParts(inCut, parts) : inCut;
@@ -566,7 +591,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
               ? `; cắt khoảng lặng, bớt ${Math.round((cut.length - partsLength(parts)) * 10) / 10} giây, còn ${parts.length} đoạn nối liền`
               : '; không có khoảng lặng nào đủ dài để cắt'
             : ''
-        }`,
+        }${input.stabilize ? '; chống rung' : ''}`,
       );
 
       const outputs: MediaOutput[] = [];
@@ -595,6 +620,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           subtitles: shown.length > 0,
           subtitlesOnCover: onCover !== null,
           parts,
+          stabilize: input.stabilize,
           out,
           preset,
           probe,
@@ -1193,6 +1219,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.subtitle_on_cover',
   'media.video.silence_cut',
   'media.video.silence_cut_voice',
+  'media.video.color',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [
@@ -1216,7 +1243,10 @@ export async function capabilities(opts: {
   if (opts.allowCode && (await dockerAvailable())) kinds.push('code.run', 'dev.test');
   if (await loadSharp()) kinds.push('media.image');
   // The features tell MARIS this worker knows the newer fields of a video job (WORKER_FEATURES).
-  if (await findFfmpeg()) kinds.push('media.video', ...VIDEO_FEATURES);
+  const ff = await findFfmpeg();
+  if (ff) kinds.push('media.video', ...VIDEO_FEATURES);
+  // Steadying a shaky picture needs an FFmpeg built with vid.stab; without it such jobs go elsewhere.
+  if (ff && (await canStabilize(ff.ffmpeg))) kinds.push('media.video.stabilize');
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');

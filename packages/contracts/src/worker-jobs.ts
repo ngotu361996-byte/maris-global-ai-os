@@ -398,6 +398,18 @@ export const videoCoverSchema = z
   });
 export type VideoCover = z.output<typeof videoCoverSchema>;
 
+/** A look given to the colours of a video (Sprint 65). */
+export const VIDEO_COLORS = ['none', 'vivid', 'warm', 'cool', 'bright', 'mono'] as const;
+export type VideoColor = (typeof VIDEO_COLORS)[number];
+export const VIDEO_COLOR_LABEL: Record<VideoColor, string> = {
+  none: 'Giữ màu gốc',
+  vivid: 'Tươi hơn (màu đậm, tương phản nhẹ)',
+  warm: 'Ấm hơn (ngả vàng cam)',
+  cool: 'Mát hơn (ngả xanh)',
+  bright: 'Sáng hơn (cho video quay thiếu sáng)',
+  mono: 'Đen trắng',
+};
+
 export const mediaVideoObject = z
   .object({
     assetId: z.uuid(),
@@ -439,6 +451,10 @@ export const mediaVideoObject = z
       .default([]),
     /** Take out the stretches with no sound (Sprint 57); subtitles move with what is kept. */
     cutSilence: z.boolean().default(false),
+    /** Steady a shaky picture (Sprint 65); the picture is zoomed in a little to hide the edges. */
+    stabilize: z.boolean().default(false),
+    /** A look for the colours (Sprint 65). */
+    color: z.enum(VIDEO_COLORS).default('none'),
   })
   .strict();
 /**
@@ -771,6 +787,8 @@ export const WORKER_FEATURES = [
   'media.video.subtitle_on_cover',
   'media.video.silence_cut',
   'media.video.silence_cut_voice',
+  'media.video.stabilize',
+  'media.video.color',
   'media.assemble.transition',
   'media.assemble.texts',
   'media.assemble.voice',
@@ -783,6 +801,8 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.subtitle_on_cover': 'đặt phụ đề đè lên vùng che',
   'media.video.silence_cut': 'cắt khoảng lặng',
   'media.video.silence_cut_voice': 'cắt khoảng lặng khi có giọng đọc',
+  'media.video.stabilize': 'chống rung cho video (cần FFmpeg bản đầy đủ, có vid.stab)',
+  'media.video.color': 'chỉnh màu video',
   'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
@@ -823,6 +843,8 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     // With a voice laid over the video, the silences are those of the voice (after Sprint 57).
     if (typeof i.voiceItemId === 'string') need.push('media.video.silence_cut_voice');
   }
+  if (i.stabilize === true) need.push('media.video.stabilize');
+  if (typeof i.color === 'string' && i.color !== 'none') need.push('media.video.color');
   return need;
 }
 
@@ -857,6 +879,8 @@ export function jobInputFor(
     if (style?.position === 'middle') out.subtitleStyle = { ...style, position: 'bottom' };
   }
   if (!capabilities.includes('media.video.silence_cut')) delete out.cutSilence;
+  if (!capabilities.includes('media.video.stabilize')) delete out.stabilize;
+  if (!capabilities.includes('media.video.color')) delete out.color;
   if (!capabilities.includes('media.video.subtitles')) {
     delete out.subtitleId;
     delete out.subtitleStyle;

@@ -950,6 +950,8 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
     covers: [],
     cutSilence: false,
+    stabilize: false,
+    color: 'none' as const,
   };
   const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
   const plan = videoArgs({
@@ -1042,6 +1044,8 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
     subtitleStyle: { size: 'large' as const, position: 'bottom' as const },
     covers: [],
     cutSilence: false,
+    stabilize: false,
+    color: 'none' as const,
   };
   const bottomBrightness = async (video: string, at: number) => {
     const png = execFileSync(ff.ffmpeg, [
@@ -1195,6 +1199,8 @@ test('covers hide old text printed in the video (FFmpeg)', async (t) => {
     subtitleId: null,
     subtitleStyle: { size: 'medium' as const, position: 'bottom' as const },
     cutSilence: false,
+    stabilize: false,
+    color: 'none' as const,
   };
   const area = { x: 0, y: 75, w: 100, h: 25 };
   const results: Record<string, number> = {};
@@ -2146,6 +2152,121 @@ test('scenes come from the moments the picture changes, and their pictures fit o
     !scenesResultSchema.safeParse({ ...result, sheet: { ...result.sheet, cols: 2 } }).success,
     'the sheet must hold every scene',
   );
+});
+
+test('a video job may steady the picture and change its colours', async () => {
+  const { videoArgs } = await import('./video');
+  const { jobFeatures, jobInputFor } = await import('@maris/contracts');
+  const job = { assetId: '00000000-0000-4000-8000-000000000001', presets: ['story'] };
+  const plain = workerJobInputSchemas['media.video'].parse(job);
+  assert.equal(plain.stabilize, false);
+  assert.equal(plain.color, 'none');
+  assert.throws(() => workerJobInputSchemas['media.video'].parse({ ...job, color: 'sepia' }));
+  const input = workerJobInputSchemas['media.video'].parse({
+    ...job,
+    stabilize: true,
+    color: 'vivid',
+    fit: 'contain',
+    covers: [{ x: 0, y: 80, w: 100, h: 20, mode: 'color' }],
+  });
+  const probe = { durationSec: 10, width: 1920, height: 1080, hasAudio: false, fps: 25 };
+  const graph = (extra: object) => {
+    const plan = videoArgs({ source: 'in.mp4', logo: null, voice: null, out: 'o.mp4', preset: 'story', probe, cut: { start: 0, length: 10 }, input, ...extra });
+    return plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  };
+  // The look comes before the frame is fitted, so the background keeps its colour.
+  const still = graph({});
+  assert.ok(still.includes('eq=contrast=1.06:saturation=1.25,scale=1080:1920:force_original_aspect_ratio=decrease,pad='));
+  assert.ok(!still.includes('vidstab') && !still.includes('deshake'));
+  // Steadied: areas are covered first, then the picture is steadied, then frames are left out.
+  const steady = graph({ stabilize: true, parts: [{ start: 0, end: 4 }, { start: 6, end: 10 }] });
+  const at = (x: string) => steady.indexOf(x);
+  assert.ok(at('[0:v]drawbox=') === 0, steady);
+  assert.ok(at('[cv0]format=yuv420p,vidstabtransform=input=stabilize.trf:smoothing=15:optzoom=1:interpol=bicubic,format=yuv420p[steady]') > 0, steady);
+  assert.ok(at("[steady]fps=25,select='") > at('vidstabtransform') && at('[kept]eq=') > at('[steady]fps'), steady);
+  assert.ok(graph({ stabilize: true }).includes('[steady];[steady]eq='));
+  // Without them the plan is what it was before.
+  const before = videoArgs({ source: 'in.mp4', logo: null, voice: null, out: 'o.mp4', preset: 'story', probe, cut: { start: 0, length: 10 }, input: plain });
+  assert.ok(before.args[before.args.indexOf('-filter_complex') + 1]!.startsWith('[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920'));
+  // Only a worker that lists the features gets such a job; another is not told of the fields.
+  assert.deepEqual(jobFeatures('media.video', plain), []);
+  assert.deepEqual(jobFeatures('media.video', { ...plain, stabilize: true }), ['media.video.stabilize']);
+  assert.deepEqual(jobFeatures('media.video', { ...plain, color: 'warm' }), ['media.video.color']);
+  const old = jobInputFor('media.video', plain, ['media.video']) as object;
+  assert.ok(!('stabilize' in old) && !('color' in old));
+  const now = jobInputFor('media.video', plain, ['media.video', 'media.video.stabilize', 'media.video.color']) as object;
+  assert.ok('stabilize' in now && 'color' in now);
+});
+
+test('a shaky video is steadied and its colours take the chosen look (FFmpeg)', async (t) => {
+  const { canStabilize, findFfmpeg, runFfmpeg, stabilizeDetectArgs, videoArgs } = await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-steady-test-'));
+  const still = join(dir, 'still.png');
+  const src = join(dir, 'src.mp4');
+  // One still picture, seen through a frame that shakes a few times a second.
+  execFileSync(ff.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=800x520:rate=1', '-frames:v', '1', still]);
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-loop', '1', '-framerate', '25', '-t', '3', '-i', still,
+    '-vf', "crop=640:360:'80+24*sin(t*19)':'80+18*cos(t*23)'",
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src,
+  ]);
+  /** The mean of a signalstats value over the frames of a file. */
+  const mean = (file: string, key: string, before = '') => {
+    const r = spawnSync(
+      ff.ffmpeg,
+      ['-hide_banner', '-v', 'error', '-i', file, '-vf', `${before}signalstats,metadata=print:key=lavfi.signalstats.${key}:file=-`, '-f', 'null', '-'],
+      { encoding: 'utf8', maxBuffer: 1 << 24 },
+    );
+    const all = [...r.stdout.matchAll(new RegExp(`${key}=([\\d.]+)`, 'g'))].map((m) => Number(m[1]));
+    assert.ok(all.length > 10, `signalstats of ${file}: ${r.stderr.slice(-300)}`);
+    return all.reduce((a, b) => a + b, 0) / all.length;
+  };
+  /** How much one frame differs from the next: high for a shaking picture. */
+  const shake = (file: string) => mean(file, 'YAVG', 'tblend=all_mode=difference,');
+  const input = workerJobInputSchemas['media.video'].parse({
+    assetId: '00000000-0000-4000-8000-000000000001',
+    presets: ['original'],
+  });
+  const probe = { durationSec: 3, width: 640, height: 360, hasAudio: false, fps: 25 };
+  const cut = { start: 0, length: 3 };
+  const signal = new AbortController().signal;
+  const make = async (name: string, extra: object, stabilize = false) => {
+    const out = join(dir, `${name}.mp4`);
+    const plan = videoArgs({ source: src, logo: null, voice: null, out, preset: 'original', probe, cut, input: { ...input, ...extra }, stabilize });
+    await runFfmpeg(ff.ffmpeg, plan.args, { signal, cwd: dir });
+    return out;
+  };
+
+  const shaky = shake(await make('plain', {}));
+  assert.ok(shaky > 8, `the source shakes: ${shaky}`);
+  // Only an FFmpeg built with vid.stab steadies: measured in a first pass, steadied in the second.
+  if (await canStabilize(ff.ffmpeg)) {
+    await runFfmpeg(ff.ffmpeg, stabilizeDetectArgs(src, cut), { signal, cwd: dir });
+    const steady = shake(await make('steady', { stabilize: true }, true));
+    assert.ok(steady < shaky * 0.4, `vid.stab steadies: ${shaky} then ${steady}`);
+    // With a look that works in RGB after it (vid.stab stops FFmpeg on a format it does not know).
+    const tinted = shake(await make('steady-warm', { stabilize: true, color: 'warm' }, true));
+    assert.ok(tinted < shaky * 0.4, `steadied and warm: ${shaky} then ${tinted}`);
+  } else t.diagnostic('this FFmpeg has no vid.stab: steadying is not tried');
+
+  // The looks: measured on the whole picture.
+  const plain = join(dir, 'plain.mp4');
+  const [sat, light] = [mean(plain, 'SATAVG'), mean(plain, 'YAVG')];
+  assert.ok(mean(await make('vivid', { color: 'vivid' }), 'SATAVG') > sat * 1.1);
+  assert.ok(mean(await make('mono', { color: 'mono' }), 'SATAVG') < 2);
+  assert.ok(mean(await make('bright', { color: 'bright' }), 'YAVG') > light + 8);
+  // Warm leans to red (V of YUV up, U down); cool the other way.
+  const [u, v] = [mean(plain, 'UAVG'), mean(plain, 'VAVG')];
+  const warm = await make('warm', { color: 'warm' });
+  assert.ok(mean(warm, 'VAVG') > v + 1 && mean(warm, 'UAVG') < u - 1);
+  const cool = await make('cool', { color: 'cool' });
+  assert.ok(mean(cool, 'VAVG') < v - 1 && mean(cool, 'UAVG') > u + 1);
 });
 
 test('a video is split where its picture changes and one sheet shows every scene (FFmpeg)', async (t) => {

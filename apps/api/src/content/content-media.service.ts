@@ -22,6 +22,7 @@ import {
   processVideoSchema,
   scenesResultSchema,
   textAreasResultSchema,
+  VIDEO_COLOR_LABEL,
   VIDEO_COVER,
   VIDEO_ASSEMBLED,
   VIDEO_SCENES,
@@ -229,6 +230,8 @@ export class ContentMediaService {
           covers: rest.covers.length,
           startSec: rest.startSec,
           endSec: rest.endSec,
+          stabilize: rest.stabilize,
+          color: rest.color,
         },
         ip: ctx.ip,
       });
@@ -924,6 +927,10 @@ function outputNote(
     if (video.subtitleId) parts.push('in phụ đề');
     if (video.denoise) parts.push('giảm nhiễu');
     if (video.sharpen) parts.push('tăng nét');
+    // Jobs queued before Sprint 65 have neither.
+    if (video.stabilize) parts.push('chống rung');
+    if (video.color && video.color !== 'none')
+      parts.push(`màu ${VIDEO_COLOR_LABEL[video.color].split(' (')[0]!.toLowerCase()}`);
   }
   if (input.logoAssetId) parts.push('gắn logo');
   return `Media Worker ${deviceName}: ${parts.join(', ')}`;
