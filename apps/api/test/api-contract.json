@@ -153,6 +153,7 @@
   "GET content/assemble content.read",
   "POST content/assemble content.manage",
   "POST content/assemble/:id/cancel content.manage",
+  "POST content/assemble/variants content.manage",
   "GET content/assets content.read",
   "POST content/assets content.manage",
   "GET content/assets/:id content.read",

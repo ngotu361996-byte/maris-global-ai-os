@@ -86,8 +86,11 @@ import {
   SUBTITLE_FORMATS,
   transcriptResultSchema,
   translateSubtitleSchema,
+  assembleVariantsSchema,
   assembleVideoSchema,
+  type AssembleVariants,
   type AssembleVideo,
+  type AssemblyVariantsResponse,
   type AssembliesResponse,
   type AssemblyResponse,
   localizeSchema,
@@ -817,6 +820,20 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<AssemblyResponse> {
     return this.assembler.assemble(ctxOf(user, tenant, req), body);
+  }
+
+  /** Several variants of one assembly at once, to try as advertisements (Sprint 66). */
+  @Post('assemble/variants')
+  @HttpCode(202)
+  @RequirePermission('content.manage')
+  @RateLimit({ name: 'content-assemble-variants', limit: 10, windowSec: 60, by: 'ip' })
+  assembleVariants(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(assembleVariantsSchema)) body: AssembleVariants,
+    @Req() req: Request,
+  ): Promise<AssemblyVariantsResponse> {
+    return this.assembler.variants(ctxOf(user, tenant, req), body);
   }
 
   @Post('assemble/:id/cancel')

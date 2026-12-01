@@ -1,16 +1,21 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { z } from 'zod';
 import { schema } from '@maris/db';
 import {
   ASSEMBLE_LIMITS,
+  assembleVariantsSchema,
   assembleVideoSchema,
+  assemblyVariants,
   jobFeatures,
   OFFLINE_AFTER_SEC,
   VIDEO_ASSEMBLED,
   WORKER_FEATURE_LABEL,
   workerJobInputSchemas,
+  type AssembleVariants,
   type AssembleVideo,
   type AssembliesResponse,
+  type AssemblyVariantsResponse,
   type AssemblyResponse,
   type WorkerJobResponse,
 } from '@maris/contracts';
@@ -23,6 +28,8 @@ import { ContentService } from './content.service';
 
 const { contentAssets, contentItems, contentMediaOutputs, devices } = schema;
 const KIND = 'media.assemble';
+/** An assembly as asked, without the machine it is meant for. */
+type AssembleInput = Omit<z.output<typeof assembleVideoSchema>, 'targetDeviceId'>;
 const notFound = () =>
   new NotFoundException({ code: 'NOT_FOUND', message: 'Không tìm thấy việc dựng video' });
 
@@ -45,72 +52,122 @@ export class ContentAssembleService {
 
   assemble(ctx: Ctx, raw: AssembleVideo): Promise<AssemblyResponse> {
     const { targetDeviceId, ...input } = assembleVideoSchema.parse(raw);
-    // A part fades in and out, so with a fade it is at least twice the fade long.
-    const least = ASSEMBLE_LIMITS.transitionSec * 2;
-    if (input.transition === 'fade' && input.clips.length > 1) {
-      const short = input.clips.findIndex(
-        (c) => c.endSec !== null && c.endSec - c.startSec < least,
-      );
-      if (short >= 0)
-        throw new BadRequestException({
-          code: 'ASSEMBLE_PART_TOO_SHORT',
-          message: `Đoạn ${short + 1} cần dài ít nhất ${least} giây để làm hiệu ứng chuyển cảnh`,
-        });
-    }
+    this.longEnough(input);
     return this.db.withContext(ctx, async (tx) => {
-      const titles = new Map<string, string>();
-      for (const [i, c] of input.clips.entries()) {
-        if (titles.has(c.assetId)) continue;
-        const asset = await this.content.assetIn(tx, ctx, c.assetId);
-        usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
-        titles.set(c.assetId, asset.title);
-      }
-      if (input.musicAssetId) {
-        // Music is often kept as an .mp4: a video of the library may be the music, for its sound.
-        const music = await this.content.assetIn(tx, ctx, input.musicAssetId);
-        usableFile(music, music.kind === 'video' ? 'video' : 'audio', 'Nhạc nền');
-      }
-      // The voice-over is an audio item of the output library; its version is fixed now.
-      const voiceVersion = input.voiceItemId
-        ? (await this.media.voice(tx, ctx, input.voiceItemId)).version
-        : null;
-      if (input.folderId) await this.content.folderIn(tx, ctx, input.folderId, 'output');
-      const first = titles.get(input.clips[0]!.assetId)!;
-      const job = await this.jobs.createIn(
-        tx,
-        ctx,
-        {
-          kind: KIND,
-          title: `Dựng video: ${input.title ?? first}`.slice(0, 120),
-          input: { ...input, voiceVersion },
-          targetDeviceId,
-          maxAttempts: 2,
-        },
-        { canRunCode: false, internal: true },
-      );
-      // The audit entry is on the first video; the others are named in it.
-      await this.audit.append(tx, {
-        tenantId: ctx.tenantId,
-        actorUserId: ctx.userId,
-        action: 'content.media.requested',
-        targetType: 'content_asset',
-        targetId: input.clips[0]!.assetId,
-        metadata: {
-          jobId: job.id,
-          kind: KIND,
-          clips: input.clips,
-          preset: input.preset,
-          musicAssetId: input.musicAssetId,
-          voiceItemId: input.voiceItemId,
-          voiceVersion,
-          voiceStartSec: input.voiceStartSec,
-          transition: input.transition,
-          texts: input.texts.map((t) => t.text),
-        },
-        ip: ctx.ip,
-      });
+      const job = await this.queue(tx, ctx, input, targetDeviceId, null);
       return (await this.responses(tx, ctx, [job]))[0]!;
     });
+  }
+
+  /**
+   * Several variants of one assembly (Sprint 66, skill vid.variants): every combination of the
+   * openings, end texts and voices asked for is queued as its own assembly, all of them or none.
+   */
+  variants(ctx: Ctx, raw: AssembleVariants): Promise<AssemblyVariantsResponse> {
+    const made = assemblyVariants(assembleVariantsSchema.parse(raw));
+    if (typeof made === 'string')
+      throw new BadRequestException({ code: 'ASSEMBLE_VARIANTS_INVALID', message: made });
+    for (const v of made) this.longEnough(v.video);
+    return this.db.withContext(ctx, async (tx) => {
+      // Every variant carries the name of the assembly as asked, then its own number.
+      const name =
+        made[0]!.video.title ?? (await this.content.assetIn(tx, ctx, raw.clips[0]!.assetId)).title;
+      const jobs: WorkerJobResponse[] = [];
+      for (const [i, v] of made.entries()) {
+        const { targetDeviceId, ...input } = v.video;
+        const tail = ` · Biến thể ${i + 1}`;
+        jobs.push(
+          await this.queue(
+            tx,
+            ctx,
+            { ...input, title: `${name.slice(0, 160 - tail.length)}${tail}` },
+            targetDeviceId,
+            {
+              variant: i + 1,
+              variants: made.length,
+              opening: v.opening === null ? null : v.opening + 1,
+              endText: v.endText,
+            },
+          ),
+        );
+      }
+      return { assemblies: await this.responses(tx, ctx, jobs) };
+    });
+  }
+
+  /** A part fades in and out, so with a fade it is at least twice the fade long. */
+  private longEnough(input: Pick<AssembleInput, 'transition' | 'clips'>): void {
+    const least = ASSEMBLE_LIMITS.transitionSec * 2;
+    if (input.transition !== 'fade' || input.clips.length < 2) return;
+    const short = input.clips.findIndex((c) => c.endSec !== null && c.endSec - c.startSec < least);
+    if (short >= 0)
+      throw new BadRequestException({
+        code: 'ASSEMBLE_PART_TOO_SHORT',
+        message: `Đoạn ${short + 1} cần dài ít nhất ${least} giây để làm hiệu ứng chuyển cảnh`,
+      });
+  }
+
+  /** Checks what one assembly is made from and queues its job, with the audit entry. */
+  private async queue(
+    tx: Tx,
+    ctx: Ctx,
+    input: AssembleInput,
+    targetDeviceId: string | null,
+    variant: Record<string, unknown> | null,
+  ): Promise<WorkerJobResponse> {
+    const titles = new Map<string, string>();
+    for (const [i, c] of input.clips.entries()) {
+      if (titles.has(c.assetId)) continue;
+      const asset = await this.content.assetIn(tx, ctx, c.assetId);
+      usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
+      titles.set(c.assetId, asset.title);
+    }
+    if (input.musicAssetId) {
+      // Music is often kept as an .mp4: a video of the library may be the music, for its sound.
+      const music = await this.content.assetIn(tx, ctx, input.musicAssetId);
+      usableFile(music, music.kind === 'video' ? 'video' : 'audio', 'Nhạc nền');
+    }
+    // The voice-over is an audio item of the output library; its version is fixed now.
+    const voiceVersion = input.voiceItemId
+      ? (await this.media.voice(tx, ctx, input.voiceItemId)).version
+      : null;
+    if (input.folderId) await this.content.folderIn(tx, ctx, input.folderId, 'output');
+    const first = titles.get(input.clips[0]!.assetId)!;
+    const job = await this.jobs.createIn(
+      tx,
+      ctx,
+      {
+        kind: KIND,
+        title: `Dựng video: ${input.title ?? first}`.slice(0, 120),
+        input: { ...input, voiceVersion },
+        targetDeviceId,
+        maxAttempts: 2,
+      },
+      { canRunCode: false, internal: true },
+    );
+    // The audit entry is on the first video; the others are named in it.
+    await this.audit.append(tx, {
+      tenantId: ctx.tenantId,
+      actorUserId: ctx.userId,
+      action: 'content.media.requested',
+      targetType: 'content_asset',
+      targetId: input.clips[0]!.assetId,
+      metadata: {
+        jobId: job.id,
+        kind: KIND,
+        clips: input.clips,
+        preset: input.preset,
+        musicAssetId: input.musicAssetId,
+        voiceItemId: input.voiceItemId,
+        voiceVersion,
+        voiceStartSec: input.voiceStartSec,
+        transition: input.transition,
+        texts: input.texts.map((t) => t.text),
+        ...(variant ?? {}),
+      },
+      ip: ctx.ip,
+    });
+    return job;
   }
 
   /** The latest assemblies, and the workers that can assemble. */

@@ -509,6 +509,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Chống rung và chỉnh màu (Sprint 65): `stabilize` và `color` của `media.video`, tính năng Worker `media.video.stabilize` (chỉ
   khi FFmpeg có vid.stab; `canStabilize`) và `media.video.color`. Chống rung chạy hai lượt (`stabilizeDetectArgs` rồi
   `videoArgs`), tệp đo nằm trong thư mục làm việc của FFmpeg.
+- Nhiều biến thể của video dựng (Sprint 66): `POST /content/assemble/variants` chỉ ở API, không có loại việc mới. Hàm
+  `assemblyVariants` (contracts) mở một yêu cầu thành từ 2 đến 8 bản dựng; `ContentAssembleService.variants` xếp hàng tất cả
+  trong một transaction bằng cùng `queue` của `assemble`.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ
