@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-01 · Giai đoạn hiện tại: **15 – Media AI (Sprint 65, chống rung và chỉnh màu video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-01 · Giai đoạn hiện tại: **15 – Media AI (Sprint 66, nhiều biến thể của video dựng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-12-01 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63 (đã merge): giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại). Sprint 64 (đã merge): thêm đoạn dựng bằng cách bấm vào cảnh đã chia, giọng đọc bắt đầu ở thời điểm tùy chọn. Sprint 65: chống rung và chỉnh màu trong Xử lý video (`vid.stabilize_color`, chưa có LUT thương hiệu) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63 (đã merge): giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại). Sprint 64 (đã merge): thêm đoạn dựng bằng cách bấm vào cảnh đã chia, giọng đọc bắt đầu ở thời điểm tùy chọn. Sprint 65 (đã merge): chống rung và chỉnh màu trong Xử lý video (`vid.stabilize_color`, chưa có LUT thương hiệu). Sprint 66: nhiều biến thể của một video dựng để thử quảng cáo (`vid.variants`: đổi cảnh mở đầu, chữ kêu gọi, giọng đọc) |
 
 ## Sprint 1 (đã merge)
 
@@ -173,6 +173,18 @@ Cập nhật: 2026-12-01 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: trong Xử lý video có ô "Chống rung" và ô chọn "Màu sắc"
 - Test: `sprint65.e2e-spec.ts` (5 test: mặc định và các kiểu màu; Worker cũ nhận việc thường không kèm trường mới; từ chối giá trị lạ; máy được chọn có Worker cũ thì 409; việc chỉnh màu tới Worker biết màu, việc chống rung chỉ tới Worker có vid.stab). Worker: test thứ tự bộ lọc, và test FFmpeg thật trên một video rung (độ rung sau chống rung dưới 40% ban đầu, kể cả khi kèm màu ấm; từng kiểu màu được đo trên hình). Thử trên trình duyệt: video rung, chọn Chống rung và màu ấm, việc xong, độ rung đo được giảm từ 10,9 xuống 2,7
 - Giới hạn: chưa có LUT thương hiệu (tệp `.cube` của riêng thương hiệu), mới có 5 kiểu màu dựng sẵn; chưa áp dụng cho video dựng từ nhiều đoạn (làm từng đoạn ở Xử lý video trước); chống rung làm việc chạy lâu hơn khoảng gấp đôi và hình bị phóng to một chút
+
+
+## Sprint 66 – Nhiều biến thể của video dựng (Giai đoạn 15)
+
+- Kỹ năng `vid.variants` của bản thiết kế Media AI ("gọi lại `vid.assemble`, render hàng loạt"). Không đổi Worker, không thêm quyền, không có migration, không đổi `run.py`
+- Đường dẫn mới `POST /content/assemble/variants` (quyền `content.manage`, tối đa 10 lần một phút): nhận một bản dựng như `POST /content/assemble` kèm `variants` gồm `openings` (vị trí các đoạn lần lượt làm cảnh mở đầu: đoạn đó được đưa lên đầu, các đoạn khác giữ thứ tự), `endTexts` (các chữ kêu gọi cuối video: thay chữ "cuối video" đang có, hoặc thêm một dòng ở dưới trong 3 giây nếu chưa có) và `voiceItemIds` (các giọng đọc, `null` là biến thể không có giọng). Mỗi cách kết hợp là một việc `media.assemble` riêng, từ 2 đến 8 việc một lần
+- Hàm `assemblyVariants` trong `packages/contracts` tính các biến thể và trả lý do bằng tiếng Việt khi không làm được (dưới 2, quá 8, đoạn mở đầu không có, hết chỗ cho chữ cuối); API trả 400 `ASSEMBLE_VARIANTS_INVALID`. Mọi biến thể được kiểm tra và xếp hàng trong một transaction: một biến thể không hợp lệ (giọng đọc sai, đoạn quá ngắn cho chuyển cảnh) thì không việc nào được tạo
+- Tên mỗi video là tên bản dựng (hoặc tên video của đoạn đầu khi để trống) kèm "· Biến thể n". Audit `content.media.requested` của mỗi việc ghi thêm `variant`, `variants`, `opening`, `endText`
+- `ContentAssembleService.assemble` được tách thành `longEnough` và `queue` để hai đường dẫn dùng chung; hành vi của `POST /content/assemble` không đổi
+- Web, khung dựng video: phần "Làm nhiều biến thể để thử quảng cáo" có ô đánh dấu cảnh mở đầu theo từng đoạn, ô chữ kêu gọi (mỗi dòng một biến thể), ô đánh dấu giọng đọc, dòng báo sẽ dựng bao nhiêu video và nút "Dựng n biến thể"
+- Test: `sprint66.e2e-spec.ts` (8 test: mọi cách kết hợp và thứ tự đoạn; thay chữ cuối video; đổi giọng kể cả không giọng; các lý do từ chối; cần đăng nhập; không tạo việc nào khi một biến thể sai; 4 việc đúng tên, đúng audit, Worker nhận như việc dựng thường; đặt tên theo đoạn đầu). Thử trên trình duyệt: 2 cảnh mở đầu và 2 chữ kêu gọi cho ra 4 video, cả 4 việc chạy xong
+- Giới hạn: chưa có biến thể theo độ dài (thiết kế có nêu); các biến thể tạo cùng lúc có thể hiện không đúng thứ tự số trong danh sách; chưa có báo cáo so sánh hiệu quả giữa các biến thể (thuộc phần xuất bản và đo lường)
 
 ## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)
 

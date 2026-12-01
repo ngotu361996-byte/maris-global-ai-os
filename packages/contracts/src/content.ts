@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  ASSEMBLE_LIMITS,
   endAfterStart,
   mediaAssembleObject,
   mediaVideoObject,
@@ -651,6 +652,96 @@ export const assembleVideoSchema = mediaAssembleObject.omit({ voiceVersion: true
   targetDeviceId: z.uuid().nullable().default(null),
 });
 export type AssembleVideo = z.input<typeof assembleVideoSchema>;
+
+/** Variants of one assembly made at once (Sprint 66): the fewest that make sense, the most allowed. */
+export const ASSEMBLE_VARIANTS = { min: 2, max: 8 } as const;
+/**
+ * Several variants of one assembled video, to try as advertisements (skill vid.variants): the
+ * assembly as it would be made alone, and what changes from one variant to the next. Every
+ * combination of the changes is one variant. An empty list changes nothing.
+ */
+export const assembleVariantsSchema = assembleVideoSchema.extend({
+  variants: z
+    .object({
+      /** Parts (their place in `clips`, from 0) that each open a variant: the part moves to the front. */
+      openings: z.array(z.number().int().min(0)).max(ASSEMBLE_LIMITS.clipsMax).default([]),
+      /** Calls to action: each is the text at the end of a variant. */
+      endTexts: z
+        .array(z.string().trim().min(1).max(ASSEMBLE_LIMITS.textMaxChars))
+        .max(ASSEMBLE_VARIANTS.max)
+        .default([]),
+      /** Voices: each is the voice-over of a variant (null: a variant without a voice). */
+      voiceItemIds: z.array(z.uuid().nullable()).max(ASSEMBLE_VARIANTS.max).default([]),
+    })
+    .strict(),
+});
+export type AssembleVariants = z.input<typeof assembleVariantsSchema>;
+export interface AssemblyVariantsResponse {
+  /** One assembly a variant, in the order they were made. */
+  assemblies: AssemblyResponse[];
+}
+
+/** One variant: the assembly to make, and what sets it apart (for its name and the audit trail). */
+export interface AssemblyVariant {
+  video: z.output<typeof assembleVideoSchema>;
+  opening: number | null;
+  endText: string | null;
+  /** `undefined`: the voice of the assembly is kept. */
+  voiceItemId: string | null | undefined;
+}
+
+/**
+ * The variants a request asks for, or the reason (for the person) it cannot be made. A list given
+ * twice the same value counts once.
+ */
+export function assemblyVariants(
+  input: z.output<typeof assembleVariantsSchema>,
+): AssemblyVariant[] | string {
+  const { variants, ...base } = input;
+  const openings = [...new Set(variants.openings)];
+  const endTexts = [...new Set(variants.endTexts)];
+  const voices = [...new Set(variants.voiceItemIds)];
+  const beyond = openings.find((i) => i >= base.clips.length);
+  if (beyond !== undefined) return `Không có đoạn ${beyond + 1} để làm cảnh mở đầu.`;
+  const total = (openings.length || 1) * (endTexts.length || 1) * (voices.length || 1);
+  if (total < ASSEMBLE_VARIANTS.min)
+    return 'Chọn ít nhất hai cách khác nhau (cảnh mở đầu, chữ cuối video hoặc giọng đọc) để có từ hai biến thể.';
+  if (total > ASSEMBLE_VARIANTS.max)
+    return `Các lựa chọn cho ra ${total} biến thể, nhiều hơn mức tối đa ${ASSEMBLE_VARIANTS.max}. Bớt lựa chọn đi.`;
+  const end = base.texts.findIndex((t) => t.when === 'end');
+  if (endTexts.length && end < 0 && base.texts.length >= ASSEMBLE_LIMITS.textsMax)
+    return `Đã có ${ASSEMBLE_LIMITS.textsMax} dòng chữ, không còn chỗ cho chữ cuối video.`;
+  const out: AssemblyVariant[] = [];
+  for (const opening of openings.length ? openings : [null])
+    for (const endText of endTexts.length ? endTexts : [null])
+      for (const voiceItemId of voices.length ? voices : [undefined]) {
+        const clips =
+          opening === null
+            ? base.clips
+            : [base.clips[opening]!, ...base.clips.filter((_, i) => i !== opening)];
+        const texts =
+          endText === null
+            ? base.texts
+            : end >= 0
+              ? base.texts.map((t, i) => (i === end ? { ...t, text: endText } : t))
+              : [
+                  ...base.texts,
+                  { text: endText, when: 'end' as const, position: 'bottom' as const, seconds: 3 },
+                ];
+        out.push({
+          video: {
+            ...base,
+            clips,
+            texts,
+            ...(voiceItemId === undefined ? {} : { voiceItemId }),
+          },
+          opening,
+          endText,
+          voiceItemId,
+        });
+      }
+  return out;
+}
 
 export interface AssemblyResponse {
   id: string;

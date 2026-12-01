@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 443 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 444 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -217,6 +217,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/content/assemble` | content.read |  |
 | POST | `/content/assemble` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `voiceItemId?`: uuid hoặc null, `voiceVolume?`: number, `voiceStartSec?`: number, `duckMusic?`: boolean, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assemble/:id/cancel` | content.manage |  |
+| POST | `/content/assemble/variants` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `voiceItemId?`: uuid hoặc null, `voiceVolume?`: number, `voiceStartSec?`: number, `duckMusic?`: boolean, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null, `variants`: object |
 | GET | `/content/assets` | content.read |  |
 | POST | `/content/assets` | content.manage | `title`: string, `kind`: text/product/reference, `description?`: string hoặc null, `body?`: string hoặc null, `product?`: object hoặc null, `folderId?`: uuid hoặc null, `source?`: manual/connector/url, `sourceRef?`: string hoặc null, `tags?`: string[], `rightsStatus?`: owned/licensed/permission/unknown/restricted, `rightsHolder?`: string hoặc null, `rightsNote?`: string hoặc null, `rightsExpiresAt?`: string hoặc null |
 | GET | `/content/assets/:id` | content.read |  |

@@ -112,6 +112,11 @@ việc chờ và danh sách ghi rõ lý do.
 **Chia cảnh** nếu video chưa được chia), bấm cảnh muốn lấy (bấm thêm một cảnh khác để lấy liền từ cảnh này đến cảnh kia) rồi bấm
 **+ Thêm thành đoạn**. Đoạn mới có sẵn "Từ" và "Đến", vẫn sửa tay được. Làm lại để thêm đoạn kế tiếp.
 
+**Nhiều biến thể để thử quảng cáo**: sau khi xếp xong các đoạn trong khung dựng video, bấm **Chọn các biến thể** ở phần **Làm
+nhiều biến thể để thử quảng cáo**. Đánh dấu những đoạn muốn thử làm cảnh mở đầu, gõ các chữ kêu gọi cuối video (mỗi dòng một
+chữ), đánh dấu các giọng đọc muốn thử. Mỗi cách kết hợp thành một video riêng tên "… · Biến thể 1, 2, 3…", tối đa 8 video một lần;
+dòng bên dưới báo sẽ dựng bao nhiêu video. Bấm **Dựng n biến thể**. Mọi thứ khác (khung hình, nhạc, chuyển cảnh) lấy theo bản dựng.
+
 **Giọng đọc trong video dựng**: ở ô **Giọng đọc** của khung dựng video, chọn một mục âm thanh trong kho thành phẩm (giọng AI đọc,
 giọng lồng tiếng theo phụ đề, hoặc tệp tự tải lên). Giọng đọc phát từ đầu video, hoặc từ thời điểm ghi ở ô **Giọng đọc bắt đầu ở** (ví dụ `0:05`), và bị cắt ở chỗ video kết thúc. Khi có cả nhạc nền,
 ô **Nhạc nền tự nhỏ lại khi có giọng đọc** (bật sẵn) làm nhạc nhỏ đi một chút (vẫn nghe được) lúc có tiếng nói rồi to lại sau đó; nhạc vẫn nhỏ quá thì kéo **Âm lượng nhạc nền** lên. Muốn chỉ nghe giọng

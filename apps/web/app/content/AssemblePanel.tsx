@@ -10,6 +10,7 @@ import {
   ASSEMBLE_TEXT_WHENS,
   ASSEMBLE_TRANSITION_LABEL,
   ASSEMBLE_TRANSITIONS,
+  ASSEMBLE_VARIANTS,
   IMAGE_FIT_LABEL,
   IMAGE_FITS,
   IMAGE_PRESET_INFO,
@@ -21,7 +22,9 @@ import {
   type AssembleTextPosition,
   type AssembleTextWhen,
   type AssembleTransition,
+  type AssembleVariants,
   type AssembleVideo,
+  type AssemblyVariantsResponse,
   type AssembliesResponse,
   type AssemblyResponse,
   type AssetResponse,
@@ -112,6 +115,11 @@ export function AssemblePanel({
   const [sceneAsset, setSceneAsset] = useState('');
   const [sceneCut, setSceneCut] = useState<{ start: number; end: number | null } | null>(null);
   const [sceneClear, setSceneClear] = useState(0);
+  /** Variants (Sprint 66): the parts (by row key) that each open one, end texts a line each, voices. */
+  const [varOpen, setVarOpen] = useState(false);
+  const [varOpenings, setVarOpenings] = useState<number[]>([]);
+  const [varEndTexts, setVarEndTexts] = useState('');
+  const [varVoices, setVarVoices] = useState<string[]>([]);
   const [data, setData] = useState<AssembliesResponse | null>(null);
   const [rows, setRows] = useState<PartRow[]>([]);
   const [next, setNext] = useState(1);
@@ -191,45 +199,92 @@ export function AssemblePanel({
       return out;
     });
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  /** The assembly as the form has it now, or null after saying what is wrong with it. */
+  function request(): AssembleVideo | null {
     const clips = partsOf(rows);
-    if (typeof clips === 'string') return setProblem(clips);
+    if (typeof clips === 'string') {
+      setProblem(clips);
+      return null;
+    }
     const voiceStartSec = voice ? (parseClock(voiceStart) ?? 0) : 0;
-    if (Number.isNaN(voiceStartSec) || voiceStartSec > ASSEMBLE_LIMITS.totalMaxSec)
-      return setProblem(
+    if (Number.isNaN(voiceStartSec) || voiceStartSec > ASSEMBLE_LIMITS.totalMaxSec) {
+      setProblem(
         'Giọng đọc bắt đầu ở: viết dạng giây hoặc phút:giây, ví dụ 5 hoặc 0:05, trong độ dài của video.',
       );
+      return null;
+    }
     setProblem(null);
+    return {
+      clips,
+      preset,
+      fit,
+      quality,
+      clipVolume: clipPct / 100,
+      musicAssetId: music || null,
+      musicVolume: musicPct / 100,
+      voiceItemId: voice || null,
+      voiceVolume: voicePct / 100,
+      voiceStartSec,
+      duckMusic: duck,
+      title: title.trim() || null,
+      transition,
+      texts: texts
+        .filter((t) => t.text.trim())
+        .map((t) => ({
+          text: t.text.trim(),
+          when: t.when,
+          position: t.position,
+          seconds: t.seconds,
+        })),
+    };
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const body = request();
+    if (!body) return;
     setBusy(true);
     try {
       await api<AssemblyResponse>('/content/assemble', {
         method: 'POST',
-        body: JSON.stringify({
-          clips,
-          preset,
-          fit,
-          quality,
-          clipVolume: clipPct / 100,
-          musicAssetId: music || null,
-          musicVolume: musicPct / 100,
-          voiceItemId: voice || null,
-          voiceVolume: voicePct / 100,
-          voiceStartSec,
-          duckMusic: duck,
-          title: title.trim() || null,
-          transition,
-          texts: texts
-            .filter((t) => t.text.trim())
-            .map((t) => ({
-              text: t.text.trim(),
-              when: t.when,
-              position: t.position,
-              seconds: t.seconds,
-            })),
-        } satisfies AssembleVideo),
+        body: JSON.stringify(body),
       });
       onDone('Đã gửi việc dựng video. Video mới sẽ nằm ở kho thành phẩm, trạng thái Nháp.');
+      await refresh();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** What changes from one variant to the next, as the form has it (Sprint 66). */
+  const variantSpec = {
+    openings: rows.map((r, i) => (varOpenings.includes(r.key) ? i : -1)).filter((i) => i >= 0),
+    endTexts: varEndTexts
+      .split('\n')
+      .map((t) => t.trim())
+      .filter(Boolean),
+    voiceItemIds: varVoices,
+  };
+  const variantCount =
+    (new Set(variantSpec.openings).size || 1) *
+    (new Set(variantSpec.endTexts).size || 1) *
+    (new Set(variantSpec.voiceItemIds).size || 1);
+  const variantsOk = variantCount >= ASSEMBLE_VARIANTS.min && variantCount <= ASSEMBLE_VARIANTS.max;
+
+  async function submitVariants() {
+    const body = request();
+    if (!body) return;
+    setBusy(true);
+    try {
+      const made = await api<AssemblyVariantsResponse>('/content/assemble/variants', {
+        method: 'POST',
+        body: JSON.stringify({ ...body, variants: variantSpec } satisfies AssembleVariants),
+      });
+      onDone(
+        `Đã gửi ${made.assemblies.length} việc dựng video, mỗi việc một biến thể. Các video mới sẽ nằm ở kho thành phẩm, trạng thái Nháp.`,
+      );
       await refresh();
     } catch (err) {
       onError(err);
@@ -703,11 +758,102 @@ export function AssemblePanel({
               sử dụng.
             </p>
           )}
+          <fieldset className="grid gap-2 rounded border border-line p-2">
+            <legend className="px-1">Làm nhiều biến thể để thử quảng cáo</legend>
+            {!varOpen ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-xs text-muted">
+                  Từ một bản dựng, làm ra vài video chỉ khác nhau ở cảnh mở đầu, chữ kêu gọi cuối
+                  video hoặc giọng đọc, để xem bản nào hiệu quả hơn.
+                </p>
+                <button type="button" className={btnGhostCls} onClick={() => setVarOpen(true)}>
+                  Chọn các biến thể
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="text-xs text-muted">
+                  Mỗi cách kết hợp các lựa chọn dưới đây thành một video riêng (ví dụ 2 cảnh mở đầu
+                  và 2 chữ kêu gọi cho ra 4 video). Mọi thứ khác lấy theo bản dựng ở trên. Tối đa{' '}
+                  {ASSEMBLE_VARIANTS.max} video một lần.
+                </p>
+                {rows.length > 1 && (
+                  <div>
+                    <p className="mb-1">Cảnh mở đầu: mỗi đoạn được chọn sẽ mở đầu một biến thể</p>
+                    <div className="flex flex-wrap gap-3">
+                      {rows.map((r, i) => (
+                        <label key={r.key} className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={varOpenings.includes(r.key)}
+                            onChange={(e) =>
+                              setVarOpenings((cur) =>
+                                e.target.checked ? [...cur, r.key] : cur.filter((k) => k !== r.key),
+                              )
+                            }
+                          />
+                          Đoạn {i + 1}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <label>
+                  Chữ kêu gọi cuối video: mỗi dòng một biến thể
+                  <textarea
+                    className={`${inputCls} mt-1`}
+                    rows={3}
+                    placeholder={'Mua ngay hôm nay\nNhắn tin để được tư vấn'}
+                    value={varEndTexts}
+                    onChange={(e) => setVarEndTexts(e.target.value)}
+                  />
+                </label>
+                {voices.length > 0 && (
+                  <div>
+                    <p className="mb-1">Giọng đọc: mỗi giọng được chọn đọc một biến thể</p>
+                    <div className="flex max-h-32 flex-wrap gap-3 overflow-y-auto">
+                      {voices.map((v) => (
+                        <label key={v.id} className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={varVoices.includes(v.id)}
+                            onChange={(e) =>
+                              setVarVoices((cur) =>
+                                e.target.checked ? [...cur, v.id] : cur.filter((k) => k !== v.id),
+                              )
+                            }
+                          />
+                          {v.title}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <p className={`text-xs ${variantsOk ? 'text-muted' : 'text-amber-700'}`}>
+                  {variantCount < ASSEMBLE_VARIANTS.min
+                    ? 'Chọn ít nhất hai cách khác nhau ở một mục để có từ hai biến thể.'
+                    : variantCount > ASSEMBLE_VARIANTS.max
+                      ? `Các lựa chọn cho ra ${variantCount} video, nhiều hơn mức tối đa ${ASSEMBLE_VARIANTS.max}. Bớt lựa chọn đi.`
+                      : `Sẽ dựng ${variantCount} video.`}
+                </p>
+              </>
+            )}
+          </fieldset>
           {problem && <p className="text-xs text-danger">{problem}</p>}
-          <div>
+          <div className="flex flex-wrap gap-2">
             <button type="submit" className={btnCls} disabled={busy || rows.length === 0}>
               {busy ? 'Đang gửi…' : 'Dựng video'}
             </button>
+            {varOpen && (
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={busy || rows.length === 0 || !variantsOk}
+                onClick={submitVariants}
+              >
+                Dựng {variantsOk ? variantCount : ''} biến thể
+              </button>
+            )}
           </div>
           {data && data.assemblies.length > 0 && (
             <ul className="mt-2 grid gap-2">
