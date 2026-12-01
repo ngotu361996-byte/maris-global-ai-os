@@ -43,6 +43,9 @@ import {
   processVideoSchema,
   voiceoverSchema,
   imageEditSchema,
+  imageTranslateSchema,
+  type ImageTranslateInput,
+  type ImageTranslateResponse,
   type ImageEditInput,
   type ImageEditResponse,
   dubSubtitleSchema,
@@ -591,6 +594,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ImageEditResponse> {
     return this.imageEdits.edit(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A cloud AI translates the text in an image of the library (Sprint 73); it costs money. */
+  @Post('assets/:id/ai-translate')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-image-translate', limit: 20, windowSec: 60, by: 'ip' })
+  imageTranslate(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(imageTranslateSchema)) body: ImageTranslateInput,
+    @Req() req: Request,
+  ): Promise<ImageTranslateResponse> {
+    return this.imageEdits.translate(ctxOf(user, tenant, req), id, body);
   }
 
   // ---------------------------------------------------------------- image and video processing
