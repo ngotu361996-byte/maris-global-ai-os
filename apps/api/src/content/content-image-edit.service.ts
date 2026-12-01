@@ -13,13 +13,20 @@ import {
   imageEraseSchema,
   type ImageEraseInput,
   type ImageRegion,
+  IMAGE_LIGHT_FROM_LABEL,
+  IMAGE_LIGHT_LABEL,
+  IMAGE_RELIGHT_TAG,
   IMAGE_TRANSLATE_TAG,
+  imageRelightPrompt,
+  imageRelightSchema,
   imageTranslatePrompt,
   imageTranslateSchema,
   SUBTITLE_LANGUAGE_LABEL,
   type ImageEditModel,
   type ImageEditQuality,
   type ImageEditSize,
+  type ImageRelightInput,
+  type ImageRelightResponse,
   type ImageTranslateInput,
   type ImageTranslateResponse,
   type ImageEditInput,
@@ -125,6 +132,27 @@ export class ContentImageEditService {
         `AI xóa ${body.what ? `“${body.what}”` : 'vật thừa'} trong ${body.regions.length} vùng khoanh của “${from}” (${body.model}, chất lượng ${body.quality}). Cần so với ảnh gốc`,
       more: { what: body.what, regions: body.regions },
     });
+  }
+
+  /**
+   * Relighting an image (Sprint 75): the same paid call, with the words written by the system from
+   * a kind of light and where it comes from, so the AI changes light and shadows and nothing else.
+   */
+  async relight(ctx: Ctx, assetId: string, raw: ImageRelightInput): Promise<ImageRelightResponse> {
+    const body = imageRelightSchema.parse(raw);
+    const label = IMAGE_LIGHT_LABEL[body.light];
+    const made = await this.run(ctx, assetId, {
+      ...body,
+      prompt: imageRelightPrompt(body.light, body.from),
+      language: null,
+      tags: [AI_IMAGE_TAG, IMAGE_RELIGHT_TAG],
+      suffix: 'AI chỉnh sáng',
+      action: 'content.image_relight.created',
+      note: (from) =>
+        `AI chỉnh ánh sáng của “${from}”: ${label}${body.from === 'auto' ? '' : `, ${IMAGE_LIGHT_FROM_LABEL[body.from].toLowerCase()}`} (${body.model}, chất lượng ${body.quality}). AI vẽ lại cả ảnh: cần so với ảnh gốc`,
+      more: { light: body.light, from: body.from },
+    });
+    return { ...made, light: body.light, from: body.from };
   }
 
   private async run(

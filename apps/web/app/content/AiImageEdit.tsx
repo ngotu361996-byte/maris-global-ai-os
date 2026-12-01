@@ -9,6 +9,10 @@ import {
   IMAGE_EDIT_QUALITY_LABEL,
   IMAGE_EDIT_SIZE_LABEL,
   IMAGE_EDIT_SIZES,
+  IMAGE_LIGHT_FROM,
+  IMAGE_LIGHT_FROM_LABEL,
+  IMAGE_LIGHT_LABEL,
+  IMAGE_LIGHTS,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LANGUAGES,
   type AssetResponse,
@@ -16,12 +20,22 @@ import {
   type ImageEditQuality,
   type ImageEditResponse,
   type ImageEditSize,
+  type ImageLight,
+  type ImageLightFrom,
   type ImageRegion,
   type SubtitleLanguage,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 import { RegionPicker } from './RegionPicker';
+
+type Mode = 'edit' | 'translate' | 'erase' | 'relight';
+const PATH: Record<Mode, string> = {
+  edit: 'ai-edit',
+  translate: 'ai-translate',
+  erase: 'ai-erase',
+  relight: 'ai-relight',
+};
 
 /**
  * A cloud AI redraws the image from a description (Sprint 72). Each run is paid to the AI provider,
@@ -37,7 +51,10 @@ export function AiImageEdit({
   onError: (e: unknown) => void;
 }) {
   // Editing by a description, or translating the text in the image (Sprint 73).
-  const [mode, setMode] = useState<'edit' | 'translate' | 'erase'>('edit');
+  const [mode, setMode] = useState<Mode>('edit');
+  // The kind of light and where it comes from (Sprint 75).
+  const [light, setLight] = useState<ImageLight>('match_scene');
+  const [lightFrom, setLightFrom] = useState<ImageLightFrom>('auto');
   // Rectangles marked on the image, and what is in them (Sprint 74).
   const [regions, setRegions] = useState<ImageRegion[]>([]);
   const [what, setWhat] = useState('');
@@ -62,19 +79,18 @@ export function AiImageEdit({
   async function run() {
     setBusy(true);
     try {
-      const r = await api<ImageEditResponse>(
-        `/content/assets/${asset.id}/${mode === 'translate' ? 'ai-translate' : mode === 'erase' ? 'ai-erase' : 'ai-edit'}`,
-        {
-          method: 'POST',
-          body: JSON.stringify(
-            mode === 'translate'
-              ? { language, keep, model, quality, size }
-              : mode === 'erase'
-                ? { regions, what, model, quality }
+      const r = await api<ImageEditResponse>(`/content/assets/${asset.id}/${PATH[mode]}`, {
+        method: 'POST',
+        body: JSON.stringify(
+          mode === 'translate'
+            ? { language, keep, model, quality, size }
+            : mode === 'erase'
+              ? { regions, what, model, quality }
+              : mode === 'relight'
+                ? { light, from: lightFrom, model, quality, size }
                 : { prompt, model, quality, size },
-          ),
-        },
-      );
+        ),
+      });
       setLast(r);
       onDone(`AI đã vẽ xong. Ảnh mới là thành phẩm “${r.title}” (bản nháp) trong Kho thành phẩm.`);
     } catch (e) {
@@ -86,7 +102,9 @@ export function AiImageEdit({
 
   return (
     <section className="mb-4 rounded-md border border-line p-3 text-sm">
-      <h3 className="mb-2 font-semibold">AI sửa ảnh, dịch chữ, xóa vật thừa (trả tiền theo lần)</h3>
+      <h3 className="mb-2 font-semibold">
+        AI sửa ảnh, dịch chữ, xóa vật thừa, chỉnh ánh sáng (trả tiền theo lần)
+      </h3>
       {blocked ? (
         <p className="text-muted">{blocked}</p>
       ) : (
@@ -102,7 +120,7 @@ export function AiImageEdit({
               className={inputCls}
               value={mode}
               onChange={(e) => {
-                const m = e.target.value as 'edit' | 'translate' | 'erase';
+                const m = e.target.value as Mode;
                 setMode(m);
                 // Translating keeps small text sharp only with the careful model.
                 if (m !== 'edit') setModel('gpt-image-2.6-sunburst');
@@ -111,6 +129,7 @@ export function AiImageEdit({
               <option value="edit">Sửa theo lời mô tả</option>
               <option value="translate">Dịch chữ trong ảnh sang ngôn ngữ khác</option>
               <option value="erase">Xóa vật thừa trong vùng khoanh</option>
+              <option value="relight">Chỉnh ánh sáng cho sản phẩm</option>
             </select>
           </label>
           {mode === 'erase' ? (
@@ -127,6 +146,37 @@ export function AiImageEdit({
                 />
               </label>
             </>
+          ) : mode === 'relight' ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1">
+                Kiểu ánh sáng
+                <select
+                  className={inputCls}
+                  value={light}
+                  onChange={(e) => setLight(e.target.value as ImageLight)}
+                >
+                  {IMAGE_LIGHTS.map((x) => (
+                    <option key={x} value={x}>
+                      {IMAGE_LIGHT_LABEL[x]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1">
+                Hướng sáng chính
+                <select
+                  className={inputCls}
+                  value={lightFrom}
+                  onChange={(e) => setLightFrom(e.target.value as ImageLightFrom)}
+                >
+                  {IMAGE_LIGHT_FROM.map((x) => (
+                    <option key={x} value={x}>
+                      {IMAGE_LIGHT_FROM_LABEL[x]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           ) : mode === 'translate' ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1">
@@ -229,7 +279,9 @@ export function AiImageEdit({
                   ? 'Cho AI xóa vật thừa (tốn tiền)'
                   : mode === 'translate'
                     ? 'Cho AI dịch chữ (tốn tiền)'
-                    : 'Cho AI vẽ lại (tốn tiền)'}
+                    : mode === 'relight'
+                      ? 'Cho AI chỉnh ánh sáng (tốn tiền)'
+                      : 'Cho AI vẽ lại (tốn tiền)'}
             </button>
             {last && (
               <span className="text-muted">
