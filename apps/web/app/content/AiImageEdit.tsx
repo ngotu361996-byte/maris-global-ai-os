@@ -9,11 +9,14 @@ import {
   IMAGE_EDIT_QUALITY_LABEL,
   IMAGE_EDIT_SIZE_LABEL,
   IMAGE_EDIT_SIZES,
+  SUBTITLE_LANGUAGE_LABEL,
+  SUBTITLE_LANGUAGES,
   type AssetResponse,
   type ImageEditModel,
   type ImageEditQuality,
   type ImageEditResponse,
   type ImageEditSize,
+  type SubtitleLanguage,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -31,6 +34,10 @@ export function AiImageEdit({
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
 }) {
+  // Editing by a description, or translating the text in the image (Sprint 73).
+  const [mode, setMode] = useState<'edit' | 'translate'>('edit');
+  const [language, setLanguage] = useState<SubtitleLanguage>('en');
+  const [keep, setKeep] = useState('');
   const [prompt, setPrompt] = useState('');
   const [model, setModel] = useState<ImageEditModel>('gpt-image-2.6-flare');
   const [quality, setQuality] = useState<ImageEditQuality>('medium');
@@ -50,10 +57,17 @@ export function AiImageEdit({
   async function run() {
     setBusy(true);
     try {
-      const r = await api<ImageEditResponse>(`/content/assets/${asset.id}/ai-edit`, {
-        method: 'POST',
-        body: JSON.stringify({ prompt, model, quality, size }),
-      });
+      const r = await api<ImageEditResponse>(
+        `/content/assets/${asset.id}/${mode === 'translate' ? 'ai-translate' : 'ai-edit'}`,
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            mode === 'translate'
+              ? { language, keep, model, quality, size }
+              : { prompt, model, quality, size },
+          ),
+        },
+      );
       setLast(r);
       onDone(`AI đã vẽ xong. Ảnh mới là thành phẩm “${r.title}” (bản nháp) trong Kho thành phẩm.`);
     } catch (e) {
@@ -65,7 +79,7 @@ export function AiImageEdit({
 
   return (
     <section className="mb-4 rounded-md border border-line p-3 text-sm">
-      <h3 className="mb-2 font-semibold">AI sửa ảnh theo lời mô tả (trả tiền theo lần)</h3>
+      <h3 className="mb-2 font-semibold">AI sửa ảnh hoặc dịch chữ trong ảnh (trả tiền theo lần)</h3>
       {blocked ? (
         <p className="text-muted">{blocked}</p>
       ) : (
@@ -76,16 +90,61 @@ export function AiImageEdit({
             phẩm, chữ và logo: hãy xem kỹ trước khi duyệt. Ảnh gốc không bị thay đổi.
           </p>
           <label className="grid gap-1">
-            Cần sửa gì
-            <textarea
+            Việc cần làm
+            <select
               className={inputCls}
-              rows={3}
-              maxLength={IMAGE_EDIT_LIMITS.promptMax}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Ví dụ: Đổi nền thành mặt bàn gỗ sáng, giữ nguyên sản phẩm"
-            />
+              value={mode}
+              onChange={(e) => {
+                const m = e.target.value as 'edit' | 'translate';
+                setMode(m);
+                // Translating keeps small text sharp only with the careful model.
+                if (m === 'translate') setModel('gpt-image-2.6-sunburst');
+              }}
+            >
+              <option value="edit">Sửa theo lời mô tả</option>
+              <option value="translate">Dịch chữ trong ảnh sang ngôn ngữ khác</option>
+            </select>
           </label>
+          {mode === 'translate' ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1">
+                Dịch sang
+                <select
+                  className={inputCls}
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as SubtitleLanguage)}
+                >
+                  {SUBTITLE_LANGUAGES.map((x) => (
+                    <option key={x} value={x}>
+                      {SUBTITLE_LANGUAGE_LABEL[x]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1">
+                Giữ nguyên các chữ (tên thương hiệu, mã hàng)
+                <input
+                  className={inputCls}
+                  maxLength={300}
+                  value={keep}
+                  onChange={(e) => setKeep(e.target.value)}
+                  placeholder="Ví dụ: MARIS, X5 Pro"
+                />
+              </label>
+            </div>
+          ) : (
+            <label className="grid gap-1">
+              Cần sửa gì
+              <textarea
+                className={inputCls}
+                rows={3}
+                maxLength={IMAGE_EDIT_LIMITS.promptMax}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Ví dụ: Đổi nền thành mặt bàn gỗ sáng, giữ nguyên sản phẩm"
+              />
+            </label>
+          )}
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="grid gap-1">
               Kiểu AI
@@ -134,10 +193,14 @@ export function AiImageEdit({
             <button
               type="button"
               className={btnCls}
-              disabled={busy || prompt.trim().length < 3}
+              disabled={busy || (mode === 'edit' && prompt.trim().length < 3)}
               onClick={run}
             >
-              {busy ? 'AI đang vẽ, có thể mất một đến hai phút…' : 'Cho AI vẽ lại (tốn tiền)'}
+              {busy
+                ? 'AI đang vẽ, có thể mất một đến hai phút…'
+                : mode === 'translate'
+                  ? 'Cho AI dịch chữ (tốn tiền)'
+                  : 'Cho AI vẽ lại (tốn tiền)'}
             </button>
             {last && (
               <span className="text-muted">

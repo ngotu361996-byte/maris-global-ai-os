@@ -79,6 +79,11 @@ lại**. Ảnh và lời mô tả được gửi tới OpenAI qua AI Provider c�
 *Thấp* trước. Ảnh mới nằm trong Kho thành phẩm ở trạng thái nháp, có thẻ `ai-image`; ảnh gốc không đổi. AI có thể vẽ sai chi tiết
 sản phẩm, chữ và logo, nên xem kỹ trước khi duyệt. Cần quyền tạo nội dung bằng AI và một AI Provider loại OpenAI đang bật.
 
+**AI dịch chữ trong ảnh**: cũng ở khung đó, ô **Việc cần làm** chọn *Dịch chữ trong ảnh sang ngôn ngữ khác*, chọn **Dịch sang**,
+gõ các chữ cần **giữ nguyên** (tên thương hiệu, mã hàng) rồi bấm **Cho AI dịch chữ**. AI viết lại chữ trong ảnh bằng ngôn ngữ
+đích và cố giữ nguyên phần còn lại; số, giá, đơn vị được giữ. Mỗi ngôn ngữ là một lần trả tiền. Hãy đọc lại từng dòng chữ và so
+sản phẩm với ảnh gốc trước khi duyệt.
+
 **Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm
 **Tạo phụ đề từ lời nói**; máy Worker có Media AI nghe và tạo phụ đề có thời điểm. Hoặc **Nhập tệp SRT/VTT** có sẵn. Phụ đề
 sẵn sàng thì **Sửa** từng dòng (chữ, thời điểm), **Tải SRT/VTT**, hoặc **AI dịch** sang ngôn ngữ khác (bản dịch là phụ đề mới,

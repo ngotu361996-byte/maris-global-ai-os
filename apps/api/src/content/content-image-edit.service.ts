@@ -7,6 +7,15 @@ import {
   IMAGE_EDIT_LIMITS,
   imageEditCostUsd,
   imageEditSchema,
+  IMAGE_TRANSLATE_TAG,
+  imageTranslatePrompt,
+  imageTranslateSchema,
+  SUBTITLE_LANGUAGE_LABEL,
+  type ImageEditModel,
+  type ImageEditQuality,
+  type ImageEditSize,
+  type ImageTranslateInput,
+  type ImageTranslateResponse,
   type ImageEditInput,
   type ImageEditResponse,
   type ImageEditUsage,
@@ -51,8 +60,64 @@ export class ContentImageEditService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async edit(ctx: Ctx, assetId: string, raw: ImageEditInput): Promise<ImageEditResponse> {
+  edit(ctx: Ctx, assetId: string, raw: ImageEditInput): Promise<ImageEditResponse> {
     const body = imageEditSchema.parse(raw);
+    return this.run(ctx, assetId, {
+      ...body,
+      language: null,
+      tags: [AI_IMAGE_TAG],
+      suffix: 'AI sửa',
+      action: 'content.image_edit.created',
+      note: (from) =>
+        `Ảnh do AI vẽ lại từ “${from}” (${body.model}, chất lượng ${body.quality}). Yêu cầu: ${body.prompt}`,
+      more: { prompt: body.prompt },
+    });
+  }
+
+  /**
+   * Translating the text in an image (Sprint 73): the same paid call, with the words written by
+   * the system so the AI changes the text and nothing else. The item is in the target language.
+   */
+  async translate(
+    ctx: Ctx,
+    assetId: string,
+    raw: ImageTranslateInput,
+  ): Promise<ImageTranslateResponse> {
+    const body = imageTranslateSchema.parse(raw);
+    const label = SUBTITLE_LANGUAGE_LABEL[body.language];
+    const made = await this.run(ctx, assetId, {
+      ...body,
+      prompt: imageTranslatePrompt(body.language, body.keep),
+      tags: [AI_IMAGE_TAG, IMAGE_TRANSLATE_TAG],
+      suffix: label,
+      action: 'content.image_translate.created',
+      note: (from) =>
+        `Chữ trong ảnh “${from}” do AI dịch sang ${label} (${body.model}, chất lượng ${body.quality})${body.keep ? `. Giữ nguyên: ${body.keep}` : ''}. AI vẽ lại cả ảnh: cần so với ảnh gốc`,
+      more: { language: body.language, keep: body.keep },
+    });
+    return { ...made, language: body.language };
+  }
+
+  private async run(
+    ctx: Ctx,
+    assetId: string,
+    body: {
+      prompt: string;
+      model: ImageEditModel;
+      quality: ImageEditQuality;
+      size: ImageEditSize;
+      title: string | null;
+      folderId: string | null;
+      /** The language of the new item; null keeps the default. */
+      language: string | null;
+      tags: string[];
+      /** Added to the source's title when no title is given. */
+      suffix: string;
+      action: string;
+      note: (sourceTitle: string) => string;
+      more: Record<string, unknown>;
+    },
+  ): Promise<ImageEditResponse> {
     const plan = await this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
       const asset = await this.content.assetIn(tx, ctx, assetId);
@@ -160,7 +225,7 @@ export class ContentImageEditService {
       const saved = await this.db.withContext(ctx, async (tx) => {
         await tx.insert(aiProviderCalls).values({ id: uuidv7(), ...call, outcome: 'ok' });
         await this.governor.afterSpend(tx, ctx.tenantId);
-        const title = (body.title ?? `${plan.asset.title} · AI sửa`).slice(0, 200);
+        const title = (body.title ?? `${plan.asset.title} · ${body.suffix}`).slice(0, 200);
         let item = await this.content.createItemIn(
           tx,
           ctx,
@@ -168,22 +233,20 @@ export class ContentImageEditService {
             title,
             kind: 'image',
             folderId: body.folderId,
-            tags: [AI_IMAGE_TAG],
+            tags: body.tags,
+            ...(body.language ? { language: body.language } : {}),
           }),
           null,
         );
         item = await this.content.addFileVersionIn(tx, ctx, item, file, {
           sourceAssetIds: [plan.asset.id],
           workerJobId: null,
-          note: `Ảnh do AI vẽ lại từ “${plan.asset.title}” (${body.model}, chất lượng ${body.quality}). Yêu cầu: ${body.prompt}`.slice(
-            0,
-            1000,
-          ),
+          note: body.note(plan.asset.title).slice(0, 1000),
         });
         await this.audit.append(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
-          action: 'content.image_edit.created',
+          action: body.action,
           targetType: 'content_item',
           targetId: item.id,
           metadata: {
@@ -192,7 +255,7 @@ export class ContentImageEditService {
             model: body.model,
             quality: body.quality,
             size: body.size,
-            prompt: body.prompt,
+            ...body.more,
             usage: made.usage,
             costUsd,
             sha256: file.sha256,

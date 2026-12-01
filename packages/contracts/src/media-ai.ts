@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUBTITLE_LANGUAGES, type SubtitleLanguage } from './subtitles';
 import type { WorkerJobStatus } from './worker-jobs';
 import {
   EDIT_PLAN_MAX_STEPS,
@@ -316,6 +317,54 @@ export interface ImageEditResponse {
   height: number | null;
   /** From the tokens the provider reports; null when it reported none. */
   costUsd: number | null;
+}
+
+/**
+ * Translating the text in an image (Sprint 73, skill img.translate_text): the same paid call as an
+ * edit by description, with the words written by the system, so the AI is told to change the text
+ * and nothing else. The result is an item in the target language.
+ */
+export const IMAGE_TRANSLATE_TAG = 'ai-translated';
+export const imageTranslateSchema = z
+  .object({
+    language: z.enum(SUBTITLE_LANGUAGES),
+    /** Words to leave as they are: brand and product names, codes. */
+    keep: z.string().trim().max(300).default(''),
+    model: z.enum(IMAGE_EDIT_MODELS).default('gpt-image-2.6-sunburst'),
+    quality: z.enum(IMAGE_EDIT_QUALITIES).default('medium'),
+    size: z.enum(IMAGE_EDIT_SIZES).default('auto'),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type ImageTranslateInput = z.input<typeof imageTranslateSchema>;
+const TRANSLATE_INTO: Record<SubtitleLanguage, string> = {
+  vi: 'Vietnamese (with all diacritics)',
+  en: 'English',
+  zh: 'Simplified Chinese',
+  th: 'Thai',
+  id: 'Indonesian',
+  ms: 'Malay',
+  ko: 'Korean',
+  ja: 'Japanese',
+  fr: 'French',
+  de: 'German',
+  es: 'Spanish',
+};
+/** What the AI is told when it translates the text of an image. */
+export function imageTranslatePrompt(language: SubtitleLanguage, keep: string): string {
+  return [
+    `Translate every piece of text in this image into ${TRANSLATE_INTO[language]}.`,
+    'Write natural advertising copy with the same meaning, not a word-for-word translation.',
+    'Keep each text in the same place, with the same font style, size, weight, colour and alignment; shrink it slightly only if the translation does not fit.',
+    'Keep numbers, prices, units and measurements exactly as they are.',
+    'Do not change anything else: the product, logos, people, background, colours, layout and image proportions stay identical.',
+    'Do not add any new text, watermark or decoration.',
+    ...(keep ? [`Leave these words untranslated, exactly as written: ${keep}`] : []),
+  ].join(' ');
+}
+export interface ImageTranslateResponse extends ImageEditResponse {
+  language: SubtitleLanguage;
 }
 
 export const decideEditPlanSchema = z.object({ note: z.string().trim().max(2000).default('') }).strict();
