@@ -166,6 +166,7 @@
   "GET content/assets/:id/find-text content.read",
   "POST content/assets/:id/analyze content.manage",
   "POST content/assets/:id/analyze/describe content.generate",
+  "POST content/assets/:id/analyze/draft content.generate",
   "POST content/assets/:id/find-text content.manage",
   "GET content/assets/:id/localize content.read",
   "POST content/assets/:id/localize content.generate",

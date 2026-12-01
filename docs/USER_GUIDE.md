@@ -117,6 +117,12 @@ nhiều biến thể để thử quảng cáo**. Đánh dấu những đoạn mu
 chữ), đánh dấu các giọng đọc muốn thử. Mỗi cách kết hợp thành một video riêng tên "… · Biến thể 1, 2, 3…", tối đa 8 video một lần;
 dòng bên dưới báo sẽ dựng bao nhiêu video. Bấm **Dựng n biến thể**. Mọi thứ khác (khung hình, nhạc, chuyển cảnh) lấy theo bản dựng.
 
+**AI đề xuất bản dựng**: trong phần **Thêm đoạn bằng cách chọn cảnh**, chọn video, bấm **Chia cảnh** rồi **AI mô tả các cảnh**
+(cần một AI Provider đang bật). Sau đó gõ **Mục tiêu của video** (có thể bỏ trống), đặt **Dài tối đa (giây)** và bấm **AI đề xuất
+bản dựng**. AI chọn cảnh, xếp thứ tự, viết chữ mở đầu, chữ kêu gọi cuối video và tên video rồi điền vào biểu mẫu, kèm lý do. AI chưa
+dựng gì cả: xem lại các đoạn và chữ, sửa nếu cần, rồi bấm **Dựng video**. Đề xuất mới thay các đoạn đang có trong danh sách. AI chỉ
+biết lời mô tả của từng cảnh nên có thể chọn chưa hay; bấm lại để có đề xuất khác.
+
 **Giọng đọc trong video dựng**: ở ô **Giọng đọc** của khung dựng video, chọn một mục âm thanh trong kho thành phẩm (giọng AI đọc,
 giọng lồng tiếng theo phụ đề, hoặc tệp tự tải lên). Giọng đọc phát từ đầu video, hoặc từ thời điểm ghi ở ô **Giọng đọc bắt đầu ở** (ví dụ `0:05`), và bị cắt ở chỗ video kết thúc. Khi có cả nhạc nền,
 ô **Nhạc nền tự nhỏ lại khi có giọng đọc** (bật sẵn) làm nhạc nhỏ đi một chút (vẫn nghe được) lúc có tiếng nói rồi to lại sau đó; nhạc vẫn nhỏ quá thì kéo **Âm lượng nhạc nền** lên. Muốn chỉ nghe giọng

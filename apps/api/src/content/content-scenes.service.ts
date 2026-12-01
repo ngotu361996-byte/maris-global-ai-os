@@ -8,12 +8,19 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  ASSEMBLY_DRAFT_RULES,
+  assemblyDraftPrompt,
+  assemblyDraftSchema,
+  parseAssemblyDraft,
   parseSceneNotes,
   SCENE_NOTE_LIMITS,
   SCENE_NOTE_RULES,
   sceneNotePrompt,
   scenesResultSchema,
   VIDEO_SCENES,
+  type AssemblyDraft,
+  type AssemblyDraftInput,
+  type AssemblyDraftResponse,
   type VideoAnalysisResponse,
 } from '@maris/contracts';
 import type { ChatTurn } from '../ai/adapters';
@@ -209,6 +216,174 @@ export class ContentScenesService {
       );
     }
     return (await this.media.analyses(ctx, assetId)).analysis!;
+  }
+
+  /**
+   * An AI proposes an assembly from the described scenes of a video (Sprint 67, the Video Editor
+   * agent of the Media AI design): which scenes, in what order, with which texts. It reads only
+   * the descriptions kept by `describe`; the proposal fills the assembly form and nothing is
+   * queued or saved, so a person still decides what is made.
+   */
+  async draft(ctx: Ctx, assetId: string, raw: AssemblyDraftInput): Promise<AssemblyDraftResponse> {
+    const input = assemblyDraftSchema.parse(raw);
+    const prepared = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const asset = await this.content.assetIn(tx, ctx, assetId);
+      if (asset.archivedAt)
+        throw new ConflictException({
+          code: 'CONTENT_STATE',
+          message: 'Video gốc đã được lưu trữ',
+        });
+      if (asset.rightsStatus === 'restricted')
+        throw bad(
+          'MEDIA_RIGHTS_RESTRICTED',
+          `Video gốc “${asset.title}” được đánh dấu Không được dùng`,
+        );
+      const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', assetId, 1);
+      const result =
+        found?.response.status === 'completed'
+          ? scenesResultSchema.safeParse(found.response.result)
+          : null;
+      if (!found || !result?.success)
+        throw bad('SCENES_NOT_READY', 'Chia cảnh video trước, rồi mới nhờ AI đề xuất bản dựng');
+      const [notes] = await tx
+        .select({ scenes: contentSceneNotes.scenes, summary: contentSceneNotes.summary })
+        .from(contentSceneNotes)
+        .where(
+          and(
+            eq(contentSceneNotes.jobId, found.response.id),
+            eq(contentSceneNotes.tenantId, ctx.tenantId),
+          ),
+        );
+      if (!notes || notes.scenes.length !== result.data.scenes.length)
+        throw bad(
+          'SCENES_NOT_DESCRIBED',
+          'Bấm “AI mô tả các cảnh” trước: AI cần mô tả của từng cảnh để đề xuất bản dựng',
+        );
+      const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
+      const candidates = await this.governor.filter(
+        tx,
+        ctx.tenantId,
+        applyRegistry(
+          orderCandidates(rows, null, null),
+          await this.models.rows(tx, ctx.tenantId),
+          undefined,
+        ),
+      );
+      if (!candidates.length)
+        throw new ConflictException({
+          code: 'NO_PROVIDER',
+          message: 'Chưa có AI Provider nào đang bật',
+        });
+      return { jobId: found.response.id, scenes: result.data.scenes, notes, candidates };
+    });
+
+    const messages: ChatTurn[] = [
+      { role: 'system', content: ASSEMBLY_DRAFT_RULES },
+      {
+        role: 'user',
+        content: assemblyDraftPrompt(prepared.scenes, prepared.notes, input.goal, input.maxSec),
+      },
+    ];
+    const abort = new AbortController();
+    const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
+    const timer = setTimeout(() => abort.abort(), DESCRIBE_TIMEOUT_MS);
+    let routed: RouteResult;
+    try {
+      routed = await this.router.route({
+        candidates: prepared.candidates,
+        messages,
+        signal: abort.signal,
+        emit: () => undefined,
+        resolveKey: (p: ProviderRow) =>
+          p.secretRef
+            ? this.db.withContext(ctx, (tx) => this.vault.resolve(tx, ctx.tenantId, p.secretRef!))
+            : Promise.resolve(null),
+      });
+    } finally {
+      clearTimeout(timer);
+      unwatch();
+    }
+
+    let draft: AssemblyDraft | null = null;
+    let problem: string | null = null;
+    if (routed.status === 'complete')
+      try {
+        draft = parseAssemblyDraft(routed.content, prepared.scenes, input.maxSec);
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+    else problem = routed.errorMessage ?? 'AI không trả lời';
+
+    await this.db.withContext(ctx, async (tx) => {
+      if (routed.calls.length) {
+        await tx.insert(aiProviderCalls).values(
+          routed.calls.map((c) => ({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            providerId: c.providerId,
+            model: c.model,
+            outcome: c.outcome,
+            errorCode: c.errorCode,
+            inputTokens: c.inputTokens,
+            outputTokens: c.outputTokens,
+            costUsd: c.costUsd == null ? null : String(c.costUsd),
+            latencyMs: c.latencyMs,
+          })),
+        );
+        await this.governor.afterSpend(tx, ctx.tenantId);
+      }
+      if (!draft) return;
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.assembly.drafted',
+        targetType: 'content_asset',
+        targetId: assetId,
+        metadata: {
+          jobId: prepared.jobId,
+          goal: input.goal,
+          maxSec: input.maxSec,
+          scenes: draft.order.map((i) => i + 1),
+          dropped: draft.dropped,
+          providerId: routed.provider?.id ?? null,
+          model: routed.model,
+          costUsd: routed.costUsd,
+        },
+        ip: ctx.ip,
+      });
+    });
+
+    if (!draft) {
+      this.logger.warn(
+        `assembly draft for job ${prepared.jobId} failed: ${routed.errorCode ?? 'UNREADABLE'}`,
+      );
+      throw new HttpException(
+        {
+          code: routed.status === 'complete' ? 'DRAFT_AI_UNREADABLE' : 'DRAFT_AI_FAILED',
+          message: `AI chưa đề xuất được bản dựng: ${problem}`,
+        },
+        502,
+      );
+    }
+    const last = prepared.scenes.length - 1;
+    const text = (t: string, when: 'start' | 'end') =>
+      t ? [{ text: t, when, position: 'bottom' as const, seconds: 3 }] : [];
+    return {
+      title: draft.title || null,
+      clips: draft.order.map((i) => ({
+        assetId,
+        startSec: prepared.scenes[i]!.start,
+        // The last scene runs to the end of the video, whatever its length was measured as.
+        endSec: i === last ? null : prepared.scenes[i]!.end,
+        scene: i + 1,
+      })),
+      texts: [...text(draft.startText, 'start'), ...text(draft.endText, 'end')],
+      why: draft.why,
+      totalSec: draft.totalSec,
+      dropped: draft.dropped,
+      model: routed.model ?? '',
+    };
   }
 
   /** The sheet of scene pictures as the AI gets it; a sheet too large to send is refused. */

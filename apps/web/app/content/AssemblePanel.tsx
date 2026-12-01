@@ -11,6 +11,7 @@ import {
   ASSEMBLE_TRANSITION_LABEL,
   ASSEMBLE_TRANSITIONS,
   ASSEMBLE_VARIANTS,
+  ASSEMBLY_DRAFT,
   IMAGE_FIT_LABEL,
   IMAGE_FITS,
   IMAGE_PRESET_INFO,
@@ -24,6 +25,7 @@ import {
   type AssembleTransition,
   type AssembleVariants,
   type AssembleVideo,
+  type AssemblyDraftResponse,
   type AssemblyVariantsResponse,
   type AssembliesResponse,
   type AssemblyResponse,
@@ -115,6 +117,11 @@ export function AssemblePanel({
   const [sceneAsset, setSceneAsset] = useState('');
   const [sceneCut, setSceneCut] = useState<{ start: number; end: number | null } | null>(null);
   const [sceneClear, setSceneClear] = useState(0);
+  // An assembly proposed by AI from the described scenes (Sprint 67).
+  const [draftGoal, setDraftGoal] = useState('');
+  const [draftSec, setDraftSec] = useState<number>(ASSEMBLY_DRAFT.secDefault);
+  const [drafting, setDrafting] = useState(false);
+  const [draftNote, setDraftNote] = useState<string | null>(null);
   /** Variants (Sprint 66): the parts (by row key) that each open one, end texts a line each, voices. */
   const [varOpen, setVarOpen] = useState(false);
   const [varOpenings, setVarOpenings] = useState<number[]>([]);
@@ -185,6 +192,47 @@ export function AssemblePanel({
       },
     ]);
     setNext((n) => n + 1);
+  };
+  /**
+   * Asks AI for an assembly of the video whose scenes are shown and fills the form with it: the
+   * parts, the opening and closing texts, and a title when there is none. Nothing is made yet.
+   */
+  const draft = async (assetId: string) => {
+    setDrafting(true);
+    setProblem(null);
+    setDraftNote(null);
+    try {
+      const r = await api<AssemblyDraftResponse>(`/content/assets/${assetId}/analyze/draft`, {
+        method: 'POST',
+        body: JSON.stringify({ goal: draftGoal, maxSec: draftSec }),
+      });
+      setRows(
+        r.clips.map((c, i) => ({
+          key: next + i,
+          assetId: c.assetId,
+          start: c.startSec > 0 ? clock(c.startSec) : '',
+          end: c.endSec !== null ? clock(c.endSec) : '',
+        })),
+      );
+      setTexts((cur) => [
+        // A text shown for the whole video is the person's own; the AI writes the two ends.
+        ...cur.filter((t) => t.when === 'whole'),
+        ...r.texts.map((t, i) => ({ key: next + r.clips.length + i, ...t })),
+      ]);
+      setNext((n) => n + r.clips.length + r.texts.length);
+      if (r.title && !title.trim()) setTitle(r.title);
+      setSceneCut(null);
+      setSceneClear((n) => n + 1);
+      setDraftNote(
+        `AI đề xuất ${r.clips.length} đoạn (cảnh ${r.clips.map((c) => c.scene).join(', ')}), dài khoảng ${r.totalSec} giây.${
+          r.dropped ? ` Đã bỏ ${r.dropped} cảnh cuối để không dài quá ${draftSec} giây.` : ''
+        }${r.why ? ` Lý do: ${r.why}` : ''} Xem lại các đoạn và chữ bên dưới, sửa nếu cần, rồi bấm “Dựng video”.`,
+      );
+    } catch (e) {
+      onError(e);
+    } finally {
+      setDrafting(false);
+    }
   };
   const change = (key: number, patch: Partial<PartRow>) => {
     setProblem(null);
@@ -464,6 +512,62 @@ export function AssemblePanel({
                 Không cần gõ thời điểm: chọn một video, bấm “Chia cảnh” nếu video chưa được chia,
                 rồi bấm vào cảnh muốn lấy.
               </p>
+            )}
+            {sceneVideo && (
+              <div className="grid gap-2 border-t border-line pt-2">
+                <p className="text-xs text-muted">
+                  Hoặc để AI chọn cảnh, xếp thứ tự và viết chữ giúp (cần bấm “AI mô tả các cảnh”
+                  trước). AI chỉ điền vào biểu mẫu; anh/chị xem lại rồi mới dựng.
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="min-w-40 flex-1">
+                    <span className="mb-1 block text-xs">Mục tiêu của video (có thể bỏ trống)</span>
+                    <input
+                      className={inputCls}
+                      value={draftGoal}
+                      maxLength={ASSEMBLY_DRAFT.goalMax}
+                      placeholder="Ví dụ: giới thiệu cần câu cho người mới"
+                      onChange={(e) => setDraftGoal(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span className="mb-1 block text-xs">Dài tối đa (giây)</span>
+                    <input
+                      type="number"
+                      className={`${inputCls} !w-24`}
+                      min={ASSEMBLY_DRAFT.secMin}
+                      max={ASSEMBLY_DRAFT.secMax}
+                      value={draftSec}
+                      onChange={(e) =>
+                        setDraftSec(
+                          Math.min(
+                            ASSEMBLY_DRAFT.secMax,
+                            Math.max(ASSEMBLY_DRAFT.secMin, Number(e.target.value) || 0),
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={btnGhostCls}
+                    disabled={drafting}
+                    onClick={() => void draft(sceneVideo.id)}
+                  >
+                    {drafting ? 'AI đang đề xuất…' : 'AI đề xuất bản dựng'}
+                  </button>
+                </div>
+                {rows.length > 0 && !draftNote && (
+                  <p className="text-xs text-muted">
+                    Lưu ý: đề xuất của AI sẽ thay các đoạn đang có trong danh sách.
+                  </p>
+                )}
+                {draftNote && (
+                  <p role="status" className="rounded border border-accent p-2 text-xs">
+                    {draftNote}
+                  </p>
+                )}
+              </div>
             )}
           </fieldset>
           <div className="grid gap-3 sm:grid-cols-2">

@@ -88,6 +88,9 @@ import {
   translateSubtitleSchema,
   assembleVariantsSchema,
   assembleVideoSchema,
+  assemblyDraftSchema,
+  type AssemblyDraftInput,
+  type AssemblyDraftResponse,
   type AssembleVariants,
   type AssembleVideo,
   type AssemblyVariantsResponse,
@@ -643,6 +646,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<VideoAnalysisResponse> {
     return this.scenes.describe(ctxOf(user, tenant, req), id);
+  }
+
+  /** An AI proposes an assembly from the described scenes; nothing is queued (Sprint 67). */
+  @Post('assets/:id/analyze/draft')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-assembly-draft', limit: 20, windowSec: 60, by: 'ip' })
+  draftAssembly(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(assemblyDraftSchema)) body: AssemblyDraftInput,
+    @Req() req: Request,
+  ): Promise<AssemblyDraftResponse> {
+    return this.scenes.draft(ctxOf(user, tenant, req), id, body);
   }
 
   @Get('assets/:id/analyze')
