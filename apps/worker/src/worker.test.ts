@@ -3043,3 +3043,81 @@ test('an edit plan places the subject on a background picture, with a soft shado
   await assert.rejects(runEditPlan(sharp, source, input, async (_op, png) => sharp(png).ensureAlpha(0).png().toBuffer(), () => {}, fetchImage), /Không thấy chủ thể/);
   await assert.rejects(runEditPlan(sharp, source, input, ai, () => {}), /ảnh nền/);
 });
+
+test('an edit plan draws the texts of an advert from a template, with a logo', async (t) => {
+  const { loadSharp } = await import('./image');
+  const { runEditPlan, layoutImage } = await import('./edit');
+  const { editStepsSchema, jobFeatures, editStepAssets } = await import('@maris/contracts');
+  const sharp = await loadSharp();
+  if (!sharp) return t.skip('sharp không có trên máy này');
+  const id = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+  const text = { headline: 'Nước mắm <Phú Quốc> & bạn', sub: 'Ủ chượp 12 tháng', price: '189.000đ', cta: 'Mua ngay' };
+
+  // The layout is the last step; only it may follow the platform size. Defaults are filled in.
+  const resize = { skill: 'img.resize_platform', params: { preset: 'feed_portrait', fit: 'cover' } } as const;
+  assert.ok(!editStepsSchema.safeParse([{ skill: 'img.layout', params: {} }]).success);
+  assert.ok(!editStepsSchema.safeParse([{ skill: 'img.layout', params: text }, resize]).success);
+  assert.ok(!editStepsSchema.safeParse([resize, { skill: 'img.remove_bg' }, { skill: 'img.layout', params: text }]).success);
+  const steps = editStepsSchema.parse([resize, { skill: 'img.layout', params: { ...text, logoAssetId: id(3) } }]);
+  assert.deepEqual(steps[1]!.params, { template: 'band_bottom', ...text, color: '#111827', accent: '#f59e0b', logoAssetId: id(3) });
+  assert.deepEqual(jobFeatures('media.ai.image', { steps }), ['media.ai.image.layout']);
+  assert.deepEqual(editStepAssets(steps), [{ assetId: id(3), what: 'logo' }]);
+  assert.deepEqual(editStepAssets(editStepsSchema.parse([{ skill: 'img.layout', params: text }])), []);
+
+  // Text needs a font on the machine; a build machine without one skips the drawing.
+  const probe = await sharp({ text: { text: 'A', font: 'Arial', width: 40, height: 40, rgba: true } }).png().toBuffer().catch(() => null);
+  if (!probe || ((await sharp(probe).stats()).channels[3]?.max ?? 0) === 0)
+    return t.skip('máy này không có phông chữ');
+
+  const source = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#e0d8c8' } }).png().toBuffer();
+  const logo = await sharp({ create: { width: 300, height: 100, channels: 3, background: '#1d4ed8' } }).png().toBuffer();
+  const asked: string[] = [];
+  const fetchImage = async (assetId: string) => {
+    asked.push(assetId);
+    return logo;
+  };
+  const noAi = async () => {
+    throw new Error('không dùng AI');
+  };
+  const input = { planId: id(0), assetId: id(1), steps, format: 'png' as const, preview: false };
+  const notes: string[] = [];
+  const out = await runEditPlan(sharp, source, input, noAi, (_i, label, note) => notes.push(`${label}: ${note}`), fetchImage);
+  assert.deepEqual(asked, [id(3)]);
+  assert.deepEqual([out.width, out.height], [1080, 1350]);
+  assert.ok(notes.some((n) => n === 'Bố cục quảng cáo: Dải màu ở dưới, 4 dòng chữ, có logo'), notes.join(' | '));
+  const at = async (data: Buffer, x: number, y: number) => [...(await sharp(data).removeAlpha().extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer())];
+  const near = (a: number[], b: number[], d = 6) => a.every((v, i) => Math.abs(v - b[i]!) <= d);
+  // The picture is untouched above the band; the logo is in the top left corner.
+  assert.ok(near(await at(out.data, 540, 500), [224, 216, 200]), String(await at(out.data, 540, 500)));
+  assert.ok(near(await at(out.data, 80, 70), [29, 78, 216]), String(await at(out.data, 80, 70)));
+  // The band at the bottom is dark, with white text and the price and button in the accent colour.
+  const laid = await layoutImage(sharp, await sharp(source).resize(1080, 1350, { fit: 'cover' }).png().toBuffer(), steps[1]!.params as never, logo);
+  assert.ok(laid.band.top > 1350 / 2 && laid.band.top + laid.band.height === 1350, JSON.stringify(laid.band));
+  assert.ok(near(await at(out.data, 1070, laid.band.top + 6), [34, 40, 54], 14), String(await at(out.data, 1070, laid.band.top + 6)));
+  const band = await sharp(out.data).removeAlpha().extract({ left: 0, top: laid.band.top, width: 1080, height: laid.band.height }).raw().toBuffer();
+  let [white, amber] = [0, 0];
+  for (let i = 0; i < band.length; i += 3) {
+    const [r, g, b] = [band[i]!, band[i + 1]!, band[i + 2]!];
+    if (r > 235 && g > 235 && b > 235) white++;
+    if (r > 225 && g > 135 && g < 180 && b < 60) amber++;
+  }
+  assert.ok(white > 2000, `white text pixels: ${white}`);
+  assert.ok(amber > 4000, `price and button pixels: ${amber}`);
+
+  // The other templates: a band at the top (logo below, on the right), or the darkened bottom.
+  const base = await sharp(source).resize(1080, 1350, { fit: 'cover' }).png().toBuffer();
+  const topped = await layoutImage(sharp, base, { ...steps[1]!.params, template: 'band_top', color: '#fde68a' } as never, logo);
+  assert.equal(topped.band.top, 0);
+  assert.ok(near(await at(topped.png, 1000, 1270), [29, 78, 216]));
+  assert.ok(near(await at(topped.png, 540, 900), [224, 216, 200]));
+  const shaded = await layoutImage(sharp, base, { ...steps[1]!.params, template: 'shade_bottom', sub: '', price: '', cta: '' } as never);
+  assert.equal(shaded.texts, 1);
+  const low = await at(shaded.png, 1070, 1345);
+  assert.ok(low[0]! < 90, `shade: ${low}`);
+  assert.ok(near(await at(shaded.png, 540, 300), [224, 216, 200]));
+
+  // The preview is small; a logo that cannot be fetched stops the plan.
+  const preview = await runEditPlan(sharp, source, { ...input, preview: true }, noAi, () => {}, fetchImage);
+  assert.deepEqual([preview.width, preview.height], [410, 512]);
+  await assert.rejects(runEditPlan(sharp, source, input, noAi, () => {}), /logo/);
+});

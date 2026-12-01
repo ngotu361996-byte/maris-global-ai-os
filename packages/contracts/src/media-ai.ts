@@ -146,6 +146,11 @@ export const IMAGE_SKILL_INFO: Record<ImageSkill, { label: string; description: 
     description: 'Đổi về cỡ của nền tảng (vuông 1:1, dọc 4:5, 9:16, ngang 16:9, thumbnail)',
     pack: null,
   },
+  'img.layout': {
+    label: 'Bố cục quảng cáo',
+    description: 'Đặt tiêu đề, giá, lời kêu gọi và logo lên ảnh theo mẫu; chữ do người nhập, không do AI vẽ',
+    pack: null,
+  },
 };
 
 /** Ready-made plans (công thức). */

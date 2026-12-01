@@ -34,6 +34,7 @@ import {
   type VideoAnalysisResponse,
   type VideoAnalysesResponse,
   type EditStep,
+  editStepAssets,
   type MediaJobResponse,
   type MediaJobsResponse,
   type MediaOutputResponse,
@@ -437,12 +438,10 @@ export class ContentMediaService {
       job.kind === ANALYZE_KIND
     ) {
       const own = (job.input as { assetId?: string }).assetId;
-      // An edit plan that places its subject on a background (Sprint 69) may also read that picture.
+      // An edit plan may also read the background (Sprint 69) and the logo (Sprint 70) its steps name.
       const scenes =
         job.kind === 'media.ai.image'
-          ? ((job.input as { steps?: EditStep[] }).steps ?? []).flatMap((s) =>
-              s.skill === 'img.scene' ? [s.params.assetId] : [],
-            )
+          ? editStepAssets((job.input as { steps?: EditStep[] }).steps ?? []).map((a) => a.assetId)
           : [];
       if (assetId !== own && !scenes.includes(assetId)) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);

@@ -65,6 +65,7 @@ const USES_STABILIZE = sql`(${schema.workerJobs.input}->>'stabilize') = 'true'`;
 const USES_REFRAME = sql`(${schema.workerJobs.input}->>'reframe') = 'true'`;
 const USES_COLOR = sql`COALESCE(${schema.workerJobs.input}->>'color', 'none') <> 'none'`;
 const USES_SCENE = sql`(COALESCE(${schema.workerJobs.input}->'steps', '[]'::jsonb) @> '[{"skill":"img.scene"}]'::jsonb)`;
+const USES_LAYOUT = sql`(COALESCE(${schema.workerJobs.input}->'steps', '[]'::jsonb) @> '[{"skill":"img.layout"}]'::jsonb)`;
 const USES_ASSEMBLE_TRANSITION = sql`COALESCE(${schema.workerJobs.input}->>'transition', 'none') <> 'none'`;
 const USES_ASSEMBLE_TEXTS = sql`jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0`;
 const USES_ASSEMBLE_VOICE = sql`(${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL`;
@@ -409,6 +410,9 @@ export class WorkerJobsService {
             caps.includes('media.ai.image.scene')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.ai.image' AND ${USES_SCENE})`,
+            caps.includes('media.ai.image.layout')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.ai.image' AND ${USES_LAYOUT})`,
             caps.includes('media.assemble.transition')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_TRANSITION})`,

@@ -6,7 +6,12 @@ import {
   EDIT_PLAN_STATUS_LABEL,
   EDIT_RECIPE_INFO,
   EDIT_RECIPES,
+  IMAGE_PRESETS,
+  IMAGE_PRESET_INFO,
   IMAGE_SKILL_INFO,
+  LAYOUT_LIMITS,
+  LAYOUT_TEMPLATE_LABEL,
+  LAYOUT_TEMPLATES,
   MEDIA_LIMITS,
   SCENE_POSITION_LABEL,
   SCENE_POSITIONS,
@@ -15,6 +20,8 @@ import {
   type EditPlanResponse,
   type EditPlansResponse,
   type EditRecipe,
+  type ImagePreset,
+  type LayoutTemplate,
   type ScenePosition,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
@@ -77,13 +84,23 @@ export function EditPlanner({
   onError: (e: unknown) => void;
 }) {
   const [data, setData] = useState<EditPlansResponse | null>(null);
-  const [recipe, setRecipe] = useState<EditRecipe | 'scene'>('marketplace_standard');
+  const [recipe, setRecipe] = useState<EditRecipe | 'scene' | 'layout'>('marketplace_standard');
   // Placing the subject on a background picture of the library (Sprint 69).
   const [backdrops, setBackdrops] = useState<AssetResponse[] | null>(null);
   const [backdrop, setBackdrop] = useState('');
   const [sizePct, setSizePct] = useState<number>(BACKDROP_LIMITS.sizeDefaultPct);
   const [position, setPosition] = useState<ScenePosition>('bottom');
   const [shadow, setShadow] = useState(true);
+  // The texts of an advert, drawn from a template (Sprint 70).
+  const [template, setTemplate] = useState<LayoutTemplate>('band_bottom');
+  const [headline, setHeadline] = useState('');
+  const [sub, setSub] = useState('');
+  const [price, setPrice] = useState('');
+  const [cta, setCta] = useState('');
+  const [bandColor, setBandColor] = useState('#111827');
+  const [accent, setAccent] = useState('#f59e0b');
+  const [logo, setLogo] = useState('');
+  const [adSize, setAdSize] = useState<ImagePreset | ''>('');
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -96,7 +113,7 @@ export function EditPlanner({
   );
   useEffect(() => void load(), [load]);
   useEffect(() => {
-    if (recipe !== 'scene' || backdrops) return;
+    if ((recipe !== 'scene' && recipe !== 'layout') || backdrops) return;
     api<AssetResponse[]>('/content/assets?kind=image&limit=200')
       .then((a) =>
         setBackdrops(a.filter((x) => !!x.file && !x.archivedAt && x.rightsStatus !== 'restricted')),
@@ -156,7 +173,7 @@ export function EditPlanner({
             <select
               className={inputCls}
               value={recipe}
-              onChange={(e) => setRecipe(e.target.value as EditRecipe | 'scene')}
+              onChange={(e) => setRecipe(e.target.value as EditRecipe | 'scene' | 'layout')}
             >
               {EDIT_RECIPES.map((r) => (
                 <option key={r} value={r}>
@@ -164,6 +181,7 @@ export function EditPlanner({
                 </option>
               ))}
               <option value="scene">Đặt sản phẩm lên ảnh nền có sẵn</option>
+              <option value="layout">Thêm chữ quảng cáo (tiêu đề, giá, lời kêu gọi)</option>
             </select>
           </label>
           {recipe === 'scene' ? (
@@ -217,6 +235,107 @@ export function EditPlanner({
                 </label>
               </div>
             </>
+          ) : recipe === 'layout' ? (
+            <>
+              <p className="text-muted">
+                Đặt tiêu đề, giá, lời kêu gọi và logo lên ảnh theo mẫu. Chữ được in đúng như bạn gõ (có dấu tiếng Việt), AI
+                không vẽ chữ và không sửa ảnh. Kết quả là JPEG.
+              </p>
+              <label className="grid gap-1">
+                Tiêu đề (bắt buộc)
+                <input
+                  className={inputCls}
+                  maxLength={LAYOUT_LIMITS.headlineMax}
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  placeholder="Ví dụ: Nước mắm truyền thống Phú Quốc"
+                />
+              </label>
+              <label className="grid gap-1">
+                Dòng phụ
+                <input
+                  className={inputCls}
+                  maxLength={LAYOUT_LIMITS.subMax}
+                  value={sub}
+                  onChange={(e) => setSub(e.target.value)}
+                  placeholder="Ví dụ: Ủ chượp 12 tháng, không chất bảo quản"
+                />
+              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="grid gap-1">
+                  Giá
+                  <input
+                    className={inputCls}
+                    maxLength={LAYOUT_LIMITS.priceMax}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    placeholder="Ví dụ: 189.000đ"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  Lời kêu gọi (nút)
+                  <input
+                    className={inputCls}
+                    maxLength={LAYOUT_LIMITS.ctaMax}
+                    value={cta}
+                    onChange={(e) => setCta(e.target.value)}
+                    placeholder="Ví dụ: Mua ngay"
+                  />
+                </label>
+                <label className="grid gap-1">
+                  Mẫu
+                  <select
+                    className={inputCls}
+                    value={template}
+                    onChange={(e) => setTemplate(e.target.value as LayoutTemplate)}
+                  >
+                    {LAYOUT_TEMPLATES.map((x) => (
+                      <option key={x} value={x}>
+                        {LAYOUT_TEMPLATE_LABEL[x]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  Cỡ ảnh
+                  <select
+                    className={inputCls}
+                    value={adSize}
+                    onChange={(e) => setAdSize(e.target.value as ImagePreset | '')}
+                  >
+                    <option value="">Giữ cỡ ảnh gốc</option>
+                    {IMAGE_PRESETS.filter((x) => x !== 'original').map((x) => (
+                      <option key={x} value={x}>
+                        {IMAGE_PRESET_INFO[x].label} ({IMAGE_PRESET_INFO[x].width}×{IMAGE_PRESET_INFO[x].height})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-1">
+                  Logo (ảnh trong kho, không bắt buộc)
+                  <select className={inputCls} value={logo} onChange={(e) => setLogo(e.target.value)}>
+                    <option value="">{backdrops ? 'Không gắn logo' : 'Đang tải danh sách ảnh…'}</option>
+                    {choices.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="flex flex-wrap items-end gap-3">
+                  {template !== 'shade_bottom' && (
+                    <label className="flex items-center gap-2">
+                      Màu dải
+                      <input type="color" value={bandColor} onChange={(e) => setBandColor(e.target.value)} />
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2">
+                    Màu giá và nút
+                    <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} />
+                  </label>
+                </div>
+              </div>
+            </>
           ) : (
             <p className="text-muted">{EDIT_RECIPE_INFO[recipe].description}</p>
           )}
@@ -224,7 +343,7 @@ export function EditPlanner({
             <button
               type="button"
               className={btnCls}
-              disabled={busy || (recipe === 'scene' && !backdrop)}
+              disabled={busy || (recipe === 'scene' && !backdrop) || (recipe === 'layout' && !headline.trim())}
               onClick={() =>
                 act(
                   () =>
@@ -239,7 +358,28 @@ export function EditPlanner({
                               { skill: 'img.scene', params: { assetId: backdrop, sizePct, position, shadow } },
                             ],
                           }
-                        : { recipe },
+                        : recipe === 'layout'
+                          ? {
+                              title: `Chữ quảng cáo: ${headline.trim()}`.slice(0, 120),
+                              format: 'jpeg',
+                              steps: [
+                                ...(adSize ? [{ skill: 'img.resize_platform', params: { preset: adSize, fit: 'cover' } }] : []),
+                                {
+                                  skill: 'img.layout',
+                                  params: {
+                                    template,
+                                    headline,
+                                    sub,
+                                    price,
+                                    cta,
+                                    color: bandColor,
+                                    accent,
+                                    logoAssetId: logo || null,
+                                  },
+                                },
+                              ],
+                            }
+                          : { recipe },
                     ),
                   'Đã lập kế hoạch. Máy Worker sẽ làm bản xem trước nhỏ để bạn duyệt trước khi sửa ảnh thật.',
                 )

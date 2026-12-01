@@ -454,6 +454,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   trong kho. `EditPlansService.checkScene` kiểm ảnh nền khi tạo, khi làm lại xem trước và khi duyệt; `agentFile` cho Worker tải
   thêm đúng ảnh nền đó. Worker ghép bằng sharp (`placeOnScene` trong `edit.ts`), không có model mới. Tính năng Worker
   `media.ai.image.scene`: Worker cũ không được giao kế hoạch có bước này.
+- Bố cục quảng cáo (Sprint 70): skill `img.layout` (bước cuối, chỉ nó được đứng sau `img.resize_platform`) vẽ tiêu đề, dòng phụ,
+  giá, nút kêu gọi và logo theo mẫu (`layoutImage` trong `edit.ts`, sharp với chữ dựng bằng phông của máy; không model nào vẽ
+  chữ). Logo là một ảnh của kho, kiểm và cấp cho Worker như ảnh nền (`editStepAssets`). Tính năng Worker `media.ai.image.layout`.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.
