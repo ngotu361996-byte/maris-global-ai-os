@@ -18,7 +18,9 @@ import {
   EDIT_RECIPE_INFO,
   editStepsSchema,
   IMAGE_SKILL_INFO,
+  jobFeatures,
   OFFLINE_AFTER_SEC,
+  WORKER_FEATURE_LABEL,
   type CreateEditPlan,
   type DecideEditPlan,
   type EditPlanJob,
@@ -106,7 +108,22 @@ export class EditPlansService {
     return this.db.withContext(ctx, async (tx) => {
       const asset = await this.content.assetIn(tx, ctx, assetId);
       usableImage(asset, 'Ảnh gốc');
+      await this.checkScene(tx, ctx, steps, assetId);
       if (body.folderId) await this.content.folderIn(tx, ctx, body.folderId, 'output');
+      // A chosen machine whose Worker is older than what the plan asks for would never take it.
+      const need = jobFeatures(KIND, { steps });
+      if (body.targetDeviceId && need.length) {
+        const [d] = await tx
+          .select({ name: devices.name, capabilities: devices.capabilities })
+          .from(devices)
+          .where(and(eq(devices.tenantId, ctx.tenantId), eq(devices.id, body.targetDeviceId)));
+        const lacks = d ? need.filter((f) => !d.capabilities.includes(f)) : [];
+        if (d && lacks.length)
+          throw new ConflictException({
+            code: 'MEDIA_WORKER_OUTDATED',
+            message: `Worker trên máy “${d.name}” cần cập nhật để ${lacks.map((f) => WORKER_FEATURE_LABEL[f]).join(', ')}`,
+          });
+      }
       const id = uuidv7();
       const title = (body.title ?? recipe?.label ?? describe(steps)).slice(0, 120);
       await tx.insert(contentEditPlans).values({
@@ -132,6 +149,16 @@ export class EditPlansService {
       });
       return (await this.responses(tx, ctx, [plan]))[0]!;
     });
+  }
+
+  /** The background a plan places its subject on (Sprint 69): another usable image of the library. */
+  private async checkScene(tx: Tx, ctx: Ctx, steps: EditStep[], assetId: string): Promise<void> {
+    for (const s of steps) {
+      if (s.skill !== 'img.scene') continue;
+      if (s.params.assetId === assetId)
+        throw bad('EDIT_SCENE_INVALID', 'Ảnh nền phải là ảnh khác với ảnh đang sửa');
+      usableImage(await this.content.assetIn(tx, ctx, s.params.assetId), 'Ảnh nền');
+    }
   }
 
   list(ctx: Ctx, assetId: string): Promise<EditPlansResponse> {
@@ -185,6 +212,7 @@ export class EditPlansService {
         throw state('Chỉ làm lại bản xem trước khi lần trước bị lỗi hoặc đã dừng');
       const asset = await this.content.assetIn(tx, ctx, plan.assetId);
       usableImage(asset, 'Ảnh gốc');
+      await this.checkScene(tx, ctx, plan.steps as EditStep[], plan.assetId);
       const next = await this.queue(tx, ctx, plan, asset.title, true);
       await this.log(tx, ctx, 'content.edit_plan.preview_retried', next, { previewJobId: next.previewJobId });
       return (await this.responses(tx, ctx, [next]))[0]!;
@@ -208,6 +236,8 @@ export class EditPlansService {
         );
       const asset = await this.content.assetIn(tx, ctx, plan.assetId);
       usableImage(asset, 'Ảnh gốc');
+      // The background may have been archived or marked not to be used since the preview.
+      await this.checkScene(tx, ctx, plan.steps as EditStep[], plan.assetId);
       let next = await this.queue(tx, ctx, plan, asset.title, false);
       if (!again) {
         [next] = (await tx
