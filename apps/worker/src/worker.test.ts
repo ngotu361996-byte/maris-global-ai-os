@@ -2355,6 +2355,30 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(ass.includes('{\\an5\\fad(250,250)}MARIS'));
   assert.equal(assembledLength([{ length: 4 }, { length: 6 }], 0.5), 9.5);
 
+  // Sprint 63: the voice is the last input; with music it also presses the music down.
+  const voicePlan = (duck: boolean, music: boolean) => {
+    const plan = assembleArgs({
+      parts: [{ file: 'a', start: 0, length: 4, hasAudio: true }],
+      music: music ? { file: 'm', volume: 0.2 } : null,
+      voice: { file: 'v', volume: 0.9 },
+      duck,
+      clipVolume: 1,
+      width: 1080,
+      height: 1920,
+      fit: 'cover',
+      background: '#000000',
+      quality: 'standard',
+      out: 'o.mp4',
+    });
+    return plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  };
+  const ducked = voicePlan(true, true);
+  assert.ok(ducked.includes('[2:a:0]') && ducked.includes('volume=0.9,apad,atrim=0:4,asplit=2[voice][key]'));
+  assert.ok(ducked.includes('[loud][key]sidechaincompress=') && ducked.includes('[sound][music][voice]amix=inputs=3:duration=first:normalize=0[a]'));
+  assert.ok(!voicePlan(false, true).includes('sidechaincompress'));
+  const only = voicePlan(true, false);
+  assert.ok(only.includes('[1:a:0]') && !only.includes('sidechaincompress') && only.includes('[sound][voice]amix=inputs=2'));
+
   // Without music, and with the parts' sound left out, the result still has a (silent) sound track.
   const quiet = assembleArgs({
     parts: parts.slice(0, 1),
@@ -2410,9 +2434,10 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
       signal: new AbortController().signal,
       timeoutSec: 600,
       report: () => undefined,
-      downloadTo: async (what: { assetId: string }, dest: string) => {
-        fetched.push(what.assetId);
-        copyFileSync(files[what.assetId]!, dest);
+      downloadTo: async (what: { assetId?: string; itemId?: string }, dest: string) => {
+        const id = (what.assetId ?? what.itemId)!;
+        fetched.push(id);
+        copyFileSync(files[id]!, dest);
         return 1;
       },
       uploadFile: async (preset: string, name: string, file: string) => {
@@ -2524,6 +2549,39 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   });
   assert.ok(brightest(titled.out, 0.5) < 60, `no text at the start: ${brightest(titled.out, 0.5)}`);
   assert.ok(brightest(titled.out, 2.5) > 180, `text in the last second: ${brightest(titled.out, 2.5)}`);
+
+  // Sprint 63: a voice-over is laid over the video, and the music gives way while it speaks.
+  const V = '00000000-0000-4000-8000-000000000004';
+  const spoken = join(dir, 'voice.wav');
+  // One second of silence, one second of a 300 Hz "voice", then silence.
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3',
+    '-af', "volume='between(t,1,2)':eval=frame", spoken,
+  ]);
+  files[V] = spoken;
+  /** Loudness of one pitch in a stretch of the file, in dB. */
+  const band = (file: string, hz: number, from: number, len: number) => {
+    const r = spawnSync(
+      ff.ffmpeg,
+      ['-hide_banner', '-ss', String(from), '-t', String(len), '-i', file, '-vn', '-af', `bandpass=f=${hz}:width_type=h:w=80,volumedetect`, '-f', 'null', '-'],
+      { encoding: 'utf8' },
+    );
+    return Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(r.stderr)?.[1]?.replace('-inf', '-200') ?? NaN);
+  };
+  const voiced = await run({ clips: [{ assetId: B }], preset: 'original', musicAssetId: M, musicVolume: 1, voiceItemId: V, voiceVersion: 1 });
+  assert.deepEqual(voiced.fetched, [B, M, V]);
+  assert.ok(Math.abs(Number(probe(voiced.out).format.duration) - 3) < 0.15);
+  const [quiet, speaking] = [band(voiced.out, 300, 0.2, 0.6), band(voiced.out, 300, 1.2, 0.6)];
+  // The filter lets a little of the loud music through, so outside the voice's second it is not silent.
+  assert.ok(speaking > -30 && quiet < speaking - 12, `the voice is heard in its second: ${quiet} then ${speaking} dB`);
+  const [before, under] = [band(voiced.out, 880, 0.2, 0.6), band(voiced.out, 880, 1.3, 0.6)];
+  assert.ok(under < before - 6, `the music gives way to the voice: ${before} then ${under} dB`);
+  // Asked not to, the music keeps its level.
+  const level = await run({ clips: [{ assetId: B }], preset: 'original', musicAssetId: M, musicVolume: 1, voiceItemId: V, voiceVersion: 1, duckMusic: false });
+  assert.ok(Math.abs(band(level.out, 880, 1.3, 0.6) - band(level.out, 880, 0.2, 0.6)) < 2);
+  // A voice alone, without music.
+  const alone = await run({ clips: [{ assetId: B }], preset: 'original', voiceItemId: V, voiceVersion: 1 });
+  assert.ok(band(alone.out, 300, 1.2, 0.6) > -30 && loudness(alone.out, 2.3, 0.6) < -60);
 
   // A part that starts after its video ends is refused with the reason.
   await assert.rejects(

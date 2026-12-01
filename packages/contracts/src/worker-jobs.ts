@@ -519,6 +519,16 @@ export const mediaAssembleObject = z
     /** An audio of the library played under the whole video, repeated when it is shorter. */
     musicAssetId: z.uuid().nullable().default(null),
     musicVolume: volume.default(0.2),
+    /**
+     * A voice-over laid over the whole video (Sprint 63): an audio item of the output library,
+     * e.g. a dubbed voice. Cut where the video ends.
+     */
+    voiceItemId: z.uuid().nullable().default(null),
+    /** The version of that item, set by MARIS when the job is queued. */
+    voiceVersion: z.number().int().min(1).nullable().default(null),
+    voiceVolume: volume.default(1),
+    /** Lower the music while the voice speaks. */
+    duckMusic: z.boolean().default(true),
     quality: z.enum(VIDEO_QUALITIES).default('standard'),
     title: z.string().trim().min(1).max(160).nullable().default(null),
     /** Output folder for the new item. */
@@ -761,6 +771,7 @@ export const WORKER_FEATURES = [
   'media.video.silence_cut_voice',
   'media.assemble.transition',
   'media.assemble.texts',
+  'media.assemble.voice',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -771,6 +782,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.silence_cut_voice': 'cắt khoảng lặng khi có giọng đọc',
   'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
   'media.assemble.texts': 'in chữ lên video dựng',
+  'media.assemble.voice': 'lồng giọng đọc vào video dựng',
 };
 
 type Loose = Record<string, unknown>;
@@ -791,6 +803,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (typeof i.transition === 'string' && i.transition !== 'none')
       need.push('media.assemble.transition');
     if (Array.isArray(i.texts) && i.texts.length > 0) need.push('media.assemble.texts');
+    if (typeof i.voiceItemId === 'string') need.push('media.assemble.voice');
     return need;
   }
   if (kind !== 'media.video') return [];
@@ -819,6 +832,12 @@ export function jobInputFor(
     const out = { ...(input as Loose) };
     if (!capabilities.includes('media.assemble.transition')) delete out.transition;
     if (!capabilities.includes('media.assemble.texts')) delete out.texts;
+    if (!capabilities.includes('media.assemble.voice')) {
+      delete out.voiceItemId;
+      delete out.voiceVersion;
+      delete out.voiceVolume;
+      delete out.duckMusic;
+    }
     return out;
   }
   if (kind !== 'media.video') return input;

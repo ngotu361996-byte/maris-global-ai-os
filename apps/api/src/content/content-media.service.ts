@@ -434,11 +434,12 @@ export class ContentMediaService {
     return this.content.assetFile(jobCtx(job), assetId);
   }
 
-  /** The voice-over of a video job (the version chosen when it was queued), for its worker. */
+  /** The voice-over of a job (the version chosen when it was queued), for its worker. */
   async agentVoice(deviceKey: string | undefined, jobId: string, itemId: string) {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
-    if (job.kind !== VIDEO) throw notFound();
-    const input = job.input as VideoInput;
+    // A video job, or an assembly (Sprint 63), may read its one voice-over.
+    if (job.kind !== VIDEO && job.kind !== ASSEMBLE_KIND) throw notFound();
+    const input = job.input as Pick<VideoInput, 'voiceItemId' | 'voiceVersion'>;
     if (!input.voiceItemId || itemId !== input.voiceItemId || !input.voiceVersion) throw notFound();
     return this.content.versionFile(jobCtx(job), itemId, input.voiceVersion);
   }
@@ -673,6 +674,8 @@ export class ContentMediaService {
               .then((f) => f.id)
               .catch(() => null)
           : null;
+        // The voice-over's own sources carry over, so its rights are checked with the video's.
+        const voice = input.voiceItemId ? await this.voiceSources(tx, ctx, input) : null;
         let item = await this.content.createItemIn(
           tx,
           ctx,
@@ -689,10 +692,11 @@ export class ContentMediaService {
             ...new Set([
               ...input.clips.map((c) => c.assetId),
               ...(input.musicAssetId ? [input.musicAssetId] : []),
+              ...(voice?.sources ?? []),
             ]),
           ],
           workerJobId: job.id,
-          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
         });
         await tx.insert(contentMediaOutputs).values({
           id: uuidv7(),
@@ -732,7 +736,7 @@ export class ContentMediaService {
   // ---------------------------------------------------------------------------------------------
 
   /** A voice-over that a video job may use: an audio item with a file, not rejected or archived. */
-  private async voice(tx: Tx, ctx: Ctx, itemId: string) {
+  async voice(tx: Tx, ctx: Ctx, itemId: string) {
     const item = await this.content.itemIn(tx, ctx, itemId);
     if (item.kind !== 'audio' || item.currentVersion < 1)
       throw bad('MEDIA_VOICE_INVALID', 'Giọng đọc phải là mục âm thanh trong kho thành phẩm');
@@ -767,7 +771,11 @@ export class ContentMediaService {
   }
 
   /** The voice-over's title and the sources of the version used, so rights carry over. */
-  private async voiceSources(tx: Tx, ctx: Ctx, input: VideoInput) {
+  private async voiceSources(
+    tx: Tx,
+    ctx: Ctx,
+    input: Pick<VideoInput, 'voiceItemId' | 'voiceVersion'>,
+  ) {
     const item = await this.content.itemIn(tx, ctx, input.voiceItemId!);
     const [version] = await tx
       .select({ sources: contentItemVersions.sourceAssetIds })

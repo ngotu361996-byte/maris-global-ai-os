@@ -25,6 +25,7 @@ import {
   type AssembliesResponse,
   type AssemblyResponse,
   type AssetResponse,
+  type ItemResponse,
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
@@ -102,6 +103,10 @@ export function AssemblePanel({
   const [open, setOpen] = useState(false);
   const [videos, setVideos] = useState<AssetResponse[]>([]);
   const [audios, setAudios] = useState<AssetResponse[]>([]);
+  const [voices, setVoices] = useState<ItemResponse[]>([]);
+  const [voice, setVoice] = useState('');
+  const [voicePct, setVoicePct] = useState(100);
+  const [duck, setDuck] = useState(true);
   const [data, setData] = useState<AssembliesResponse | null>(null);
   const [rows, setRows] = useState<PartRow[]>([]);
   const [next, setNext] = useState(1);
@@ -133,6 +138,16 @@ export function AssemblePanel({
     api<AssetResponse[]>('/content/assets?kind=audio&limit=200')
       .then((a) => setAudios(a.filter(usable)))
       .catch(onError);
+    // Voice-overs are audio items of the output library (read aloud or dubbed by AI, or uploaded).
+    api<ItemResponse[]>('/content/items?kind=audio&limit=200')
+      .then((v) =>
+        setVoices(
+          v.filter(
+            (x) => x.currentVersion >= 1 && x.status !== 'rejected' && x.status !== 'archived',
+          ),
+        ),
+      )
+      .catch(() => undefined);
     // onError is a new function on every render of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh]);
@@ -179,6 +194,9 @@ export function AssemblePanel({
           clipVolume: clipPct / 100,
           musicAssetId: music || null,
           musicVolume: musicPct / 100,
+          voiceItemId: voice || null,
+          voiceVolume: voicePct / 100,
+          duckMusic: duck,
           title: title.trim() || null,
           transition,
           texts: texts
@@ -218,7 +236,7 @@ export function AssemblePanel({
           </button>
         </div>
       ) : (
-        <form onSubmit={submit} className="grid gap-3 text-sm">
+        <form onSubmit={submit} className="grid min-w-0 gap-3 text-sm [&>*]:min-w-0">
           {data && online.length === 0 && (
             <p className="rounded border border-yellow-600 p-2 text-xs text-yellow-500">
               Chưa có Worker nào đang bật nhận việc dựng video. Việc sẽ chờ tới khi có: cập nhật
@@ -310,7 +328,7 @@ export function AssemblePanel({
             {canAddSelected && (
               <button
                 type="button"
-                className={btnGhostCls}
+                className={`${btnGhostCls} max-w-full truncate`}
                 onClick={() => add(selected.id)}
                 disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
               >
@@ -414,6 +432,35 @@ export function AssemblePanel({
               </label>
             )}
             <label>
+              Giọng đọc (mục âm thanh trong kho thành phẩm)
+              <select
+                className={`${inputCls} mt-1`}
+                value={voice}
+                onChange={(e) => setVoice(e.target.value)}
+              >
+                <option value="">Không lồng giọng đọc</option>
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {voice && (
+              <label>
+                Âm lượng giọng đọc: {voicePct}%
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  className="mt-1 w-full"
+                  value={voicePct}
+                  onChange={(e) => setVoicePct(Number(e.target.value))}
+                />
+              </label>
+            )}
+            <label>
               Chuyển cảnh giữa các đoạn
               <select
                 className={`${inputCls} mt-1`}
@@ -437,6 +484,24 @@ export function AssemblePanel({
               />
             </label>
           </div>
+          {voice && (
+            <div className="grid gap-1 text-xs text-muted">
+              <p>
+                Giọng đọc phát từ đầu video và bị cắt ở chỗ video kết thúc. Muốn chỉ nghe giọng đọc
+                thì kéo “Tiếng gốc của các đoạn” về 0.
+              </p>
+              {music && (
+                <label className="flex items-center gap-2 text-sm text-inherit">
+                  <input
+                    type="checkbox"
+                    checked={duck}
+                    onChange={(e) => setDuck(e.target.checked)}
+                  />
+                  Nhạc nền tự nhỏ lại khi có giọng đọc
+                </label>
+              )}
+            </div>
+          )}
           {transition === 'fade' && (
             <p className="text-xs text-muted">
               Mỗi chỗ nối mờ dần trong {ASSEMBLE_LIMITS.transitionSec} giây (hai đoạn chồng lên
@@ -557,7 +622,10 @@ export function AssemblePanel({
           {data && data.assemblies.length > 0 && (
             <ul className="mt-2 grid gap-2">
               {data.assemblies.map((a) => (
-                <li key={a.id} className="rounded border border-line p-2">
+                <li
+                  key={a.id}
+                  className="min-w-0 rounded border border-line p-2 [overflow-wrap:anywhere]"
+                >
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className={`rounded border px-1.5 py-0.5 ${STATUS_CLS[a.status]}`}>
                       {WORKER_JOB_STATUS_LABEL[a.status]}
@@ -568,6 +636,7 @@ export function AssemblePanel({
                       {new Date(a.createdAt).toLocaleString('vi-VN')}
                       {a.deviceName ? ` · ${a.deviceName}` : ''}
                       {a.musicAssetId ? ' · có nhạc nền' : ''}
+                      {a.voiceItemId ? ' · có giọng đọc' : ''}
                       {a.transition === 'fade' ? ' · chuyển cảnh mờ dần' : ''}
                       {a.texts ? ` · ${a.texts} dòng chữ` : ''}
                     </span>

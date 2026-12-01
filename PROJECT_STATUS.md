@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 62, chuyển cảnh và chữ trên video dựng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 63, giọng đọc trong video dựng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62: chuyển cảnh mờ dần và chữ trên video dựng (`vid.assemble`, phần chuyển cảnh, lớp chữ, lời kêu gọi) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63: giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 63 – Giọng đọc trong video dựng (Giai đoạn 15)
+
+- Phần còn lại của kỹ năng `vid.assemble`; chủ hệ thống đã dựng được video có nhạc, chuyển cảnh và chữ trên máy thật (chữ tiếng Việt có dấu hiện đúng trên Windows) rồi bảo làm tiếp. Không thêm quyền, không có migration, không đổi `run.py`, không thêm đường dẫn API
+- Việc `media.assemble` nhận thêm `voiceItemId` (một mục âm thanh của kho thành phẩm: giọng AI đọc, giọng lồng tiếng theo phụ đề, hoặc tệp tải lên), `voiceVolume` (mặc định 1) và `duckMusic` (mặc định bật). MARIS kiểm tra mục đó như giọng đọc của Xử lý video (`MEDIA_VOICE_INVALID`) và ghi `voiceVersion` lúc giao việc, nên phiên bản mới hơn của giọng đọc không đổi việc đang chờ; người gọi không tự đặt được `voiceVersion`
+- Worker: giọng đọc phát từ đầu video, cắt ở chỗ video kết thúc, trộn với tiếng các đoạn và nhạc. Khi có nhạc và `duckMusic` bật, nhạc bị nén theo giọng đọc bằng bộ lọc `sidechaincompress` của FFmpeg (lùi xuống khi có tiếng nói, trở lại sau khoảng nửa giây)
+- Tính năng Worker mới `media.assemble.voice`, cùng cách với Sprint 62: việc có giọng đọc chỉ giao cho Worker ghi tính năng này; việc không có thì Worker cũ vẫn nhận và bốn trường mới bị bỏ khỏi đầu vào trao cho nó. Worker của việc tải giọng đọc qua `GET /agent/jobs/:id/items/:itemId` (đúng mục và phiên bản của việc, mục khác 404)
+- Video dựng ghi nguồn gồm cả các nguồn của giọng đọc, nên quyền sử dụng của chúng được xét khi duyệt video; ghi chú phiên bản nêu tên giọng đọc. Audit `content.media.requested` ghi thêm `voiceItemId`, `voiceVersion`
+- Web: ô "Giọng đọc", thanh âm lượng giọng đọc, ô "Nhạc nền tự nhỏ lại khi có giọng đọc". Sửa kèm: tên video rất dài không còn làm khung dựng video tràn ngang
+- Test: `sprint63.e2e-spec.ts` (6 test: mặc định; tính năng cần và đầu vào cho Worker cũ; chỉ nhận mục âm thanh có tệp; Worker cũ không nhận, Worker mới nhận đúng phiên bản và chỉ tải được giọng đọc của việc; nguồn của giọng đọc theo vào video; việc thường vẫn tới Worker cũ). Worker: test dựng thật bằng FFmpeg đo từng dải tần (giọng đọc nghe được trong giây của nó, nhạc lùi hơn 6 dB khi có giọng, không lùi khi tắt)
+- Giới hạn: giọng đọc luôn bắt đầu ở đầu video, chưa đặt được thời điểm bắt đầu; tiếng gốc của các đoạn không tự nhỏ lại theo giọng đọc (chỉnh tay bằng thanh âm lượng); chưa chọn đoạn bằng cách bấm vào cảnh đã chia
 
 ## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)
 

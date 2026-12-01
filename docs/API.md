@@ -215,7 +215,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | Phương thức | Đường dẫn | Quyền | Body |
 | --- | --- | --- | --- |
 | GET | `/content/assemble` | content.read |  |
-| POST | `/content/assemble` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
+| POST | `/content/assemble` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `voiceItemId?`: uuid hoặc null, `voiceVolume?`: number, `duckMusic?`: boolean, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assemble/:id/cancel` | content.manage |  |
 | GET | `/content/assets` | content.read |  |
 | POST | `/content/assets` | content.manage | `title`: string, `kind`: text/product/reference, `description?`: string hoặc null, `body?`: string hoặc null, `product?`: object hoặc null, `folderId?`: uuid hoặc null, `source?`: manual/connector/url, `sourceRef?`: string hoặc null, `tags?`: string[], `rightsStatus?`: owned/licensed/permission/unknown/restricted, `rightsHolder?`: string hoặc null, `rightsNote?`: string hoặc null, `rightsExpiresAt?`: string hoặc null |
