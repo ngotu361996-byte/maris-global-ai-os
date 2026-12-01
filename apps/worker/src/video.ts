@@ -1061,8 +1061,11 @@ export function assembleTexts(
 
 /** Frames a second of an assembled video: its parts may differ, the result has one rate. */
 export const ASSEMBLE_FPS = 30;
-/** How the music gives way to a voice: pressed to about a quarter while the voice is heard. */
-const ASSEMBLE_DUCK = 'threshold=0.02:ratio=12:attack=30:release=500:makeup=1';
+/**
+ * How the music gives way to a voice. `mix` bounds it: however loud the voice is, the music loses
+ * at most about 8 dB and is still heard. Without it a loud voice silenced the music altogether.
+ */
+const ASSEMBLE_DUCK = 'threshold=0.01:ratio=20:attack=30:release=500:makeup=1:mix=0.6';
 const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 
 /**
