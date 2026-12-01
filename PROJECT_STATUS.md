@@ -148,6 +148,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Video dựng ghi nguồn gồm cả các nguồn của giọng đọc, nên quyền sử dụng của chúng được xét khi duyệt video; ghi chú phiên bản nêu tên giọng đọc. Audit `content.media.requested` ghi thêm `voiceItemId`, `voiceVersion`
 - Web: ô "Giọng đọc", thanh âm lượng giọng đọc, ô "Nhạc nền tự nhỏ lại khi có giọng đọc". Sửa kèm: tên video rất dài không còn làm khung dựng video tràn ngang
 - Test: `sprint63.e2e-spec.ts` (6 test: mặc định; tính năng cần và đầu vào cho Worker cũ; chỉ nhận mục âm thanh có tệp; Worker cũ không nhận, Worker mới nhận đúng phiên bản và chỉ tải được giọng đọc của việc; nguồn của giọng đọc theo vào video; việc thường vẫn tới Worker cũ). Worker: test dựng thật bằng FFmpeg đo từng dải tần (giọng đọc nghe được trong giây của nó, nhạc lùi hơn 6 dB khi có giọng, không lùi khi tắt)
+- Sửa sau Sprint 63 (2026-12-01): với giọng đọc thu to, nhạc nền bị ép xuống khoảng 30 dB nên gần như mất hẳn. Nay mức giảm có trần: nhạc nhỏ đi khoảng 6 đến 8 dB khi có giọng đọc, dù giọng to hay nhỏ, và vẫn nghe được. Kiểm thử FFmpeg thật có thêm trường hợp giọng đọc ở mức to nhất
 - Giới hạn: giọng đọc luôn bắt đầu ở đầu video, chưa đặt được thời điểm bắt đầu; tiếng gốc của các đoạn không tự nhỏ lại theo giọng đọc (chỉnh tay bằng thanh âm lượng); chưa chọn đoạn bằng cách bấm vào cảnh đã chia
 
 ## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)

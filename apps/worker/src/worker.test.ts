@@ -2563,7 +2563,7 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   const band = (file: string, hz: number, from: number, len: number) => {
     const r = spawnSync(
       ff.ffmpeg,
-      ['-hide_banner', '-ss', String(from), '-t', String(len), '-i', file, '-vn', '-af', `bandpass=f=${hz}:width_type=h:w=80,volumedetect`, '-f', 'null', '-'],
+      ['-hide_banner', '-ss', String(from), '-t', String(len), '-i', file, '-vn', '-af', `${Array(3).fill(`bandpass=f=${hz}:width_type=h:w=80`).join(',')},volumedetect`, '-f', 'null', '-'],
       { encoding: 'utf8' },
     );
     return Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(r.stderr)?.[1]?.replace('-inf', '-200') ?? NaN);
@@ -2572,10 +2572,20 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   assert.deepEqual(voiced.fetched, [B, M, V]);
   assert.ok(Math.abs(Number(probe(voiced.out).format.duration) - 3) < 0.15);
   const [quiet, speaking] = [band(voiced.out, 300, 0.2, 0.6), band(voiced.out, 300, 1.2, 0.6)];
-  // The filter lets a little of the loud music through, so outside the voice's second it is not silent.
-  assert.ok(speaking > -30 && quiet < speaking - 12, `the voice is heard in its second: ${quiet} then ${speaking} dB`);
+  assert.ok(speaking > -30 && quiet < speaking - 20, `the voice is heard in its second: ${quiet} then ${speaking} dB`);
   const [before, under] = [band(voiced.out, 880, 0.2, 0.6), band(voiced.out, 880, 1.3, 0.6)];
-  assert.ok(under < before - 6, `the music gives way to the voice: ${before} then ${under} dB`);
+  // It gives way but is still heard: a few dB down, never silenced.
+  assert.ok(under < before - 3 && under > before - 10, `the music gives way to the voice: ${before} then ${under} dB`);
+  // A voice recorded at full level presses the music no further than that.
+  const L = '00000000-0000-4000-8000-000000000005';
+  files[L] = join(dir, 'loud.wav');
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=3',
+    '-af', "volume='7.5*between(t,1,2)':eval=frame", files[L],
+  ]);
+  const loud = await run({ clips: [{ assetId: B }], preset: 'original', musicAssetId: M, musicVolume: 0.2, voiceItemId: L, voiceVersion: 1 });
+  const [free, pressed] = [band(loud.out, 880, 0.2, 0.6), band(loud.out, 880, 1.3, 0.6)];
+  assert.ok(pressed < free - 3 && pressed > free - 10, `the music stays under a loud voice: ${free} then ${pressed} dB`);
   // Asked not to, the music keeps its level.
   const level = await run({ clips: [{ assetId: B }], preset: 'original', musicAssetId: M, musicVolume: 1, voiceItemId: V, voiceVersion: 1, duckMusic: false });
   assert.ok(Math.abs(band(level.out, 880, 1.3, 0.6) - band(level.out, 880, 0.2, 0.6)) < 2);

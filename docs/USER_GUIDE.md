@@ -105,7 +105,7 @@ trắng viền đen, tự xuống dòng cho vừa khung. Worker bản cũ không
 
 **Giọng đọc trong video dựng**: ở ô **Giọng đọc** của khung dựng video, chọn một mục âm thanh trong kho thành phẩm (giọng AI đọc,
 giọng lồng tiếng theo phụ đề, hoặc tệp tự tải lên). Giọng đọc phát từ đầu video và bị cắt ở chỗ video kết thúc. Khi có cả nhạc nền,
-ô **Nhạc nền tự nhỏ lại khi có giọng đọc** (bật sẵn) làm nhạc lùi xuống lúc có tiếng nói rồi to lại sau đó. Muốn chỉ nghe giọng
+ô **Nhạc nền tự nhỏ lại khi có giọng đọc** (bật sẵn) làm nhạc nhỏ đi một chút (vẫn nghe được) lúc có tiếng nói rồi to lại sau đó; nhạc vẫn nhỏ quá thì kéo **Âm lượng nhạc nền** lên. Muốn chỉ nghe giọng
 đọc thì kéo "Tiếng gốc của các đoạn" về 0.
 
 **AI mô tả các cảnh**: sau khi chia cảnh, bấm **AI mô tả các cảnh** (cần quyền dùng AI và một AI Provider đang bật có model nhìn
