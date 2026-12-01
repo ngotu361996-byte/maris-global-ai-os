@@ -7,6 +7,12 @@ import {
   IMAGE_EDIT_LIMITS,
   imageEditCostUsd,
   imageEditSchema,
+  IMAGE_ERASE_LIMITS,
+  IMAGE_ERASE_TAG,
+  imageErasePrompt,
+  imageEraseSchema,
+  type ImageEraseInput,
+  type ImageRegion,
   IMAGE_TRANSLATE_TAG,
   imageTranslatePrompt,
   imageTranslateSchema,
@@ -31,8 +37,10 @@ import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { DbService } from '../db/db.service';
 import { SecretVaultService } from '../secrets/secret-vault.service';
+import { mediaInfo } from '../files/media-info';
 import { usableImage } from './content-media.service';
 import { ContentService } from './content.service';
+import { maskPng } from './mask-png';
 
 const { aiProviderCalls } = schema;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
@@ -98,6 +106,27 @@ export class ContentImageEditService {
     return { ...made, language: body.language };
   }
 
+  /**
+   * Erasing what is inside the rectangles a person marked (Sprint 74): the same paid call with a
+   * mask, so the AI is to redraw only those places. The result has the size of the source.
+   */
+  erase(ctx: Ctx, assetId: string, raw: ImageEraseInput): Promise<ImageEditResponse> {
+    const body = imageEraseSchema.parse(raw);
+    return this.run(ctx, assetId, {
+      ...body,
+      size: 'auto',
+      prompt: imageErasePrompt(body.what),
+      regions: body.regions,
+      language: null,
+      tags: [AI_IMAGE_TAG, IMAGE_ERASE_TAG],
+      suffix: 'AI xóa vật thừa',
+      action: 'content.image_erase.created',
+      note: (from) =>
+        `AI xóa ${body.what ? `“${body.what}”` : 'vật thừa'} trong ${body.regions.length} vùng khoanh của “${from}” (${body.model}, chất lượng ${body.quality}). Cần so với ảnh gốc`,
+      more: { what: body.what, regions: body.regions },
+    });
+  }
+
   private async run(
     ctx: Ctx,
     assetId: string,
@@ -116,6 +145,8 @@ export class ContentImageEditService {
       action: string;
       note: (sourceTitle: string) => string;
       more: Record<string, unknown>;
+      /** Where the AI may draw; without regions it redraws the whole image. */
+      regions?: ImageRegion[];
     },
   ): Promise<ImageEditResponse> {
     const plan = await this.db.withContext(ctx, async (tx) => {
@@ -154,6 +185,15 @@ export class ContentImageEditService {
     const chunks: Buffer[] = [];
     for await (const c of source.stream) chunks.push(c as Buffer);
     const image = Buffer.concat(chunks);
+    let mask: Buffer | null = null;
+    if (body.regions) {
+      const info = mediaInfo(image.subarray(0, 64 * 1024), plan.asset.mime ?? '');
+      if (!info?.width || !info.height)
+        throw bad('IMAGE_EDIT_NO_SIZE', 'Không đọc được kích thước ảnh để khoanh vùng');
+      if (info.width * info.height > IMAGE_ERASE_LIMITS.maxPixels)
+        throw bad('IMAGE_EDIT_TOO_LARGE', 'Ảnh quá lớn để khoanh vùng, hãy thu nhỏ trước');
+      mask = maskPng(info.width, info.height, body.regions);
+    }
 
     const started = Date.now();
     const failed = async (code: string, outcome: 'error' | 'timeout') =>
@@ -174,6 +214,9 @@ export class ContentImageEditService {
         model: body.model,
         prompt: body.prompt,
         images: [{ image_url: `data:${plan.asset.mime};base64,${image.toString('base64')}` }],
+        ...(mask
+          ? { mask: { image_url: `data:image/png;base64,${mask.toString('base64')}` } }
+          : {}),
         quality: body.quality,
         size: body.size,
         output_format: 'png',

@@ -84,6 +84,10 @@ gõ các chữ cần **giữ nguyên** (tên thương hiệu, mã hàng) rồi b
 đích và cố giữ nguyên phần còn lại; số, giá, đơn vị được giữ. Mỗi ngôn ngữ là một lần trả tiền. Hãy đọc lại từng dòng chữ và so
 sản phẩm với ảnh gốc trước khi duyệt.
 
+**AI xóa vật thừa**: cũng ở khung đó, ô **Việc cần làm** chọn *Xóa vật thừa trong vùng khoanh*. Kéo chuột trên ảnh để khoanh sát
+vật cần xóa (tối đa 5 vùng, bấm **Bỏ vùng** nếu khoanh nhầm), có thể gõ tên vật cần xóa, rồi bấm **Cho AI xóa vật thừa**. AI chỉ
+vẽ lại bên trong các vùng khoanh và lấp bằng nền xung quanh. Ảnh mới là thành phẩm nháp; ảnh gốc không đổi.
+
 **Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm
 **Tạo phụ đề từ lời nói**; máy Worker có Media AI nghe và tạo phụ đề có thời điểm. Hoặc **Nhập tệp SRT/VTT** có sẵn. Phụ đề
 sẵn sàng thì **Sửa** từng dòng (chữ, thời điểm), **Tải SRT/VTT**, hoặc **AI dịch** sang ngôn ngữ khác (bản dịch là phụ đề mới,
