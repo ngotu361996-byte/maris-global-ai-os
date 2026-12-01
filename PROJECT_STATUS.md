@@ -149,6 +149,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Worker cũ không nhận việc này: Worker phải ghi `media.assemble` trong tính năng và gửi lại khi xin việc
 - Web: khung "Dựng video từ nhiều đoạn" ở trang Kho nội dung gốc (thêm đoạn, đổi thứ tự, Từ/Đến, khung hình, nhạc nền, âm lượng, tên video; danh sách lần dựng kèm tiến độ, nút Hủy và đường tới video mới)
 - Test: `sprint61.e2e-spec.ts` (5 test: mặc định và giới hạn; quyền và các trường hợp từ chối; Worker cũ không nhận, Worker mới chỉ tải đúng tệp; lưu một lần thành mục nháp đủ nguồn; hủy và đặt tên). Worker: 2 test mới, trong đó một test dựng video thật bằng FFmpeg từ hai đoạn và nhạc
+- Sau Sprint 61 (chủ hệ thống có nhạc nền lưu dạng .mp4, MARIS xếp là Video gốc nên không chọn được): nhạc nền nhận cả một video trong kho, chỉ lấy phần tiếng
 - Giới hạn: chưa có hiệu ứng chuyển cảnh, lớp chữ, lời kêu gọi cuối video và tự giảm nhạc khi có giọng đọc (phần còn lại của `vid.assemble`); chưa chọn đoạn bằng cách bấm vào cảnh đã chia; trong môi trường phát triển đã thử trên trình duyệt với Worker và FFmpeg thật (ba đoạn từ hai video khác khung, một video không có tiếng, có nhạc: ra video 1080x1920 dài 9 giây), chưa thử trên máy Windows thật
 
 ## Sprint 60 – AI Phụ đề làm bản theo ngôn ngữ (Giai đoạn 15)

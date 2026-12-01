@@ -26,7 +26,7 @@ const notFound = () =>
 /**
  * Assembling a video on a Media Worker (Sprint 61, skill vid.assemble of the Media AI design).
  * Parts of one or several videos of the library are laid end to end, with an audio of the library
- * as music under them. MARIS checks every video and the music (kind, rights, archive) and queues a
+ * (or the sound of a video) as music under them. MARIS checks every video and the music (kind, rights, archive) and queues a
  * media.assemble job; the worker that takes it may fetch only those files, and the video it sends
  * back becomes one video item in draft, traced to all of them, for a person to approve.
  */
@@ -49,8 +49,11 @@ export class ContentAssembleService {
         usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
         titles.set(c.assetId, asset.title);
       }
-      if (input.musicAssetId)
-        usableFile(await this.content.assetIn(tx, ctx, input.musicAssetId), 'audio', 'Nhạc nền');
+      if (input.musicAssetId) {
+        // Music is often kept as an .mp4: a video of the library may be the music, for its sound.
+        const music = await this.content.assetIn(tx, ctx, input.musicAssetId);
+        usableFile(music, music.kind === 'video' ? 'video' : 'audio', 'Nhạc nền');
+      }
       if (input.folderId) await this.content.folderIn(tx, ctx, input.folderId, 'output');
       const first = titles.get(input.clips[0]!.assetId)!;
       const job = await this.jobs.createIn(

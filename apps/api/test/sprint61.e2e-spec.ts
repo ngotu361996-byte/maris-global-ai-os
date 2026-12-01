@@ -177,7 +177,8 @@ describe('Sprint 61 (e2e): a worker assembles a video from parts of several vide
       'MEDIA_NOT_VIDEO',
     );
     expect(await refused({ clips: [{ assetId: ids.music }] })).toBe('MEDIA_NOT_VIDEO');
-    expect(await refused({ ...one, musicAssetId: ids.b })).toBe('MEDIA_NOT_AUDIO');
+    expect(await refused({ ...one, musicAssetId: ids.photo })).toBe('MEDIA_NOT_AUDIO');
+    expect(await refused({ ...one, musicAssetId: ids.banned })).toBe('MEDIA_RIGHTS_RESTRICTED');
     expect(await refused({ clips: [{ assetId: ids.a }, { assetId: ids.banned }] })).toBe(
       'MEDIA_RIGHTS_RESTRICTED',
     );
@@ -334,10 +335,20 @@ describe('Sprint 61 (e2e): a worker assembles a video from parts of several vide
         .expect(202)
     ).body;
     await http.post(X(other.id)).set(as()).expect(404);
+    // Music kept as an .mp4 is a video of the library; its sound may be the music.
+    const mp4Music = (
+      await http
+        .post(A)
+        .set(as())
+        .send({ clips: [{ assetId: ids.a }], musicAssetId: ids.b })
+        .expect(202)
+    ).body;
+    expect(mp4Music.musicAssetId).toBe(ids.b);
+    await http.post(X(mp4Music.id)).set(as()).expect(200);
     const cancelled = (await http.post(X(queued.id)).set(as()).expect(200)).body;
     expect(cancelled).toMatchObject({ id: queued.id, status: 'cancelled', output: null });
     const { assemblies } = (await http.get(A).set(as()).expect(200)).body;
-    expect(assemblies.map((x: { id: string }) => x.id)).toEqual([queued.id, ids.job]);
+    expect(assemblies.map((x: { id: string }) => x.id)).toEqual([mp4Music.id, queued.id, ids.job]);
 
     // The item of a video without a title.
     const next = (
