@@ -17,6 +17,7 @@ import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
+import { AssemblePanel } from './AssemblePanel';
 import { EditPlanner } from './EditPlanner';
 import { ImageProcessor } from './ImageProcessor';
 import { SubtitlePanel } from './SubtitlePanel';
@@ -549,6 +550,15 @@ export default function ContentSourcePage() {
               </div>
             )}
           </Panel>
+
+          <AssemblePanel
+            selected={selected}
+            onDone={(m) => {
+              setError(null);
+              setOk(m);
+            }}
+            onError={fail}
+          />
 
           {selected && (
             <Panel title={`Chi tiết: ${selected.title}`}>

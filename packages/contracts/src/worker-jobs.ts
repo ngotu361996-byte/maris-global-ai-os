@@ -21,6 +21,7 @@ export const WORKER_JOB_KINDS = [
   'media.transcribe',
   'media.find_text',
   'media.analyze',
+  'media.assemble',
 ] as const;
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 /**
@@ -36,6 +37,7 @@ export const INTERNAL_JOB_KINDS = [
   'media.transcribe',
   'media.find_text',
   'media.analyze',
+  'media.assemble',
 ] as const satisfies readonly WorkerJobKind[];
 /** Kinds that run code from a person or a repository: Code Runner devices and infra.code only. */
 export const CODE_JOB_KINDS = ['code.run', 'dev.test'] as const satisfies readonly WorkerJobKind[];
@@ -111,6 +113,12 @@ export const WORKER_JOB_KIND_INFO: Record<
     description:
       'Tìm các chỗ chuyển cảnh trong một video của kho nội dung và làm một bảng ảnh đại diện của từng cảnh, bằng FFmpeg trên máy Worker',
     timeoutSec: 900,
+  },
+  'media.assemble': {
+    label: 'Dựng video nhiều đoạn',
+    description:
+      'Ghép các đoạn của một hay nhiều video trong kho nội dung thành một video, thêm nhạc nền, bằng FFmpeg trên máy Worker',
+    timeoutSec: 3600,
   },
 };
 
@@ -190,6 +198,13 @@ export const VIDEO_PRESETS = [
 export type VideoPreset = (typeof VIDEO_PRESETS)[number];
 /** The output name of a video job's cover picture (ảnh bìa, cắt từ một khung hình). */
 export const VIDEO_COVER = 'cover' as const;
+/** The output name of an assembly job's one video. */
+export const VIDEO_ASSEMBLED = 'assembled' as const;
+/**
+ * Assembling (Sprint 61, skill vid.assemble): at most `clipsMax` parts, each at least
+ * `clipMinSec` long, laid end to end into one video of at most `totalMaxSec`.
+ */
+export const ASSEMBLE_LIMITS = { clipsMax: 12, clipMinSec: 0.5, totalMaxSec: 600 } as const;
 /** The output name of an analysis job's one picture: the sheet of its scenes. */
 export const VIDEO_SCENES = 'scenes' as const;
 export const VIDEO_QUALITIES = ['standard', 'high'] as const;
@@ -414,6 +429,50 @@ export const SUBTITLE_NEEDS_COVER = {
   path: ['subtitleStyle', 'position'],
 };
 
+/** One part of an assembled video: a video of the library, from `startSec` to `endSec` (null: its end). */
+export const assembleClipSchema = z
+  .object({
+    assetId: z.uuid(),
+    startSec: seconds.default(0),
+    endSec: seconds.nullable().default(null),
+  })
+  .strict()
+  .refine(endAfterStart, {
+    message: 'Thời điểm kết thúc phải sau thời điểm bắt đầu',
+    path: ['endSec'],
+  })
+  .refine((c) => c.endSec === null || c.endSec - c.startSec >= ASSEMBLE_LIMITS.clipMinSec, {
+    message: `Mỗi đoạn dài ít nhất ${ASSEMBLE_LIMITS.clipMinSec} giây`,
+    path: ['endSec'],
+  });
+export type AssembleClip = z.output<typeof assembleClipSchema>;
+const volume = z.number().min(0).max(1);
+export const mediaAssembleObject = z
+  .object({
+    /** The parts in the order they are shown. */
+    clips: z
+      .array(assembleClipSchema)
+      .min(1, 'Chọn ít nhất một đoạn')
+      .max(ASSEMBLE_LIMITS.clipsMax, `Tối đa ${ASSEMBLE_LIMITS.clipsMax} đoạn`),
+    /** The frame of the result; `original` is the frame of the first part. */
+    preset: z.enum(VIDEO_PRESETS).default('story'),
+    fit: z.enum(IMAGE_FITS).default('cover'),
+    background: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Màu nền dạng #RRGGBB')
+      .default('#000000'),
+    /** How loud the parts' own sound is; 0 leaves it out. */
+    clipVolume: volume.default(1),
+    /** An audio of the library played under the whole video, repeated when it is shorter. */
+    musicAssetId: z.uuid().nullable().default(null),
+    musicVolume: volume.default(0.2),
+    quality: z.enum(VIDEO_QUALITIES).default('standard'),
+    title: z.string().trim().min(1).max(160).nullable().default(null),
+    /** Output folder for the new item. */
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+
 export const workerJobInputSchemas = {
   diagnostics: z.object({}).strict(),
   'ollama.generate': z
@@ -490,6 +549,7 @@ export const workerJobInputSchemas = {
     .strict(),
   'media.find_text': z.object({ assetId: z.uuid() }).strict(),
   'media.analyze': z.object({ assetId: z.uuid() }).strict(),
+  'media.assemble': mediaAssembleObject,
 } satisfies Record<WorkerJobKind, z.ZodType>;
 export type WorkerJobInput<K extends WorkerJobKind> = z.infer<(typeof workerJobInputSchemas)[K]>;
 
@@ -813,7 +873,11 @@ export function scenesFromCuts(
 }
 
 /** Job kinds added after workers began to say what they can do with each claim. */
-const KINDS_SAID_WITH_CLAIM: readonly string[] = ['media.find_text', 'media.analyze'];
+const KINDS_SAID_WITH_CLAIM: readonly string[] = [
+  'media.find_text',
+  'media.analyze',
+  'media.assemble',
+];
 
 /**
  * What the program that sent a claim can do: of what the device may do (its heartbeat, filtered by

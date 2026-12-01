@@ -2238,6 +2238,212 @@ test('a video is split where its picture changes and one sheet shows every scene
   assert.ok(px[0]! > 200 && px[1]! < 50 && px[2]! > 200, `the pictures are ${[...px]}`);
 });
 
+test('assembling: clips end with their video, and the parts share one frame, rate and sound', async () => {
+  const { assembleParts, assembleArgs, ASSEMBLE_FPS } = await import('./video');
+  const { ASSEMBLE_LIMITS, workerJobInputSchemas: schemas } = await import('@maris/contracts');
+  const id = '00000000-0000-4000-8000-000000000001';
+  // What may be asked.
+  const ok = schemas['media.assemble'].parse({ clips: [{ assetId: id }] });
+  assert.deepEqual(ok.clips, [{ assetId: id, startSec: 0, endSec: null }]);
+  assert.equal(ok.preset, 'story');
+  assert.equal(ok.musicVolume, 0.2);
+  assert.equal(schemas['media.assemble'].safeParse({ clips: [] }).success, false);
+  assert.equal(
+    schemas['media.assemble'].safeParse({ clips: [{ assetId: id, startSec: 2, endSec: 2.2 }] }).success,
+    false,
+  );
+  assert.equal(
+    schemas['media.assemble'].safeParse({
+      clips: Array.from({ length: ASSEMBLE_LIMITS.clipsMax + 1 }, () => ({ assetId: id })),
+    }).success,
+    false,
+  );
+
+  const a = { file: 'a', durationSec: 10, hasAudio: true };
+  const b = { file: 'b', durationSec: 4, hasAudio: false };
+  const parts = assembleParts(
+    [
+      { startSec: 1, endSec: 3 },
+      { startSec: 2, endSec: 9 },
+      { startSec: 0, endSec: null },
+    ],
+    [a, b, a],
+    ASSEMBLE_LIMITS,
+  );
+  assert.deepEqual(parts, [
+    { file: 'a', start: 1, length: 2, hasAudio: true },
+    { file: 'b', start: 2, length: 2, hasAudio: false },
+    { file: 'a', start: 0, length: 10, hasAudio: true },
+  ]);
+  assert.match(
+    assembleParts([{ startSec: 3.8, endSec: null }], [b], ASSEMBLE_LIMITS) as string,
+    /Đoạn 1 bắt đầu ở giây 3.8 nhưng video chỉ dài 4 giây/,
+  );
+  assert.match(
+    assembleParts([{ startSec: 0, endSec: null }], [{ ...a, durationSec: 700 }], ASSEMBLE_LIMITS) as string,
+    /tối đa 600 giây/,
+  );
+  if (typeof parts === 'string') throw new Error(parts);
+
+  const plan = assembleArgs({
+    parts,
+    music: { file: 'm', volume: 0.2 },
+    clipVolume: 0.5,
+    width: 1080,
+    height: 1920,
+    fit: 'cover',
+    background: '#000000',
+    quality: 'standard',
+    out: 'out.mp4',
+  });
+  assert.equal(plan.durationSec, 14);
+  const args = plan.args.join(' ');
+  assert.ok(args.includes('-ss 1 -t 2 -i a -ss 2 -t 2 -i b -ss 0 -t 10 -i a -stream_loop -1 -i m'));
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(
+    graph.includes(
+      `[0:v:0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${ASSEMBLE_FPS},`,
+    ),
+  );
+  // The part without sound gets silence of its own length; the others their sound, turned down.
+  assert.ok(graph.includes('anullsrc=r=48000:cl=stereo,atrim=0:2[a1]'));
+  assert.ok(graph.includes('volume=0.5,apad,atrim=0:10,asetpts=PTS-STARTPTS[a2]'));
+  assert.ok(graph.includes('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[v][sound]'));
+  assert.ok(graph.includes('[3:a:0]') && graph.includes('volume=0.2,atrim=0:14,afade=t=out:st=13:d=1[music]'));
+  assert.ok(graph.includes('[sound][music]amix=inputs=2:duration=first:normalize=0[a]'));
+  assert.ok(args.includes('-map [v] -map [a]') && args.includes('-t 14'));
+
+  // Without music, and with the parts' sound left out, the result still has a (silent) sound track.
+  const quiet = assembleArgs({
+    parts: parts.slice(0, 1),
+    music: null,
+    clipVolume: 0,
+    width: 320,
+    height: 180,
+    fit: 'contain',
+    background: '#112233',
+    quality: 'high',
+    out: 'out.mp4',
+  });
+  const g = quiet.args[quiet.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(g.includes('pad=320:180:(ow-iw)/2:(oh-ih)/2:color=0x112233'));
+  assert.ok(g.includes('anullsrc=r=48000:cl=stereo,atrim=0:2[a0]') && !g.includes('amix'));
+  assert.ok(quiet.args.join(' ').includes('-map [v] -map [sound]') && quiet.args.includes('slow'));
+});
+
+test('parts of two videos become one video with music under it (FFmpeg)', async (t) => {
+  const { findFfmpeg } = await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('Chưa cài FFmpeg trên máy này');
+  const { HANDLERS, capabilities } = await import('./jobs');
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync, copyFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  assert.ok((await capabilities({ allowCode: false })).includes('media.assemble'));
+  const dir = mkdtempSync(join(tmpdir(), 'maris-assemble-test-'));
+  const white = join(dir, 'white.mp4');
+  const black = join(dir, 'black.mp4');
+  const music = join(dir, 'music.wav');
+  // A wide white video with a tone, an upright black video without sound, one second of music.
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=320x180:r=25:d=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', white,
+  ]);
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=180x320:r=24:d=3',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', black,
+  ]);
+  execFileSync(ff.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1', music]);
+  const W = '00000000-0000-4000-8000-000000000001';
+  const B = '00000000-0000-4000-8000-000000000002';
+  const M = '00000000-0000-4000-8000-000000000003';
+  const files: Record<string, string> = { [W]: white, [B]: black, [M]: music };
+  const run = async (input: Record<string, unknown>) => {
+    const out = join(dir, `out-${Math.random().toString(36).slice(2)}.mp4`);
+    const fetched: string[] = [];
+    const sent: string[] = [];
+    const result = (await HANDLERS['media.assemble']!(input, {
+      signal: new AbortController().signal,
+      timeoutSec: 600,
+      report: () => undefined,
+      downloadTo: async (what: { assetId: string }, dest: string) => {
+        fetched.push(what.assetId);
+        copyFileSync(files[what.assetId]!, dest);
+        return 1;
+      },
+      uploadFile: async (preset: string, name: string, file: string) => {
+        sent.push(`${preset}:${name}`);
+        copyFileSync(file, out);
+        return { itemId: '00000000-0000-4000-8000-000000000009' };
+      },
+    } as never)) as { outputs: { width: number; height: number; durationSec: number }[] };
+    return { out, fetched, sent, result };
+  };
+  const probe = (file: string) =>
+    JSON.parse(
+      execFileSync(ff.ffprobe, [
+        '-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file,
+      ]).toString(),
+    ) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
+  /** Mean loudness of a stretch of the file, in dB (FFmpeg's volumedetect). */
+  const loudness = (file: string, from: number, len: number) => {
+    const r = spawnSync(
+      ff.ffmpeg,
+      ['-hide_banner', '-ss', String(from), '-t', String(len), '-i', file, '-vn', '-af', 'volumedetect', '-f', 'null', '-'],
+      { encoding: 'utf8' },
+    );
+    return Number(/mean_volume: (-?[\d.]+|-inf) dB/.exec(r.stderr)?.[1]?.replace('-inf', '-200') ?? NaN);
+  };
+  /** Brightness of the middle of the frame at a time. */
+  const middle = (file: string, at: number) =>
+    execFileSync(
+      ff.ffmpeg,
+      ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'crop=20:20,scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+      { encoding: 'buffer' },
+    )[0]!;
+
+  // White 0–1.5 s, black from second 1 to its end (2 s), white again for half a second: 4 s.
+  const clips = [
+    { assetId: W, startSec: 0, endSec: 1.5 },
+    { assetId: B, startSec: 1, endSec: null },
+    { assetId: W, startSec: 0.5, endSec: 1 },
+  ];
+  const made = await run({ clips, preset: 'original', fit: 'contain', musicAssetId: M });
+  // Each file is fetched once, though the white video is used twice.
+  assert.deepEqual(made.fetched, [W, B, M]);
+  assert.deepEqual(made.sent, ['assembled:assembled-320x180.mp4']);
+  assert.deepEqual(made.result.outputs[0], {
+    ...made.result.outputs[0],
+    width: 320,
+    height: 180,
+    durationSec: 4,
+  });
+  const p = probe(made.out);
+  assert.ok(Math.abs(Number(p.format.duration) - 4) < 0.15, `it is ${p.format.duration} s long`);
+  const v = p.streams.find((x) => x.codec_type === 'video')!;
+  assert.deepEqual([v.width, v.height], [320, 180]);
+  assert.ok(p.streams.some((x) => x.codec_type === 'audio'));
+  assert.ok(middle(made.out, 0.7) > 200, 'the first part is white');
+  assert.ok(middle(made.out, 2.5) < 50, 'the second part is black');
+  assert.ok(middle(made.out, 3.75) > 200, 'the third part is white');
+  // Under the part without sound, the music plays (it is one second long and repeats).
+  assert.ok(loudness(made.out, 2.6, 0.8) > -45, `music under the silent part: ${loudness(made.out, 2.6, 0.8)} dB`);
+
+  // Without music that part is silent, and the white part keeps its tone.
+  const plain = await run({ clips, preset: 'original', fit: 'contain' });
+  assert.deepEqual(plain.fetched, [W, B]);
+  assert.ok(loudness(plain.out, 1.8, 1.4) < -80, `silent part: ${loudness(plain.out, 1.8, 1.4)} dB`);
+  assert.ok(loudness(plain.out, 0.2, 1) > -30, `tone: ${loudness(plain.out, 0.2, 1)} dB`);
+
+  // A part that starts after its video ends is refused with the reason.
+  await assert.rejects(
+    run({ clips: [{ assetId: W, startSec: 5, endSec: null }], preset: 'original' }),
+    /Đoạn 1 bắt đầu ở giây 5 nhưng video chỉ dài 2 giây/,
+  );
+});
+
 test('real models: text printed in a video is found in the Media AI container', async (t) => {
   const { mediaAiReady } = await import('./media-ai');
   const { findFfmpeg } = await import('./video');

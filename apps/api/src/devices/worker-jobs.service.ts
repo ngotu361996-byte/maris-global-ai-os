@@ -545,6 +545,22 @@ export class WorkerJobsService {
     return new Map(rows.map((r) => [r.id, respond(r, names)]));
   }
 
+  /** The latest jobs of one kind, newest first. */
+  async findByKind(tx: Tx, ctx: Ctx, kind: WorkerJobKind, limit: number) {
+    await sweep(tx, ctx.tenantId);
+    const rows = await tx
+      .select()
+      .from(workerJobs)
+      .where(and(eq(workerJobs.tenantId, ctx.tenantId), eq(workerJobs.kind, kind)))
+      .orderBy(desc(workerJobs.createdAt))
+      .limit(limit);
+    const names = await deviceNames(
+      tx,
+      rows.map((r) => r.deviceId),
+    );
+    return rows.map((r) => ({ row: r, response: respond(r, names) }));
+  }
+
   /** Jobs of one kind whose input field equals a value, newest first. */
   async findByInput(
     tx: Tx,

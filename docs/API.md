@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 440 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 443 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -214,6 +214,9 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 
 | Phương thức | Đường dẫn | Quyền | Body |
 | --- | --- | --- | --- |
+| GET | `/content/assemble` | content.read |  |
+| POST | `/content/assemble` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
+| POST | `/content/assemble/:id/cancel` | content.manage |  |
 | GET | `/content/assets` | content.read |  |
 | POST | `/content/assets` | content.manage | `title`: string, `kind`: text/product/reference, `description?`: string hoặc null, `body?`: string hoặc null, `product?`: object hoặc null, `folderId?`: uuid hoặc null, `source?`: manual/connector/url, `sourceRef?`: string hoặc null, `tags?`: string[], `rightsStatus?`: owned/licensed/permission/unknown/restricted, `rightsHolder?`: string hoặc null, `rightsNote?`: string hoặc null, `rightsExpiresAt?`: string hoặc null |
 | GET | `/content/assets/:id` | content.read |  |
@@ -586,7 +589,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | Phương thức | Đường dẫn | Quyền | Body |
 | --- | --- | --- | --- |
 | GET | `/worker-jobs` | infra.read |  |
-| POST | `/worker-jobs` | infra.manage | `kind`: diagnostics/ollama.generate/test.wait/code.run/media.image/media.video/dev.test/media.ai.image/media.transcribe/media.find_text/media.analyze, `title?`: string, `input?`: object, `priority?`: integer, `targetDeviceId?`: uuid hoặc null, `targetKinds?`: server/admin_pc/staff_pc/gpu_worker/media_worker/local_ai_worker/code_runner[], `needGpu?`: boolean, `minFreeRamMb?`: integer, `timeoutSec?`: integer, `maxAttempts?`: integer |
+| POST | `/worker-jobs` | infra.manage | `kind`: diagnostics/ollama.generate/test.wait/code.run/media.image/media.video/dev.test/media.ai.image/media.transcribe/media.find_text/media.analyze/media.assemble, `title?`: string, `input?`: object, `priority?`: integer, `targetDeviceId?`: uuid hoặc null, `targetKinds?`: server/admin_pc/staff_pc/gpu_worker/media_worker/local_ai_worker/code_runner[], `needGpu?`: boolean, `minFreeRamMb?`: integer, `timeoutSec?`: integer, `maxAttempts?`: integer |
 | GET | `/worker-jobs/:id` | infra.read |  |
 | POST | `/worker-jobs/:id/cancel` | infra.manage |  |
 | POST | `/worker-jobs/:id/reassign` | infra.manage |  |

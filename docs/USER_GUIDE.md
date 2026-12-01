@@ -90,6 +90,13 @@ từng dòng. Phụ đề đã có được dùng lại. Xong thì phụ đề v
 nếu cần, rồi mới bấm xử lý video. Dịch và lồng tiếng là các lần gọi AI có tính phí. Bước nào lỗi thì hiện lý do; sửa xong bấm
 **Làm lại**.
 
+**Dựng video từ nhiều đoạn**: ở trang **Kho nội dung gốc**, mở khung **Dựng video từ nhiều đoạn**, bấm **+ Thêm đoạn**, chọn
+video và gõ **Từ**, **Đến** (dạng phút:giây; để trống là lấy từ đầu, tới hết). Các đoạn được nối theo thứ tự từ trên xuống, dùng
+nút mũi tên để đổi thứ tự; tối đa 12 đoạn, tổng không quá 10 phút. Chọn khung hình, và nếu muốn thì chọn **Nhạc nền** là một tệp âm
+thanh đã tải lên kho (nhạc tự lặp khi ngắn hơn video và nhỏ dần ở cuối), chỉnh âm lượng nhạc và tiếng gốc, rồi bấm **Dựng video**.
+Máy Worker có FFmpeg làm việc này; video mới nằm ở kho thành phẩm, trạng thái Nháp, chờ duyệt như mọi thành phẩm. Bản này nối thẳng
+các đoạn, chưa có hiệu ứng chuyển cảnh và chữ trên video. Worker phải là bản mới (cập nhật MARIS rồi chạy lại Worker).
+
 **AI mô tả các cảnh**: sau khi chia cảnh, bấm **AI mô tả các cảnh** (cần quyền dùng AI và một AI Provider đang bật có model nhìn
 được ảnh). AI xem bảng ảnh các cảnh rồi viết một câu cho mỗi cảnh và một tóm tắt cả video; mô tả hiện dưới các ảnh. Mỗi lần bấm
 là một lần gọi AI có tính phí. AI chỉ thấy một ảnh của mỗi cảnh nên có thể tả sai; hãy xem lại. Chia cảnh lại thì mô tả cũ không

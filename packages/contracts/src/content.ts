@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   endAfterStart,
+  mediaAssembleObject,
   mediaVideoObject,
   SUBTITLE_NEEDS_COVER,
   subtitleHasItsCover,
@@ -636,6 +637,41 @@ export interface TextSearchesResponse {
   /** The latest search of this video, if any. */
   search: TextSearchResponse | null;
   /** Workers that say they can search now. */
+  workers: { id: string; name: string; online: boolean }[];
+}
+
+/**
+ * Assembling a video (Sprint 61, skill vid.assemble): parts of one or several videos of the
+ * library laid end to end, with an audio of the library as music under them. The result is one
+ * new video item in draft, traced to every video and the music it was made from.
+ */
+export const assembleVideoSchema = mediaAssembleObject.extend({
+  /** Only this worker; null lets any worker that can assemble take it. */
+  targetDeviceId: z.uuid().nullable().default(null),
+});
+export type AssembleVideo = z.input<typeof assembleVideoSchema>;
+
+export interface AssemblyResponse {
+  id: string;
+  title: string;
+  status: WorkerJobStatus;
+  progress: number;
+  progressNote: string | null;
+  deviceName: string | null;
+  errorMessage: string | null;
+  cancelRequested: boolean;
+  createdAt: string;
+  finishedAt: string | null;
+  /** The parts, with the title of each video as it is now (null: the video is gone). */
+  clips: { assetId: string; title: string | null; startSec: number; endSec: number | null }[];
+  musicAssetId: string | null;
+  /** The video made, once the worker has sent it. */
+  output: { itemId: string; title: string; status: ItemStatus } | null;
+}
+export interface AssembliesResponse {
+  /** The latest assemblies of this company, newest first. */
+  assemblies: AssemblyResponse[];
+  /** Workers that say they can assemble now. */
   workers: { id: string; name: string; online: boolean }[];
 }
 

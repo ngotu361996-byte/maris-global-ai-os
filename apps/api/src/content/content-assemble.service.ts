@@ -1,0 +1,194 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { schema } from '@maris/db';
+import {
+  assembleVideoSchema,
+  OFFLINE_AFTER_SEC,
+  VIDEO_ASSEMBLED,
+  workerJobInputSchemas,
+  type AssembleVideo,
+  type AssembliesResponse,
+  type AssemblyResponse,
+  type WorkerJobResponse,
+} from '@maris/contracts';
+import type { Ctx } from '../ai/chat.service';
+import { AuditService } from '../audit/audit.service';
+import { DbService, type Tx } from '../db/db.service';
+import { WorkerJobsService } from '../devices/worker-jobs.service';
+import { usableFile } from './content-media.service';
+import { ContentService } from './content.service';
+
+const { contentAssets, contentItems, contentMediaOutputs, devices } = schema;
+const KIND = 'media.assemble';
+const notFound = () =>
+  new NotFoundException({ code: 'NOT_FOUND', message: 'Không tìm thấy việc dựng video' });
+
+/**
+ * Assembling a video on a Media Worker (Sprint 61, skill vid.assemble of the Media AI design).
+ * Parts of one or several videos of the library are laid end to end, with an audio of the library
+ * as music under them. MARIS checks every video and the music (kind, rights, archive) and queues a
+ * media.assemble job; the worker that takes it may fetch only those files, and the video it sends
+ * back becomes one video item in draft, traced to all of them, for a person to approve.
+ */
+@Injectable()
+export class ContentAssembleService {
+  constructor(
+    private readonly db: DbService,
+    private readonly audit: AuditService,
+    private readonly content: ContentService,
+    private readonly jobs: WorkerJobsService,
+  ) {}
+
+  assemble(ctx: Ctx, raw: AssembleVideo): Promise<AssemblyResponse> {
+    const { targetDeviceId, ...input } = assembleVideoSchema.parse(raw);
+    return this.db.withContext(ctx, async (tx) => {
+      const titles = new Map<string, string>();
+      for (const [i, c] of input.clips.entries()) {
+        if (titles.has(c.assetId)) continue;
+        const asset = await this.content.assetIn(tx, ctx, c.assetId);
+        usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
+        titles.set(c.assetId, asset.title);
+      }
+      if (input.musicAssetId)
+        usableFile(await this.content.assetIn(tx, ctx, input.musicAssetId), 'audio', 'Nhạc nền');
+      if (input.folderId) await this.content.folderIn(tx, ctx, input.folderId, 'output');
+      const first = titles.get(input.clips[0]!.assetId)!;
+      const job = await this.jobs.createIn(
+        tx,
+        ctx,
+        {
+          kind: KIND,
+          title: `Dựng video: ${input.title ?? first}`.slice(0, 120),
+          input,
+          targetDeviceId,
+          maxAttempts: 2,
+        },
+        { canRunCode: false, internal: true },
+      );
+      // The audit entry is on the first video; the others are named in it.
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.requested',
+        targetType: 'content_asset',
+        targetId: input.clips[0]!.assetId,
+        metadata: {
+          jobId: job.id,
+          kind: KIND,
+          clips: input.clips,
+          preset: input.preset,
+          musicAssetId: input.musicAssetId,
+        },
+        ip: ctx.ip,
+      });
+      return (await this.responses(tx, ctx, [job]))[0]!;
+    });
+  }
+
+  /** The latest assemblies, and the workers that can assemble. */
+  list(ctx: Ctx): Promise<AssembliesResponse> {
+    return this.db.withContext(ctx, async (tx) => {
+      const found = await this.jobs.findByKind(tx, ctx, KIND, 10);
+      const workers = await tx
+        .select({ id: devices.id, name: devices.name, lastSeenAt: devices.lastSeenAt })
+        .from(devices)
+        .where(
+          and(
+            eq(devices.tenantId, ctx.tenantId),
+            eq(devices.status, 'active'),
+            isNull(devices.deletedAt),
+            sql`${KIND} = ANY(${devices.capabilities})`,
+          ),
+        );
+      const now = Date.now();
+      return {
+        assemblies: await this.responses(
+          tx,
+          ctx,
+          found.map((f) => f.response),
+        ),
+        workers: workers.map((w) => ({
+          id: w.id,
+          name: w.name,
+          online: !!w.lastSeenAt && now - w.lastSeenAt.getTime() < OFFLINE_AFTER_SEC * 1000,
+        })),
+      };
+    });
+  }
+
+  async cancel(ctx: Ctx, jobId: string): Promise<AssemblyResponse> {
+    if ((await this.jobs.get(ctx, jobId)).kind !== KIND) throw notFound();
+    const job = await this.jobs.cancel(ctx, jobId);
+    return this.db.withContext(ctx, async (tx) => (await this.responses(tx, ctx, [job]))[0]!);
+  }
+
+  private async responses(
+    tx: Tx,
+    ctx: Ctx,
+    jobs: WorkerJobResponse[],
+  ): Promise<AssemblyResponse[]> {
+    if (jobs.length === 0) return [];
+    const inputs = jobs.map((j) => workerJobInputSchemas[KIND].safeParse(j.input));
+    const assetIds = [
+      ...new Set(inputs.flatMap((i) => (i.success ? i.data.clips.map((c) => c.assetId) : []))),
+    ];
+    const titles = new Map(
+      assetIds.length
+        ? (
+            await tx
+              .select({ id: contentAssets.id, title: contentAssets.title })
+              .from(contentAssets)
+              .where(
+                and(eq(contentAssets.tenantId, ctx.tenantId), inArray(contentAssets.id, assetIds)),
+              )
+          ).map((a) => [a.id, a.title])
+        : [],
+    );
+    const outputs = new Map(
+      (
+        await tx
+          .select({
+            jobId: contentMediaOutputs.jobId,
+            itemId: contentItems.id,
+            title: contentItems.title,
+            status: contentItems.status,
+          })
+          .from(contentMediaOutputs)
+          .innerJoin(contentItems, eq(contentItems.id, contentMediaOutputs.itemId))
+          .where(
+            and(
+              eq(contentMediaOutputs.tenantId, ctx.tenantId),
+              eq(contentMediaOutputs.preset, VIDEO_ASSEMBLED),
+              inArray(
+                contentMediaOutputs.jobId,
+                jobs.map((j) => j.id),
+              ),
+            ),
+          )
+      ).map((o) => [o.jobId, { itemId: o.itemId, title: o.title, status: o.status }]),
+    );
+    return jobs.map((j, i) => {
+      const input = inputs[i]!.success ? inputs[i]!.data : null;
+      return {
+        id: j.id,
+        title: j.title,
+        status: j.status,
+        progress: j.progress,
+        progressNote: j.progressNote,
+        deviceName: j.deviceName,
+        errorMessage: j.errorMessage,
+        cancelRequested: j.cancelRequested,
+        createdAt: j.createdAt,
+        finishedAt: j.finishedAt,
+        clips: (input?.clips ?? []).map((c) => ({
+          assetId: c.assetId,
+          title: titles.get(c.assetId) ?? null,
+          startSec: c.startSec,
+          endSec: c.endSec,
+        })),
+        musicAssetId: input?.musicAssetId ?? null,
+        output: outputs.get(j.id) ?? null,
+      };
+    });
+  }
+}
