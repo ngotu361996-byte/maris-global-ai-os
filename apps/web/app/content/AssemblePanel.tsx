@@ -322,7 +322,7 @@ export function AssemblePanel({
               </select>
             </label>
             <label>
-              Nhạc nền (tệp âm thanh trong kho này)
+              Nhạc nền (tệp âm thanh hoặc video trong kho này)
               <select
                 className={`${inputCls} mt-1`}
                 value={music}
@@ -334,6 +334,15 @@ export function AssemblePanel({
                     {a.title}
                   </option>
                 ))}
+                {videos.length > 0 && (
+                  <optgroup label="Lấy tiếng của một video">
+                    {videos.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
             <label>

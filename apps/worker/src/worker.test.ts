@@ -2437,6 +2437,13 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   assert.ok(loudness(plain.out, 1.8, 1.4) < -80, `silent part: ${loudness(plain.out, 1.8, 1.4)} dB`);
   assert.ok(loudness(plain.out, 0.2, 1) > -30, `tone: ${loudness(plain.out, 0.2, 1)} dB`);
 
+  // Music kept as a video file: only its sound is used, under the picture of the parts.
+  const fromVideo = await run({ clips: [{ assetId: B }], preset: 'original', musicAssetId: W, musicVolume: 1 });
+  assert.deepEqual(fromVideo.fetched, [B, W]);
+  assert.ok(middle(fromVideo.out, 1.5) < 50, 'the picture is the part, not the music video');
+  assert.ok(loudness(fromVideo.out, 0.2, 1) > -30, `sound of the music video: ${loudness(fromVideo.out, 0.2, 1)} dB`);
+  assert.ok(loudness(fromVideo.out, 2.2, 0.5) > -45, 'it repeats when it is shorter');
+
   // A part that starts after its video ends is refused with the reason.
   await assert.rejects(
     run({ clips: [{ assetId: W, startSec: 5, endSec: null }], preset: 'original' }),
