@@ -255,11 +255,19 @@ export const VOICE_MIX_LABEL: Record<(typeof VOICE_MIXES)[number], string> = {
  * Media skills (Sprint 52): fixed image operations with typed parameters. An edit plan is a list of
  * them; the worker runs only these, in its locked Media AI container (AI models) or with sharp.
  */
-export const IMAGE_SKILLS = ['img.remove_bg', 'img.upscale', 'img.background', 'img.resize_platform'] as const;
+export const IMAGE_SKILLS = ['img.remove_bg', 'img.upscale', 'img.background', 'img.scene', 'img.resize_platform'] as const;
 export type ImageSkill = (typeof IMAGE_SKILLS)[number];
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB');
 /** Largest longer side the upscaler takes; bigger images are already large enough. */
 export const UPSCALE_MAX_INPUT = 1024;
+/** Where the subject stands on a background picture (Sprint 69). */
+export const SCENE_POSITIONS = ['bottom', 'center'] as const;
+export type ScenePosition = (typeof SCENE_POSITIONS)[number];
+export const SCENE_POSITION_LABEL: Record<ScenePosition, string> = {
+  bottom: 'Đứng ở phía dưới (như đặt trên bàn)',
+  center: 'Ở giữa ảnh',
+};
+export const BACKDROP_LIMITS = { sizeMinPct: 20, sizeMaxPct: 100, sizeDefaultPct: 70, maxSide: 2160 } as const;
 export const editStepSchema = z.discriminatedUnion('skill', [
   z.object({ skill: z.literal('img.remove_bg'), params: z.object({}).strict().default({}) }).strict(),
   z
@@ -279,6 +287,30 @@ export const editStepSchema = z.discriminatedUnion('skill', [
     .object({
       skill: z.literal('img.background'),
       params: z.object({ color: hexColor.default('#ffffff') }).strict().default({ color: '#ffffff' }),
+    })
+    .strict(),
+  z
+    .object({
+      /**
+       * The subject (its background already removed) placed on a picture of the library, its own
+       * pixels kept as they are, with a soft shadow (Sprint 69).
+       */
+      skill: z.literal('img.scene'),
+      params: z
+        .object({
+          /** The background: an image of the source library. */
+          assetId: z.uuid(),
+          /** The most of the background's width and height the subject may take, in percent. */
+          sizePct: z
+            .number()
+            .int()
+            .min(BACKDROP_LIMITS.sizeMinPct)
+            .max(BACKDROP_LIMITS.sizeMaxPct)
+            .default(BACKDROP_LIMITS.sizeDefaultPct),
+          position: z.enum(SCENE_POSITIONS).default('bottom'),
+          shadow: z.boolean().default(true),
+        })
+        .strict(),
     })
     .strict(),
   z
@@ -306,6 +338,12 @@ export const editStepsSchema = z
     steps.forEach((s, i) => {
       if (seen.has(s.skill)) c.addIssue({ code: 'custom', message: 'Mỗi thao tác chỉ dùng một lần', path: [i, 'skill'] });
       seen.add(s.skill);
+      if (s.skill === 'img.scene') {
+        if (!steps.slice(0, i).some((x) => x.skill === 'img.remove_bg'))
+          c.addIssue({ code: 'custom', message: 'Đặt lên ảnh nền cần bước Tách nền trước đó', path: [i, 'skill'] });
+        if (steps.some((x) => x.skill === 'img.background'))
+          c.addIssue({ code: 'custom', message: 'Chỉ chọn một trong hai: nền màu hoặc ảnh nền', path: [i, 'skill'] });
+      }
       if (s.skill === 'img.resize_platform' && i !== steps.length - 1)
         c.addIssue({ code: 'custom', message: 'Đổi cỡ theo nền tảng phải là bước cuối', path: [i, 'skill'] });
     });
@@ -799,6 +837,7 @@ export const WORKER_FEATURES = [
   'media.assemble.texts',
   'media.assemble.voice',
   'media.assemble.voice_start',
+  'media.ai.image.scene',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -814,6 +853,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
   'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
+  'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
 };
 
 type Loose = Record<string, unknown>;
@@ -841,6 +881,10 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     }
     return need;
   }
+  if (kind === 'media.ai.image')
+    return Array.isArray(i.steps) && i.steps.some((s) => (s as Loose | null)?.skill === 'img.scene')
+      ? ['media.ai.image.scene']
+      : [];
   if (kind !== 'media.video') return [];
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');

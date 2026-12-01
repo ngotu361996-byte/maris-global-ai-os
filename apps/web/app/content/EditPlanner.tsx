@@ -2,16 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  BACKDROP_LIMITS,
   EDIT_PLAN_STATUS_LABEL,
   EDIT_RECIPE_INFO,
   EDIT_RECIPES,
   IMAGE_SKILL_INFO,
   MEDIA_LIMITS,
+  SCENE_POSITION_LABEL,
+  SCENE_POSITIONS,
   type AssetResponse,
   type EditPlanJob,
   type EditPlanResponse,
   type EditPlansResponse,
   type EditRecipe,
+  type ScenePosition,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api, fileUrl } from '@/lib/api';
@@ -73,7 +77,13 @@ export function EditPlanner({
   onError: (e: unknown) => void;
 }) {
   const [data, setData] = useState<EditPlansResponse | null>(null);
-  const [recipe, setRecipe] = useState<EditRecipe>('marketplace_standard');
+  const [recipe, setRecipe] = useState<EditRecipe | 'scene'>('marketplace_standard');
+  // Placing the subject on a background picture of the library (Sprint 69).
+  const [backdrops, setBackdrops] = useState<AssetResponse[] | null>(null);
+  const [backdrop, setBackdrop] = useState('');
+  const [sizePct, setSizePct] = useState<number>(BACKDROP_LIMITS.sizeDefaultPct);
+  const [position, setPosition] = useState<ScenePosition>('bottom');
+  const [shadow, setShadow] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -85,6 +95,15 @@ export function EditPlanner({
     [asset.id],
   );
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (recipe !== 'scene' || backdrops) return;
+    api<AssetResponse[]>('/content/assets?kind=image&limit=200')
+      .then((a) =>
+        setBackdrops(a.filter((x) => !!x.file && !x.archivedAt && x.rightsStatus !== 'restricted')),
+      )
+      .catch(() => setBackdrops([]));
+  }, [recipe, backdrops]);
+  const choices = (backdrops ?? []).filter((b) => b.id !== asset.id);
   const active = data?.plans.some(
     (p) =>
       ['queued', 'running'].includes(p.previewJob?.status ?? '') || ['queued', 'running'].includes(p.job?.status ?? ''),
@@ -134,23 +153,94 @@ export function EditPlanner({
           )}
           <label className="grid gap-1">
             Công thức
-            <select className={inputCls} value={recipe} onChange={(e) => setRecipe(e.target.value as EditRecipe)}>
+            <select
+              className={inputCls}
+              value={recipe}
+              onChange={(e) => setRecipe(e.target.value as EditRecipe | 'scene')}
+            >
               {EDIT_RECIPES.map((r) => (
                 <option key={r} value={r}>
                   {EDIT_RECIPE_INFO[r].label}
                 </option>
               ))}
+              <option value="scene">Đặt sản phẩm lên ảnh nền có sẵn</option>
             </select>
           </label>
-          <p className="text-muted">{EDIT_RECIPE_INFO[recipe].description}</p>
+          {recipe === 'scene' ? (
+            <>
+              <p className="text-muted">
+                Tách nền, rồi đặt sản phẩm lên một ảnh nền trong kho (mặt bàn, kệ, phông…), thêm bóng đổ mềm. Sản phẩm
+                được giữ nguyên, AI không vẽ lại. Kết quả có cỡ của ảnh nền, JPEG.
+              </p>
+              <label className="grid gap-1">
+                Ảnh nền (ảnh trong kho nội dung gốc)
+                <select className={inputCls} value={backdrop} onChange={(e) => setBackdrop(e.target.value)}>
+                  <option value="">{backdrops ? 'Chọn ảnh nền…' : 'Đang tải danh sách ảnh…'}</option>
+                  {choices.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {backdrops && choices.length === 0 && (
+                <p className="text-amber-700">Chưa có ảnh nào khác trong kho: tải ảnh nền lên kho nội dung gốc trước.</p>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2">
+                  Cỡ sản phẩm: {sizePct}%
+                  <input
+                    type="range"
+                    min={BACKDROP_LIMITS.sizeMinPct}
+                    max={BACKDROP_LIMITS.sizeMaxPct}
+                    step={5}
+                    value={sizePct}
+                    onChange={(e) => setSizePct(Number(e.target.value))}
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  Vị trí
+                  <select
+                    className={`${inputCls} !w-auto`}
+                    value={position}
+                    onChange={(e) => setPosition(e.target.value as ScenePosition)}
+                  >
+                    {SCENE_POSITIONS.map((x) => (
+                      <option key={x} value={x}>
+                        {SCENE_POSITION_LABEL[x]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={shadow} onChange={(e) => setShadow(e.target.checked)} /> Bóng đổ
+                </label>
+              </div>
+            </>
+          ) : (
+            <p className="text-muted">{EDIT_RECIPE_INFO[recipe].description}</p>
+          )}
           <div>
             <button
               type="button"
               className={btnCls}
-              disabled={busy}
+              disabled={busy || (recipe === 'scene' && !backdrop)}
               onClick={() =>
                 act(
-                  () => post(`/content/assets/${asset.id}/edit-plans`, { recipe }),
+                  () =>
+                    post(
+                      `/content/assets/${asset.id}/edit-plans`,
+                      recipe === 'scene'
+                        ? {
+                            title: `Đặt lên ảnh nền: ${choices.find((b) => b.id === backdrop)?.title ?? ''}`.slice(0, 120),
+                            format: 'jpeg',
+                            steps: [
+                              { skill: 'img.remove_bg' },
+                              { skill: 'img.scene', params: { assetId: backdrop, sizePct, position, shadow } },
+                            ],
+                          }
+                        : { recipe },
+                    ),
                   'Đã lập kế hoạch. Máy Worker sẽ làm bản xem trước nhỏ để bạn duyệt trước khi sửa ảnh thật.',
                 )
               }

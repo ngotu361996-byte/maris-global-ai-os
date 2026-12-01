@@ -433,6 +433,17 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
             `Xong bước ${i + 1}/${input.steps.length}: ${label}`,
             `${label}: ${note}`,
           ),
+        async (assetId) => {
+          try {
+            return await ctx.download(assetId, MEDIA_LIMITS.imageMaxMb * 1024 * 1024);
+          } catch (e) {
+            if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
+            throw new JobError(
+              'MEDIA_DOWNLOAD_FAILED',
+              `Không tải được ảnh nền: ${(e as Error).message}`,
+            );
+          }
+        },
       );
     } catch (e) {
       if (ctx.signal.aborted) throw new JobError('CANCELLED', 'Đã dừng');
@@ -1288,7 +1299,7 @@ export async function capabilities(opts: {
   if (ff) kinds.push('media.video', ...VIDEO_FEATURES);
   // Steadying a shaky picture needs an FFmpeg built with vid.stab; without it such jobs go elsewhere.
   if (ff && (await canStabilize(ff.ffmpeg))) kinds.push('media.video.stabilize');
-  if (await mediaAiReady()) kinds.push('media.ai.image');
+  if (await mediaAiReady()) kinds.push('media.ai.image', 'media.ai.image.scene');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');
   if (await findFfmpeg()) kinds.push('media.analyze', 'media.assemble', ...ASSEMBLE_FEATURES);

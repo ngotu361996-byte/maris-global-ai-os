@@ -33,6 +33,7 @@ import {
   type ProcessVideo,
   type VideoAnalysisResponse,
   type VideoAnalysesResponse,
+  type EditStep,
   type MediaJobResponse,
   type MediaJobsResponse,
   type MediaOutputResponse,
@@ -435,7 +436,15 @@ export class ContentMediaService {
       job.kind === FIND_TEXT_KIND ||
       job.kind === ANALYZE_KIND
     ) {
-      if (assetId !== (job.input as { assetId?: string }).assetId) throw notFound();
+      const own = (job.input as { assetId?: string }).assetId;
+      // An edit plan that places its subject on a background (Sprint 69) may also read that picture.
+      const scenes =
+        job.kind === 'media.ai.image'
+          ? ((job.input as { steps?: EditStep[] }).steps ?? []).flatMap((s) =>
+              s.skill === 'img.scene' ? [s.params.assetId] : [],
+            )
+          : [];
+      if (assetId !== own && !scenes.includes(assetId)) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }
     // An assembly (Sprint 61) may read the videos of its parts and its music.

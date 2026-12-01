@@ -450,6 +450,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   làm lại xem trước, hoặc duyệt lại để chạy lại bản đầy đủ. Mỗi bước có audit `content.edit_plan.*` trong cùng transaction.
 - `media.ai.image` là việc nội bộ (chỉ tạo từ kế hoạch), Worker chỉ tải được đúng ảnh gốc của việc đó, và chỉ máy báo khả năng
   `media.ai.image` (Docker chạy, có ảnh `maris/media-ai:<phiên bản>`, gói mô hình đã kiểm SHA-256) mới nhận.
+- Đặt lên ảnh nền (Sprint 69): skill `img.scene` (sau `img.remove_bg`, không dùng cùng `img.background`) có `assetId` của ảnh nền
+  trong kho. `EditPlansService.checkScene` kiểm ảnh nền khi tạo, khi làm lại xem trước và khi duyệt; `agentFile` cho Worker tải
+  thêm đúng ảnh nền đó. Worker ghép bằng sharp (`placeOnScene` trong `edit.ts`), không có model mới. Tính năng Worker
+  `media.ai.image.scene`: Worker cũ không được giao kế hoạch có bước này.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.

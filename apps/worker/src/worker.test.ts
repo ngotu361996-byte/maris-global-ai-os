@@ -2971,3 +2971,75 @@ test('a wide video made tall keeps the person who walks across it in the frame (
   assert.ok(m[0]! < 50 && m[4]! < 50 && m[2]! > 68, `in the middle: ${m}`);
   assert.ok(f.every((v) => v > 68), `following: ${f} (in the middle: ${m}); ${JSON.stringify(path)}`);
 });
+
+test('an edit plan places the subject on a background picture, with a soft shadow', async (t) => {
+  const { loadSharp } = await import('./image');
+  const { runEditPlan } = await import('./edit');
+  const { editStepsSchema, jobFeatures } = await import('@maris/contracts');
+  const sharp = await loadSharp();
+  if (!sharp) return t.skip('sharp không có trên máy này');
+  const id = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+  // A red product in the middle of a grey photo; the stand-in for the model keeps the middle.
+  const source = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#cc2020' } }).png().toBuffer();
+  const ai = async (_op: string, png: Buffer) => {
+    const m = await sharp(png).metadata();
+    const [w, h] = [m.width!, m.height!];
+    const mask = Buffer.alloc(w * h);
+    for (let y = Math.floor(h / 4); y < Math.floor((3 * h) / 4); y++)
+      mask.fill(255, y * w + Math.floor(w / 4), y * w + Math.floor((3 * w) / 4));
+    return sharp(await sharp(png).removeAlpha().png().toBuffer()).joinChannel(mask, { raw: { width: w, height: h, channels: 1 } }).png().toBuffer();
+  };
+  const table = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#e0d8c8' } }).jpeg().toBuffer();
+  const asked: string[] = [];
+  const fetchImage = async (assetId: string) => {
+    asked.push(assetId);
+    return table;
+  };
+
+  // The step needs the background removed first, and is not used with a plain colour.
+  const scene = { skill: 'img.scene', params: { assetId: id(2) } } as const;
+  assert.ok(!editStepsSchema.safeParse([scene]).success);
+  assert.ok(!editStepsSchema.safeParse([{ skill: 'img.remove_bg' }, { skill: 'img.background' }, scene]).success);
+  assert.ok(!editStepsSchema.safeParse([{ skill: 'img.remove_bg' }, { skill: 'img.scene', params: { assetId: id(2), sizePct: 5 } }]).success);
+  const steps = editStepsSchema.parse([{ skill: 'img.remove_bg' }, scene]);
+  assert.deepEqual(steps[1]!.params, { assetId: id(2), sizePct: 70, position: 'bottom', shadow: true });
+  assert.deepEqual(jobFeatures('media.ai.image', { steps }), ['media.ai.image.scene']);
+  assert.deepEqual(jobFeatures('media.ai.image', { steps: [steps[0]] }), []);
+
+  const input = { planId: id(0), assetId: id(1), steps, format: 'png' as const, preview: false };
+  const notes: string[] = [];
+  const out = await runEditPlan(sharp, source, input, ai, (_i, label, note) => notes.push(`${label}: ${note}`), fetchImage);
+  assert.deepEqual(asked, [id(2)]);
+  // The result has the size of the background; the product takes 70% of its height.
+  assert.deepEqual([out.width, out.height], [1200, 800]);
+  assert.ok(notes.some((n) => n === 'Đặt lên ảnh nền: 1200×800, chủ thể 560×560, có bóng đổ'), notes.join(' | '));
+  const at = async (data: Buffer, x: number, y: number) => [...(await sharp(data).removeAlpha().extract({ left: x, top: y, width: 1, height: 1 }).raw().toBuffer())];
+  // The product stands at the bottom in the middle, in its own colour; the corner is the background.
+  assert.deepEqual(await at(out.data, 600, 500), [204, 32, 32]);
+  const corner = await at(out.data, 20, 20);
+  assert.ok(Math.abs(corner[0]! - 224) < 4 && Math.abs(corner[2]! - 200) < 4, String(corner));
+  // Just under the product the background is darker (its shadow); far to the side it is not.
+  const under = await at(out.data, 600, 758);
+  const aside = await at(out.data, 60, 758);
+  assert.ok(under[0]! < aside[0]! - 25, `shadow: ${under} beside ${aside}`);
+
+  // Without a shadow nothing is darkened; in the middle the product is centred.
+  const flat = await runEditPlan(
+    sharp,
+    source,
+    { ...input, steps: editStepsSchema.parse([{ skill: 'img.remove_bg' }, { skill: 'img.scene', params: { assetId: id(2), shadow: false, position: 'center', sizePct: 50 } }]) },
+    ai,
+    () => {},
+    fetchImage,
+  );
+  assert.deepEqual(await at(flat.data, 600, 400), [204, 32, 32]);
+  const below = await at(flat.data, 600, 610);
+  assert.ok(Math.abs(below[0]! - 224) < 4, `no shadow: ${below}`);
+
+  // The preview is small, like the background it is laid on.
+  const preview = await runEditPlan(sharp, source, { ...input, preview: true }, ai, () => {}, fetchImage);
+  assert.deepEqual([preview.width, preview.height], [512, 341]);
+  // Nothing left of the subject, or no way to fetch the background, stops the plan.
+  await assert.rejects(runEditPlan(sharp, source, input, async (_op, png) => sharp(png).ensureAlpha(0).png().toBuffer(), () => {}, fetchImage), /Không thấy chủ thể/);
+  await assert.rejects(runEditPlan(sharp, source, input, ai, () => {}), /ảnh nền/);
+});

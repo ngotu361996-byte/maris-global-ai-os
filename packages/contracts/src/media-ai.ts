@@ -136,6 +136,11 @@ export const IMAGE_SKILL_INFO: Record<ImageSkill, { label: string; description: 
     description: 'Đặt nền màu vào chỗ trong suốt, ví dụ nền trắng cho sàn thương mại',
     pack: null,
   },
+  'img.scene': {
+    label: 'Đặt lên ảnh nền',
+    description: 'Đặt chủ thể đã tách nền lên một ảnh nền trong kho, giữ nguyên chủ thể, thêm bóng đổ mềm',
+    pack: null,
+  },
   'img.resize_platform': {
     label: 'Cỡ theo nền tảng',
     description: 'Đổi về cỡ của nền tảng (vuông 1:1, dọc 4:5, 9:16, ngang 16:9, thumbnail)',
