@@ -204,7 +204,38 @@ export const VIDEO_ASSEMBLED = 'assembled' as const;
  * Assembling (Sprint 61, skill vid.assemble): at most `clipsMax` parts, each at least
  * `clipMinSec` long, laid end to end into one video of at most `totalMaxSec`.
  */
-export const ASSEMBLE_LIMITS = { clipsMax: 12, clipMinSec: 0.5, totalMaxSec: 600 } as const;
+export const ASSEMBLE_LIMITS = {
+  clipsMax: 12,
+  clipMinSec: 0.5,
+  totalMaxSec: 600,
+  /** How long one part fades into the next (Sprint 62); a part is then at least twice as long. */
+  transitionSec: 0.5,
+  textsMax: 3,
+  textMaxChars: 120,
+  textSecMax: 10,
+} as const;
+/** How one part of an assembled video gives way to the next. */
+export const ASSEMBLE_TRANSITIONS = ['none', 'fade'] as const;
+export type AssembleTransition = (typeof ASSEMBLE_TRANSITIONS)[number];
+export const ASSEMBLE_TRANSITION_LABEL: Record<AssembleTransition, string> = {
+  none: 'Nối thẳng',
+  fade: 'Mờ dần sang đoạn sau',
+};
+/** When a text of an assembled video is shown. */
+export const ASSEMBLE_TEXT_WHENS = ['start', 'end', 'whole'] as const;
+export type AssembleTextWhen = (typeof ASSEMBLE_TEXT_WHENS)[number];
+export const ASSEMBLE_TEXT_WHEN_LABEL: Record<AssembleTextWhen, string> = {
+  start: 'Mở đầu video',
+  end: 'Cuối video (lời kêu gọi)',
+  whole: 'Suốt video',
+};
+export const ASSEMBLE_TEXT_POSITIONS = ['top', 'middle', 'bottom'] as const;
+export type AssembleTextPosition = (typeof ASSEMBLE_TEXT_POSITIONS)[number];
+export const ASSEMBLE_TEXT_POSITION_LABEL: Record<AssembleTextPosition, string> = {
+  top: 'Phía trên',
+  middle: 'Giữa hình',
+  bottom: 'Phía dưới',
+};
 /** The output name of an analysis job's one picture: the sheet of its scenes. */
 export const VIDEO_SCENES = 'scenes' as const;
 export const VIDEO_QUALITIES = ['standard', 'high'] as const;
@@ -446,6 +477,21 @@ export const assembleClipSchema = z
     path: ['endSec'],
   });
 export type AssembleClip = z.output<typeof assembleClipSchema>;
+/** A text printed on an assembled video (Sprint 62): a title at the start, a call to act at the end. */
+export const assembleTextSchema = z
+  .object({
+    text: z
+      .string()
+      .trim()
+      .min(1, 'Chữ không được để trống')
+      .max(ASSEMBLE_LIMITS.textMaxChars, `Chữ tối đa ${ASSEMBLE_LIMITS.textMaxChars} ký tự`),
+    when: z.enum(ASSEMBLE_TEXT_WHENS).default('start'),
+    position: z.enum(ASSEMBLE_TEXT_POSITIONS).default('bottom'),
+    /** How long it stays, for `start` and `end`. */
+    seconds: z.number().min(1).max(ASSEMBLE_LIMITS.textSecMax).default(3),
+  })
+  .strict();
+export type AssembleText = z.output<typeof assembleTextSchema>;
 const volume = z.number().min(0).max(1);
 export const mediaAssembleObject = z
   .object({
@@ -461,6 +507,13 @@ export const mediaAssembleObject = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, 'Màu nền dạng #RRGGBB')
       .default('#000000'),
+    /** How a part gives way to the next (Sprint 62). */
+    transition: z.enum(ASSEMBLE_TRANSITIONS).default('none'),
+    /** Texts printed on the result (Sprint 62). */
+    texts: z
+      .array(assembleTextSchema)
+      .max(ASSEMBLE_LIMITS.textsMax, `Tối đa ${ASSEMBLE_LIMITS.textsMax} dòng chữ`)
+      .default([]),
     /** How loud the parts' own sound is; 0 leaves it out. */
     clipVolume: volume.default(1),
     /** An audio of the library played under the whole video, repeated when it is shorter. */
@@ -706,6 +759,8 @@ export const WORKER_FEATURES = [
   'media.video.subtitle_on_cover',
   'media.video.silence_cut',
   'media.video.silence_cut_voice',
+  'media.assemble.transition',
+  'media.assemble.texts',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -714,6 +769,8 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.subtitle_on_cover': 'đặt phụ đề đè lên vùng che',
   'media.video.silence_cut': 'cắt khoảng lặng',
   'media.video.silence_cut_voice': 'cắt khoảng lặng khi có giọng đọc',
+  'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
+  'media.assemble.texts': 'in chữ lên video dựng',
 };
 
 type Loose = Record<string, unknown>;
@@ -727,9 +784,16 @@ const usesSubtitleOnCover = (i: Loose) =>
 
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
-  if (kind !== 'media.video' || !input || typeof input !== 'object') return [];
+  if (!input || typeof input !== 'object') return [];
   const i = input as Loose;
   const need: WorkerFeature[] = [];
+  if (kind === 'media.assemble') {
+    if (typeof i.transition === 'string' && i.transition !== 'none')
+      need.push('media.assemble.transition');
+    if (Array.isArray(i.texts) && i.texts.length > 0) need.push('media.assemble.texts');
+    return need;
+  }
+  if (kind !== 'media.video') return [];
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');
   if (usesSubtitleOnCover(i)) need.push('media.video.subtitle_on_cover');
@@ -750,7 +814,14 @@ export function jobInputFor(
   input: unknown,
   capabilities: readonly string[],
 ): unknown {
-  if (kind !== 'media.video' || !input || typeof input !== 'object') return input;
+  if (!input || typeof input !== 'object') return input;
+  if (kind === 'media.assemble') {
+    const out = { ...(input as Loose) };
+    if (!capabilities.includes('media.assemble.transition')) delete out.transition;
+    if (!capabilities.includes('media.assemble.texts')) delete out.texts;
+    return out;
+  }
+  if (kind !== 'media.video') return input;
   const out = { ...(input as Loose) };
   if (!capabilities.includes('media.video.covers')) {
     delete out.covers;

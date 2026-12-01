@@ -44,6 +44,8 @@ describe('Sprint 61: what an assembly may be asked', () => {
       preset: 'story',
       fit: 'cover',
       background: '#000000',
+      transition: 'none',
+      texts: [],
       clipVolume: 1,
       musicAssetId: null,
       musicVolume: 0.2,
@@ -58,9 +60,9 @@ describe('Sprint 61: what an assembly may be asked', () => {
     expect(bad([{ assetId: NONE, startSec: 3, endSec: 3.2 }])).toBe(false);
     expect(bad(Array(ASSEMBLE_LIMITS.clipsMax + 1).fill({ assetId: NONE }))).toBe(false);
     expect(bad(Array(ASSEMBLE_LIMITS.clipsMax).fill({ assetId: NONE }))).toBe(true);
-    expect(
-      assembleVideoSchema.safeParse({ clips: [{ assetId: NONE }], transition: 'fade' }).success,
-    ).toBe(false);
+    expect(assembleVideoSchema.safeParse({ clips: [{ assetId: NONE }], speed: 2 }).success).toBe(
+      false,
+    );
   });
 });
 

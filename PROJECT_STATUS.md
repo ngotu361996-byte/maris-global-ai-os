@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 61, dựng video từ nhiều đoạn)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 62, chuyển cảnh và chữ trên video dựng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61: dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62: chuyển cảnh mờ dần và chữ trên video dựng (`vid.assemble`, phần chuyển cảnh, lớp chữ, lời kêu gọi) |
 
 ## Sprint 1 (đã merge)
 
@@ -138,6 +138,17 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - 4 Connector mẫu: Telegram Bot, GitHub, n8n, Nhận đánh giá từ bên ngoài. Xuất/nhập tệp `maris.connector/v1` (không chứa khóa, kiểm tra checksum)
 - Trang `/connectors` (mục M35): danh sách, Chuẩn bị trước khi kích hoạt, Thử gọi, Nhật ký gọi, Webhook (địa chỉ, mã bí mật, lần nhận gần đây); bước Connector trong trình thiết kế Workflow
 - Giới hạn: chưa có OAuth (đăng nhập bằng tài khoản Google, Meta…), MCP Gateway, CLI Adapter, Local Worker; thao tác soạn bằng JSON; thao tác gửi ra ngoài trong Workflow không tự thử lại (tránh gửi trùng); nếu API dừng giữa lúc gọi, bước đó báo lỗi “bị ngắt giữa chừng”
+
+## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)
+
+- Phần tiếp của kỹ năng `vid.assemble`; chủ hệ thống đã dựng được video có nhạc trên máy thật rồi bảo làm tiếp. Không thêm quyền, không có migration, không đổi `run.py`, không thêm đường dẫn API
+- Việc `media.assemble` nhận thêm `transition` (`none` mặc định, `fade`: mỗi chỗ nối mờ dần 0,5 giây cả hình lẫn tiếng, video ngắn đi 0,5 giây mỗi chỗ nối, mỗi đoạn dài ít nhất 1 giây) và `texts` (tối đa 3 dòng, mỗi dòng tối đa 120 ký tự: hiện lúc mở đầu, cuối video hoặc suốt video; ở trên, giữa hoặc dưới; 1–10 giây)
+- Worker: chuyển cảnh bằng bộ lọc `xfade` và `acrossfade` của FFmpeg thay cho `concat`; chữ viết thành tệp ASS (`assembleTexts`: chữ trắng đậm viền đen, cỡ theo bề ngang khung, libass tự xuống dòng trong lề, hiện và tắt mờ dần) rồi in bằng bộ lọc `subtitles`. Ngoặc nhọn và dấu gạch chéo ngược trong chữ được đổi để không thành mã ASS
+- Worker bản Sprint 61 không hiểu hai trường mới, nên có hai tính năng `media.assemble.transition` và `media.assemble.texts`: việc dùng chuyển cảnh hay chữ chỉ giao cho Worker ghi tính năng đó; việc không dùng thì vẫn giao cho Worker cũ và hai trường bị bỏ khỏi đầu vào trao cho nó (`jobInputFor`). Việc đang chờ vì chưa Worker nào làm được thì danh sách ghi "Worker cần cập nhật để …" (`waitingNote`)
+- API từ chối sớm (400 `ASSEMBLE_PART_TOO_SHORT`) khi chọn mờ dần mà có đoạn ghi rõ điểm kết thúc ngắn hơn 1 giây; Worker kiểm tra lại theo độ dài thật của tệp. Audit `content.media.requested` ghi thêm kiểu chuyển cảnh và các dòng chữ
+- Web: khung dựng video thêm ô "Chuyển cảnh giữa các đoạn" và phần "Chữ trên video" (+ Thêm chữ)
+- Test: `sprint62.e2e-spec.ts` (5 test: mặc định và giới hạn; tính năng cần và đầu vào cho Worker cũ; từ chối đoạn quá ngắn; Worker cũ không nhận việc có chuyển cảnh hoặc chữ nhưng nhận việc thường, Worker mới nhận đủ; việc chỉ có chữ). Worker: test dựng thật bằng FFmpeg kiểm tra độ dài sau khi mờ dần, hình xám giữa chỗ nối, chữ chỉ hiện ở giây cuối
+- Giới hạn: chỉ một kiểu chuyển cảnh; chữ một kiểu (trắng viền đen, phông Arial hoặc phông thay thế của máy), chưa chọn màu, cỡ, phông; chưa tự giảm nhạc khi có giọng đọc; chưa chọn đoạn bằng cách bấm vào cảnh đã chia
 
 ## Sprint 61 – Dựng video từ nhiều đoạn (Giai đoạn 15)
 

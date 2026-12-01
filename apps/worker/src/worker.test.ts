@@ -2239,7 +2239,7 @@ test('a video is split where its picture changes and one sheet shows every scene
 });
 
 test('assembling: clips end with their video, and the parts share one frame, rate and sound', async () => {
-  const { assembleParts, assembleArgs, ASSEMBLE_FPS } = await import('./video');
+  const { assembleParts, assembleArgs, assembleTexts, assembledLength, ASSEMBLE_FPS } = await import('./video');
   const { ASSEMBLE_LIMITS, workerJobInputSchemas: schemas } = await import('@maris/contracts');
   const id = '00000000-0000-4000-8000-000000000001';
   // What may be asked.
@@ -2312,6 +2312,48 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(graph.includes('[3:a:0]') && graph.includes('volume=0.2,atrim=0:14,afade=t=out:st=13:d=1[music]'));
   assert.ok(graph.includes('[sound][music]amix=inputs=2:duration=first:normalize=0[a]'));
   assert.ok(args.includes('-map [v] -map [a]') && args.includes('-t 14'));
+
+  // Sprint 62: a fade joins the parts with xfade and acrossfade; texts are printed after joining.
+  const fadedPlan = assembleArgs({
+    parts: [
+      { file: 'a', start: 0, length: 4, hasAudio: true },
+      { file: 'b', start: 0, length: 6, hasAudio: true },
+      { file: 'c', start: 0, length: 5, hasAudio: false },
+    ],
+    music: null,
+    clipVolume: 1,
+    width: 1080,
+    height: 1920,
+    fit: 'cover',
+    background: '#000000',
+    quality: 'standard',
+    transitionSec: 0.5,
+    texts: true,
+    out: 'o.mp4',
+  });
+  assert.equal(fadedPlan.durationSec, 14);
+  const fg = fadedPlan.args[fadedPlan.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(fg.includes('[v0][v1]xfade=transition=fade:duration=0.5:offset=3.5[x1]'));
+  assert.ok(fg.includes('[x1][v2]xfade=transition=fade:duration=0.5:offset=9[joined]'));
+  assert.ok(fg.includes('[a0][a1]acrossfade=d=0.5:c1=tri:c2=tri[y1]'));
+  assert.ok(fg.includes('[y1][a2]acrossfade=d=0.5:c1=tri:c2=tri[sound]'));
+  assert.ok(fg.includes('[joined]subtitles=texts.ass:charenc=UTF-8[v]'));
+  assert.ok(!fg.includes('concat='));
+  const ass = assembleTexts(
+    [
+      { text: 'Cần câu {mới}\\nhất', when: 'start', position: 'top', seconds: 3 },
+      { text: 'Mua ngay', when: 'end', position: 'bottom', seconds: 30 },
+      { text: 'MARIS', when: 'whole', position: 'middle', seconds: 3 },
+    ],
+    1080,
+    1920,
+    14,
+  );
+  assert.ok(ass.includes('PlayResX: 1080') && ass.includes('Style: Default,Arial,86,'));
+  assert.ok(ass.includes('Dialogue: 0,0:00:00.00,0:00:03.00,Default,,0,0,0,,{\\an8\\fad(250,250)}Cần câu (mới)/nhất'));
+  assert.ok(ass.includes('Dialogue: 0,0:00:00.00,0:00:14.00,Default,,0,0,0,,{\\an2\\fad(250,250)}Mua ngay'));
+  assert.ok(ass.includes('{\\an5\\fad(250,250)}MARIS'));
+  assert.equal(assembledLength([{ length: 4 }, { length: 6 }], 0.5), 9.5);
 
   // Without music, and with the parts' sound left out, the result still has a (silent) sound track.
   const quiet = assembleArgs({
@@ -2443,6 +2485,45 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   assert.ok(middle(fromVideo.out, 1.5) < 50, 'the picture is the part, not the music video');
   assert.ok(loudness(fromVideo.out, 0.2, 1) > -30, `sound of the music video: ${loudness(fromVideo.out, 0.2, 1)} dB`);
   assert.ok(loudness(fromVideo.out, 2.2, 0.5) > -45, 'it repeats when it is shorter');
+
+  // Sprint 62: with a fade, each joint shows both parts for half a second, so the video is shorter.
+  const faded = await run({
+    clips: [
+      { assetId: W, startSec: 0, endSec: 1.5 },
+      { assetId: B, startSec: 1, endSec: null },
+    ],
+    preset: 'original',
+    transition: 'fade',
+  });
+  assert.equal(faded.result.outputs[0]!.durationSec, 3);
+  assert.ok(Math.abs(Number(probe(faded.out).format.duration) - 3) < 0.15);
+  assert.ok(middle(faded.out, 0.5) > 200, 'white before the fade');
+  const mid = middle(faded.out, 1.25);
+  assert.ok(mid > 50 && mid < 200, `half way through the fade it is grey: ${mid}`);
+  assert.ok(middle(faded.out, 2) < 50, 'black after the fade');
+  // The tone of the white part fades out with it.
+  assert.ok(loudness(faded.out, 0.2, 0.6) > -30 && loudness(faded.out, 1.8, 1) < -60);
+  await assert.rejects(
+    run({ clips: [{ assetId: W, startSec: 0, endSec: 0.7 }, { assetId: B }], preset: 'original', transition: 'fade' }),
+    /Đoạn 1 chỉ dài 0.7 giây, cần ít nhất 1 giây để làm hiệu ứng chuyển cảnh/,
+  );
+
+  // A text of the end is printed over the last second only.
+  const brightest = (file: string, at: number) =>
+    Math.max(
+      ...execFileSync(
+        ff.ffmpeg,
+        ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+        { encoding: 'buffer', maxBuffer: 1 << 24 },
+      ),
+    );
+  const titled = await run({
+    clips: [{ assetId: B }],
+    preset: 'original',
+    texts: [{ text: 'MUA NGAY {hôm nay}', when: 'end', position: 'middle', seconds: 1 }],
+  });
+  assert.ok(brightest(titled.out, 0.5) < 60, `no text at the start: ${brightest(titled.out, 0.5)}`);
+  assert.ok(brightest(titled.out, 2.5) > 180, `text in the last second: ${brightest(titled.out, 2.5)}`);
 
   // A part that starts after its video ends is refused with the reason.
   await assert.rejects(

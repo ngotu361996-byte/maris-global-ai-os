@@ -496,6 +496,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   một lần thành mục nháp có nguồn là tất cả các tệp đã dùng (`content.media_outputs`, preset `assembled`). Worker đưa mọi đoạn
   về cùng khung và 30 hình/giây rồi nối bằng bộ lọc `concat` của FFmpeg (`assembleArgs`), nên các đoạn khác cỡ, khác tốc độ
   hình hay không có tiếng vẫn nối được.
+- Chuyển cảnh và chữ (Sprint 62): `transition` và `texts` là hai trường mới của `media.assemble`, mỗi trường có một tính năng
+  Worker (`media.assemble.transition`, `media.assemble.texts`) theo đúng cách của `media.video`: `jobFeatures` tính việc cần gì,
+  `WorkerJobsService.claim` không giao việc cho Worker thiếu tính năng, `jobInputFor` bỏ trường khỏi đầu vào trao cho Worker cũ.
+  Worker nối bằng `xfade`/`acrossfade` khi mờ dần, và in chữ từ một tệp ASS do `assembleTexts` viết ra.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

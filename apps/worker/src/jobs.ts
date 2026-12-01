@@ -60,6 +60,8 @@ import {
   probeVideo,
   runFfmpeg,
   speechArgs,
+  ASSEMBLE_TEXT_FILE,
+  assembleTexts,
   SUBTITLE_COVER_FILE,
   cuesThroughParts,
   detectSilence,
@@ -826,7 +828,8 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         }
         files.push({ file, durationSec: probe.durationSec, hasAudio: probe.hasAudio });
       }
-      const parts = assembleParts(input.clips, files, ASSEMBLE_LIMITS);
+      const transitionSec = input.transition === 'fade' ? ASSEMBLE_LIMITS.transitionSec : 0;
+      const parts = assembleParts(input.clips, files, ASSEMBLE_LIMITS, transitionSec);
       if (typeof parts === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', parts);
       let music: { file: string; volume: number } | null = null;
       if (input.musicAssetId && input.musicVolume > 0) {
@@ -853,8 +856,16 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         fit: input.fit,
         background: input.background,
         quality: input.quality,
+        transitionSec,
+        texts: input.texts.length > 0,
         out,
       });
+      if (input.texts.length > 0)
+        await writeFile(
+          join(dir, ASSEMBLE_TEXT_FILE),
+          assembleTexts(input.texts, size.width, size.height, plan.durationSec),
+          'utf8',
+        );
       ctx.report(
         12,
         `Dựng ${parts.length} đoạn`,
@@ -863,6 +874,8 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       try {
         await runFfmpeg(ff.ffmpeg, plan.args, {
           signal: ctx.signal,
+          // The texts file is named without its folder (a Windows path would break the filter).
+          cwd: dir,
           onProgress: (sec) =>
             ctx.report(
               Math.min(94, Math.round(12 + Math.min(1, sec / plan.durationSec) * 82)),
@@ -1148,6 +1161,11 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.silence_cut',
   'media.video.silence_cut_voice',
 ];
+/** The newer fields of an assembly job this worker knows (Sprint 62). */
+export const ASSEMBLE_FEATURES: WorkerFeature[] = [
+  'media.assemble.transition',
+  'media.assemble.texts',
+];
 
 /**
  * Job kinds this machine can run now. Code runs only when the owner of the machine started the
@@ -1167,7 +1185,7 @@ export async function capabilities(opts: {
   if (await mediaAiReady()) kinds.push('media.ai.image');
   if ((await findFfmpeg()) && (await mediaAiReady('speech'))) kinds.push('media.transcribe');
   if ((await findFfmpeg()) && (await mediaAiReady('text'))) kinds.push('media.find_text');
-  if (await findFfmpeg()) kinds.push('media.analyze', 'media.assemble');
+  if (await findFfmpeg()) kinds.push('media.analyze', 'media.assemble', ...ASSEMBLE_FEATURES);
   return kinds;
 }
 

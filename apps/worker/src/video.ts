@@ -980,6 +980,8 @@ export function assembleParts(
   clips: readonly { startSec: number; endSec: number | null }[],
   files: readonly { file: string; durationSec: number; hasAudio: boolean }[],
   limits: { clipMinSec: number; totalMaxSec: number },
+  /** Seconds each part fades into the next (0: laid end to end). */
+  transitionSec = 0,
 ): AssemblePart[] | string {
   const parts: AssemblePart[] = [];
   for (const [i, c] of clips.entries()) {
@@ -988,12 +990,73 @@ export function assembleParts(
     const length = Math.round((end - c.startSec) * 1000) / 1000;
     if (length < limits.clipMinSec)
       return `Đoạn ${i + 1} bắt đầu ở giây ${c.startSec} nhưng video chỉ dài ${Math.round(f.durationSec * 10) / 10} giây`;
+    // A part fades in and out, so it must be at least as long as both.
+    if (transitionSec > 0 && clips.length > 1 && length < transitionSec * 2)
+      return `Đoạn ${i + 1} chỉ dài ${Math.round(length * 10) / 10} giây, cần ít nhất ${transitionSec * 2} giây để làm hiệu ứng chuyển cảnh`;
     parts.push({ file: f.file, start: c.startSec, length, hasAudio: f.hasAudio });
   }
-  const total = parts.reduce((n, p) => n + p.length, 0);
+  const total = assembledLength(parts, transitionSec);
   if (total > limits.totalMaxSec)
     return `Video dựng dài ${Math.round(total)} giây, tối đa ${limits.totalMaxSec} giây`;
   return parts;
+}
+
+/** How long the parts are together: each fade between two parts shows both at once. */
+export function assembledLength(parts: readonly { length: number }[], transitionSec = 0): number {
+  const sum = parts.reduce((n, p) => n + p.length, 0);
+  return Math.round((sum - Math.max(0, parts.length - 1) * transitionSec) * 1000) / 1000;
+}
+
+/** File name of the texts printed on an assembled video (ASS), next to FFmpeg's working folder. */
+export const ASSEMBLE_TEXT_FILE = 'texts.ass';
+const ASSEMBLE_TEXT_ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
+
+/**
+ * The texts of an assembled video `width` x `height` and `total` seconds long, as an ASS file:
+ * white with a dark outline, sized to the frame's width, wrapped by libass inside the margins,
+ * fading in and out. A text of the start or the end stays its seconds (the whole video at most).
+ */
+export function assembleTexts(
+  texts: readonly AssembleInput['texts'][number][],
+  width: number,
+  height: number,
+  total: number,
+): string {
+  const size = Math.round(Math.min(width, height) * 0.08);
+  const side = Math.round(width * 0.06);
+  const edge = Math.round(height * 0.09);
+  const head = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.08))},0,2,${side},${side},${edge},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ];
+  const lines = texts.map((t) => {
+    const stay = Math.min(t.seconds, total);
+    const [from, to] =
+      t.when === 'whole' ? [0, total] : t.when === 'start' ? [0, stay] : [total - stay, total];
+    // Plain text only: braces and backslashes would be read as ASS codes.
+    const text = t.text
+      .replace(/[{]/g, '(')
+      .replace(/[}]/g, ')')
+      .replace(/\\/g, '/')
+      .split(/\r?\n/)
+      .map((r) => r.trim())
+      .filter(Boolean)
+      .join('\\N');
+    const fade = to - from >= 1 ? '\\fad(250,250)' : '';
+    return `Dialogue: 0,${assTime(from)},${assTime(to)},Default,,0,0,0,,{\\an${ASSEMBLE_TEXT_ALIGNMENT[t.position]}${fade}}${text}`;
+  });
+  return [...head, ...lines, ''].join('\n');
 }
 
 /** Frames a second of an assembled video: its parts may differ, the result has one rate. */
@@ -1014,6 +1077,10 @@ export function assembleArgs(o: {
   fit: AssembleInput['fit'];
   background: string;
   quality: AssembleInput['quality'];
+  /** Seconds each part fades into the next (0: laid end to end). */
+  transitionSec?: number;
+  /** The texts are in ASSEMBLE_TEXT_FILE of FFmpeg's working folder. */
+  texts?: boolean;
   out: string;
 }): { args: string[]; durationSec: number } {
   const { width: W, height: H } = o;
@@ -1025,11 +1092,12 @@ export function assembleArgs(o: {
       ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
       : `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=0x${o.background.slice(1)}`;
   const graph: string[] = [];
-  const total = Math.round(o.parts.reduce((n, p) => n + p.length, 0) * 1000) / 1000;
+  const T = o.parts.length > 1 ? (o.transitionSec ?? 0) : 0;
+  const total = assembledLength(o.parts, T);
   for (const [i, p] of o.parts.entries()) {
     // A part whose picture ends early holds its last frame, so picture and sound stay together.
     graph.push(
-      `[${i}:v:0]${frame},setsar=1,fps=${ASSEMBLE_FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=${p.length},trim=0:${p.length},setpts=PTS-STARTPTS[v${i}]`,
+      `[${i}:v:0]${frame},setsar=1,fps=${ASSEMBLE_FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=${p.length},trim=0:${p.length},setpts=PTS-STARTPTS,settb=AVTB[v${i}]`,
     );
     graph.push(
       p.hasAudio && o.clipVolume > 0
@@ -1037,8 +1105,23 @@ export function assembleArgs(o: {
         : `anullsrc=r=48000:cl=stereo,atrim=0:${p.length}[a${i}]`,
     );
   }
-  const laid = o.parts.map((_, i) => `[v${i}][a${i}]`).join('');
-  graph.push(`${laid}concat=n=${o.parts.length}:v=1:a=1[v][sound]`);
+  const picture = o.texts ? '[joined]' : '[v]';
+  if (T > 0) {
+    // Each part fades into the next: picture and sound overlap for T seconds at every joint.
+    let offset = 0;
+    for (let i = 1; i < o.parts.length; i++) {
+      offset = Math.round((offset + o.parts[i - 1]!.length - T) * 1000) / 1000;
+      const last = i === o.parts.length - 1;
+      graph.push(
+        `[${i === 1 ? 'v0' : `x${i - 1}`}][v${i}]xfade=transition=fade:duration=${T}:offset=${offset}${last ? picture : `[x${i}]`}`,
+        `[${i === 1 ? 'a0' : `y${i - 1}`}][a${i}]acrossfade=d=${T}:c1=tri:c2=tri${last ? '[sound]' : `[y${i}]`}`,
+      );
+    }
+  } else {
+    const laid = o.parts.map((_, i) => `[v${i}][a${i}]`).join('');
+    graph.push(`${laid}concat=n=${o.parts.length}:v=1:a=1${picture}[sound]`);
+  }
+  if (o.texts) graph.push(`[joined]subtitles=${ASSEMBLE_TEXT_FILE}:charenc=UTF-8[v]`);
   if (o.music) {
     const fade = Math.min(1, total / 2);
     graph.push(

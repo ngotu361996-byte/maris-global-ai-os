@@ -94,8 +94,14 @@ nếu cần, rồi mới bấm xử lý video. Dịch và lồng tiếng là cá
 video và gõ **Từ**, **Đến** (dạng phút:giây; để trống là lấy từ đầu, tới hết). Các đoạn được nối theo thứ tự từ trên xuống, dùng
 nút mũi tên để đổi thứ tự; tối đa 12 đoạn, tổng không quá 10 phút. Chọn khung hình, và nếu muốn thì chọn **Nhạc nền** là một tệp âm
 thanh hoặc một video đã tải lên kho, video thì chỉ lấy phần tiếng (nhạc tự lặp khi ngắn hơn video và nhỏ dần ở cuối), chỉnh âm lượng nhạc và tiếng gốc, rồi bấm **Dựng video**.
-Máy Worker có FFmpeg làm việc này; video mới nằm ở kho thành phẩm, trạng thái Nháp, chờ duyệt như mọi thành phẩm. Bản này nối thẳng
-các đoạn, chưa có hiệu ứng chuyển cảnh và chữ trên video. Worker phải là bản mới (cập nhật MARIS rồi chạy lại Worker).
+Máy Worker có FFmpeg làm việc này; video mới nằm ở kho thành phẩm, trạng thái Nháp, chờ duyệt như mọi thành phẩm. Worker phải là bản mới
+(cập nhật MARIS rồi chạy lại Worker).
+
+**Chuyển cảnh và chữ trên video dựng**: trong khung dựng video, ô **Chuyển cảnh giữa các đoạn** chọn "Mờ dần sang đoạn sau" để
+mỗi chỗ nối mờ dần trong nửa giây (mỗi đoạn khi đó cần dài ít nhất 1 giây). Bấm **+ Thêm chữ** để in chữ lên video, tối đa 3 dòng:
+gõ chữ, chọn lúc hiện (mở đầu video, cuối video làm lời kêu gọi, hoặc suốt video), vị trí (trên, giữa, dưới) và số giây. Chữ màu
+trắng viền đen, tự xuống dòng cho vừa khung. Worker bản cũ không nhận việc có chuyển cảnh hay chữ; danh sách bên dưới sẽ ghi rõ
+"Worker cần cập nhật".
 
 **AI mô tả các cảnh**: sau khi chia cảnh, bấm **AI mô tả các cảnh** (cần quyền dùng AI và một AI Provider đang bật có model nhìn
 được ảnh). AI xem bảng ảnh các cảnh rồi viết một câu cho mỗi cảnh và một tóm tắt cả video; mô tả hiện dưới các ảnh. Mỗi lần bấm
