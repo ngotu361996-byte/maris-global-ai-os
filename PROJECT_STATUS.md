@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 63, giọng đọc trong video dựng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint 64, chọn đoạn theo cảnh và giờ bắt đầu giọng đọc)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -18,7 +18,7 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 | 12. Bảo mật và Kiểm thử | Xong: Sprint 44–47 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-12-security-testing.md) |
 | 13. DEMO | Xong: Sprint 48–50 đã merge. [Báo cáo nghiệm thu](docs/phases/phase-13-demo.md); chờ chủ hệ thống nghiệm thu 40 trung tâm |
 | 14. Release | Sprint 51: chuẩn bị 1.0.0, chưa phát hành (chờ nghiệm thu DEMO và phê duyệt). [Danh sách kiểm tra](docs/RELEASE_CHECKLIST.md) |
-| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63: giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại) |
+| 15. Media AI (AI sửa ảnh, video) | Chủ hệ thống chọn làm ngay sau Sprint 51 (2026-11-30), theo bản thiết kế 5 sprint A–E. Sprint 52 (A, đã merge): kế hoạch chỉnh sửa, Media AI, tách nền, phóng to. Sprint 53 (B, đã merge): phụ đề tự động. Sprint 54 (đã merge): che chữ cũ trên video. Sprint 55 (đã merge): AI tự tìm chữ cũ, phụ đề đè lên vùng che. Sprint 56 (đã merge): lồng tiếng theo phụ đề. Sprint 57 (đã merge): cắt khoảng lặng (`vid.silence_cut`). Sprint 58 (đã merge): chia cảnh video (`vid.analyze`, phần chia cảnh và ảnh đại diện). Sprint 59 (đã merge): AI mô tả từng cảnh (phần còn lại của `vid.analyze`). Sprint 60 (đã merge): agent AI Phụ đề và Bản địa hóa (một lần bấm: nghe lời, dịch, lồng tiếng). Sprint 61 (đã merge): dựng video từ nhiều đoạn, thêm nhạc nền (`vid.assemble`, phần nối đoạn và nhạc). Sprint 62 (đã merge): chuyển cảnh mờ dần và chữ trên video dựng. Sprint 63 (đã merge): giọng đọc trong video dựng, nhạc tự nhỏ lại khi có giọng (`vid.assemble`, phần còn lại). Sprint 64: thêm đoạn dựng bằng cách bấm vào cảnh đã chia, giọng đọc bắt đầu ở thời điểm tùy chọn |
 
 ## Sprint 1 (đã merge)
 
@@ -149,7 +149,16 @@ Cập nhật: 2026-11-30 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: ô "Giọng đọc", thanh âm lượng giọng đọc, ô "Nhạc nền tự nhỏ lại khi có giọng đọc". Sửa kèm: tên video rất dài không còn làm khung dựng video tràn ngang
 - Test: `sprint63.e2e-spec.ts` (6 test: mặc định; tính năng cần và đầu vào cho Worker cũ; chỉ nhận mục âm thanh có tệp; Worker cũ không nhận, Worker mới nhận đúng phiên bản và chỉ tải được giọng đọc của việc; nguồn của giọng đọc theo vào video; việc thường vẫn tới Worker cũ). Worker: test dựng thật bằng FFmpeg đo từng dải tần (giọng đọc nghe được trong giây của nó, nhạc lùi hơn 6 dB khi có giọng, không lùi khi tắt)
 - Sửa sau Sprint 63 (2026-12-01): với giọng đọc thu to, nhạc nền bị ép xuống khoảng 30 dB nên gần như mất hẳn. Nay mức giảm có trần: nhạc nhỏ đi khoảng 6 đến 8 dB khi có giọng đọc, dù giọng to hay nhỏ, và vẫn nghe được. Kiểm thử FFmpeg thật có thêm trường hợp giọng đọc ở mức to nhất
-- Giới hạn: giọng đọc luôn bắt đầu ở đầu video, chưa đặt được thời điểm bắt đầu; tiếng gốc của các đoạn không tự nhỏ lại theo giọng đọc (chỉnh tay bằng thanh âm lượng); chưa chọn đoạn bằng cách bấm vào cảnh đã chia
+- Giới hạn: tiếng gốc của các đoạn không tự nhỏ lại theo giọng đọc (chỉnh tay bằng thanh âm lượng). Hai giới hạn còn lại của sprint này (giọng đọc luôn bắt đầu ở đầu video; chưa chọn đoạn bằng cách bấm vào cảnh) đã được làm ở Sprint 64
+
+## Sprint 64 – Chọn đoạn theo cảnh, giờ bắt đầu giọng đọc (Giai đoạn 15)
+
+- Hai giới hạn còn lại của Sprint 63, làm sau khi chủ hệ thống xác nhận nhạc nền đã nghe được cùng giọng đọc trên máy thật. Không thêm quyền, không có migration, không đổi `run.py`, không thêm đường dẫn API
+- Việc `media.assemble` nhận thêm `voiceStartSec` (mặc định 0, tối đa bằng độ dài lớn nhất của video dựng): giọng đọc bắt đầu ở giây đó của video dựng, trước đó không có giọng; nhạc cũng chỉ nhỏ lại từ lúc đó. Worker làm bằng bộ lọc `adelay` của FFmpeg. Giọng đọc đặt bắt đầu sau khi video hết thì việc báo lỗi `MEDIA_VOICE_START_LATE` kèm độ dài thật của video, không lặng lẽ bỏ giọng đọc
+- Tính năng Worker mới `media.assemble.voice_start`: chỉ việc có giọng đọc bắt đầu muộn mới cần; giọng đọc từ đầu video vẫn tới Worker của Sprint 63 và trường mới bị bỏ khỏi đầu vào trao cho nó. Audit `content.media.requested` ghi thêm `voiceStartSec`
+- Web, khung dựng video: phần "Thêm đoạn bằng cách chọn cảnh" chọn một video, hiện các cảnh đã chia (dùng lại bảng cảnh của Xử lý video, có nút Chia cảnh và AI mô tả), bấm một hay nhiều cảnh liền nhau rồi bấm "Thêm thành đoạn" để thêm một đoạn có sẵn "Từ" và "Đến"; sau mỗi lần thêm, lựa chọn cảnh được xóa để chọn đoạn kế tiếp. Ô "Giọng đọc bắt đầu ở" (giây hoặc phút:giây) hiện khi đã chọn giọng đọc
+- Test: `sprint64.e2e-spec.ts` (5 test: mặc định và giới hạn của `voiceStartSec`; tính năng cần và đầu vào cho Worker cũ; từ chối giá trị sai; Worker Sprint 63 không nhận việc có giọng bắt đầu muộn, Worker mới nhận; giọng từ đầu video vẫn tới Worker cũ không kèm trường mới). Worker: test dựng thật bằng FFmpeg (giọng đọc lùi đúng một giây, video không dài ra; đặt quá độ dài video thì báo lý do). Thử trên trình duyệt: thêm hai đoạn bằng cách bấm cảnh rồi dựng với giọng đọc bắt đầu ở 0:02
+- Giới hạn: mỗi lần bấm "Thêm thành đoạn" lấy các cảnh liền nhau làm một đoạn (cảnh rời nhau thì thêm nhiều lần); chỉ có một giọng đọc cho một video dựng
 
 ## Sprint 62 – Chuyển cảnh và chữ trên video dựng (Giai đoạn 15)
 

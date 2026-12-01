@@ -56,6 +56,7 @@ import {
   findFfmpeg,
   assembleArgs,
   assembleParts,
+  assembledLength,
   probeSound,
   probeVideo,
   runFfmpeg,
@@ -845,8 +846,15 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         }
         music = { file, volume: input.musicVolume };
       }
-      let voice: { file: string; volume: number } | null = null;
+      let voice: { file: string; volume: number; startSec: number } | null = null;
       if (input.voiceItemId && input.voiceVolume > 0) {
+        // A voice that would start after the video ends is a mistake to tell, not to hide.
+        const length = assembledLength(parts, transitionSec);
+        if (input.voiceStartSec >= length)
+          throw new JobError(
+            'MEDIA_VOICE_START_LATE',
+            `Giọng đọc được đặt bắt đầu ở giây ${input.voiceStartSec} nhưng video dựng chỉ dài ${Math.round(length * 10) / 10} giây`,
+          );
         ctx.report(11, 'Tải giọng đọc');
         const file = join(dir, 'voice');
         try {
@@ -866,7 +874,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
             `Không đọc được giọng đọc: ${(e as Error).message}`,
           );
         }
-        voice = { file, volume: input.voiceVolume };
+        voice = { file, volume: input.voiceVolume, startSec: input.voiceStartSec };
       }
       // The result's frame: the chosen one, or the first part's own.
       const size = outputSize(input.preset, probes.get(files[0]!.file)!);
@@ -1191,6 +1199,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.transition',
   'media.assemble.texts',
   'media.assemble.voice',
+  'media.assemble.voice_start',
 ];
 
 /**

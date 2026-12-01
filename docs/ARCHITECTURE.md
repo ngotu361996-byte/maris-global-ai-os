@@ -503,6 +503,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Giọng đọc trong video dựng (Sprint 63): `voiceItemId` của `media.assemble` đi cùng đường với giọng đọc của `media.video`
   (`ContentMediaService.voice` kiểm tra và chốt phiên bản, `agentVoice` trao tệp cho Worker của việc, `voiceSources` đưa nguồn của
   giọng đọc vào video). Tính năng Worker `media.assemble.voice`; nhạc lùi theo giọng đọc bằng `sidechaincompress`.
+- Giờ bắt đầu giọng đọc và chọn đoạn theo cảnh (Sprint 64): `voiceStartSec` của `media.assemble` cần tính năng Worker
+  `media.assemble.voice_start` (bộ lọc `adelay`). Chọn đoạn theo cảnh chỉ ở web: `AssemblePanel` dùng lại `ScenePicker` và kết
+  quả `media.analyze` đã có, không thêm đường dẫn API.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

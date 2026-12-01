@@ -2356,11 +2356,11 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.equal(assembledLength([{ length: 4 }, { length: 6 }], 0.5), 9.5);
 
   // Sprint 63: the voice is the last input; with music it also presses the music down.
-  const voicePlan = (duck: boolean, music: boolean) => {
+  const voicePlan = (duck: boolean, music: boolean, startSec?: number) => {
     const plan = assembleArgs({
       parts: [{ file: 'a', start: 0, length: 4, hasAudio: true }],
       music: music ? { file: 'm', volume: 0.2 } : null,
-      voice: { file: 'v', volume: 0.9 },
+      voice: { file: 'v', volume: 0.9, startSec },
       duck,
       clipVolume: 1,
       width: 1080,
@@ -2376,6 +2376,9 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(ducked.includes('[2:a:0]') && ducked.includes('volume=0.9,apad,atrim=0:4,asplit=2[voice][key]'));
   assert.ok(ducked.includes('[loud][key]sidechaincompress=') && ducked.includes('[sound][music][voice]amix=inputs=3:duration=first:normalize=0[a]'));
   assert.ok(!voicePlan(false, true).includes('sidechaincompress'));
+  // Sprint 64: a later start delays the voice (and so the ducking it drives).
+  assert.ok(!ducked.includes('adelay'));
+  assert.ok(voicePlan(true, true, 1.5).includes('volume=0.9,adelay=1500:all=1,apad,atrim=0:4,asplit=2[voice][key]'));
   const only = voicePlan(true, false);
   assert.ok(only.includes('[1:a:0]') && !only.includes('sidechaincompress') && only.includes('[sound][voice]amix=inputs=2'));
 
@@ -2592,6 +2595,18 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   // A voice alone, without music.
   const alone = await run({ clips: [{ assetId: B }], preset: 'original', voiceItemId: V, voiceVersion: 1 });
   assert.ok(band(alone.out, 300, 1.2, 0.6) > -30 && loudness(alone.out, 2.3, 0.6) < -60);
+
+  // Sprint 64: the voice may start later in the video; before that there is no voice.
+  const late = await run({ clips: [{ assetId: B }], preset: 'original', clipVolume: 0, voiceItemId: V, voiceVersion: 1, voiceStartSec: 1 });
+  // The voice's own second (1 to 2 of its file) is now heard from 2 to 3.
+  assert.ok(band(late.out, 300, 1.2, 0.6) < -60, `no voice yet: ${band(late.out, 300, 1.2, 0.6)} dB`);
+  assert.ok(band(late.out, 300, 2.2, 0.6) > -30, `the voice a second later: ${band(late.out, 300, 2.2, 0.6)} dB`);
+  assert.ok(Math.abs(Number(probe(late.out).format.duration) - 3) < 0.15);
+  // A voice set to start after the video ends is refused with the reason.
+  await assert.rejects(
+    run({ clips: [{ assetId: B }], preset: 'original', voiceItemId: V, voiceVersion: 1, voiceStartSec: 3 }),
+    /Giọng đọc được đặt bắt đầu ở giây 3 nhưng video dựng chỉ dài 3 giây/,
+  );
 
   // A part that starts after its video ends is refused with the reason.
   await assert.rejects(
