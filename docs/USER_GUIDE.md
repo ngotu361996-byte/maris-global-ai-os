@@ -66,6 +66,12 @@ chọn **Ảnh nền** (một ảnh khác đã tải lên Kho nội dung gốc, 
 và để ô **Bóng đổ** nếu muốn có bóng mềm. Máy tách nền ảnh sản phẩm rồi đặt lên ảnh nền; sản phẩm được giữ nguyên, AI không vẽ
 lại. Ảnh kết quả có cỡ của ảnh nền. Vẫn qua bản xem trước và duyệt như các công thức khác.
 
+**Thêm chữ quảng cáo**: cũng trong **Sửa ảnh bằng AI**, ở ô **Công thức** chọn *Thêm chữ quảng cáo (tiêu đề, giá, lời kêu gọi)*,
+rồi gõ **Tiêu đề** (bắt buộc), **Dòng phụ**, **Giá**, **Lời kêu gọi** (thành một nút, ví dụ "Mua ngay"). Chọn **Mẫu** (dải màu ở
+dưới, dải màu ở trên, hoặc chữ trên ảnh với phía dưới tối dần), **Cỡ ảnh** (giữ cỡ gốc hoặc cỡ của một nền tảng), **Logo** (một
+ảnh khác trong kho, không bắt buộc) và màu. Chữ được in đúng như bạn gõ, có dấu tiếng Việt; AI không vẽ chữ và không sửa ảnh.
+Vẫn qua bản xem trước và duyệt như các công thức khác.
+
 **Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm
 **Tạo phụ đề từ lời nói**; máy Worker có Media AI nghe và tạo phụ đề có thời điểm. Hoặc **Nhập tệp SRT/VTT** có sẵn. Phụ đề
 sẵn sàng thì **Sửa** từng dòng (chữ, thời điểm), **Tải SRT/VTT**, hoặc **AI dịch** sang ngôn ngữ khác (bản dịch là phụ đề mới,

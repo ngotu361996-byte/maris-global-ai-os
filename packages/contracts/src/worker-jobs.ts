@@ -255,7 +255,7 @@ export const VOICE_MIX_LABEL: Record<(typeof VOICE_MIXES)[number], string> = {
  * Media skills (Sprint 52): fixed image operations with typed parameters. An edit plan is a list of
  * them; the worker runs only these, in its locked Media AI container (AI models) or with sharp.
  */
-export const IMAGE_SKILLS = ['img.remove_bg', 'img.upscale', 'img.background', 'img.scene', 'img.resize_platform'] as const;
+export const IMAGE_SKILLS = ['img.remove_bg', 'img.upscale', 'img.background', 'img.scene', 'img.resize_platform', 'img.layout'] as const;
 export type ImageSkill = (typeof IMAGE_SKILLS)[number];
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB');
 /** Largest longer side the upscaler takes; bigger images are already large enough. */
@@ -268,6 +268,23 @@ export const SCENE_POSITION_LABEL: Record<ScenePosition, string> = {
   center: 'Ở giữa ảnh',
 };
 export const BACKDROP_LIMITS = { sizeMinPct: 20, sizeMaxPct: 100, sizeDefaultPct: 70, maxSide: 2160 } as const;
+/**
+ * Advertising layouts (Sprint 70): where the texts of an advert go on the picture. The texts are
+ * typed by a person and drawn from a template; no AI writes or draws them.
+ */
+export const LAYOUT_TEMPLATES = ['band_bottom', 'band_top', 'shade_bottom'] as const;
+export type LayoutTemplate = (typeof LAYOUT_TEMPLATES)[number];
+export const LAYOUT_TEMPLATE_LABEL: Record<LayoutTemplate, string> = {
+  band_bottom: 'Dải màu ở dưới',
+  band_top: 'Dải màu ở trên',
+  shade_bottom: 'Chữ trên ảnh, phía dưới tối dần',
+};
+export const LAYOUT_LIMITS = { headlineMax: 80, subMax: 120, priceMax: 30, ctaMax: 30 } as const;
+const layoutText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .transform((t) => t.replace(/\s+/g, ' ').trim());
 export const editStepSchema = z.discriminatedUnion('skill', [
   z.object({ skill: z.literal('img.remove_bg'), params: z.object({}).strict().default({}) }).strict(),
   z
@@ -325,8 +342,38 @@ export const editStepSchema = z.discriminatedUnion('skill', [
         .strict(),
     })
     .strict(),
+  z
+    .object({
+      skill: z.literal('img.layout'),
+      params: z
+        .object({
+          template: z.enum(LAYOUT_TEMPLATES).default('band_bottom'),
+          headline: layoutText(LAYOUT_LIMITS.headlineMax).refine((t) => t.length > 0, 'Cần có tiêu đề'),
+          sub: layoutText(LAYOUT_LIMITS.subMax).default(''),
+          price: layoutText(LAYOUT_LIMITS.priceMax).default(''),
+          cta: layoutText(LAYOUT_LIMITS.ctaMax).default(''),
+          /** The colour of the band (not used by shade_bottom). */
+          color: hexColor.default('#111827'),
+          /** The colour of the price and of the call-to-action button. */
+          accent: hexColor.default('#f59e0b'),
+          /** A logo of the source library, put in the corner away from the texts. */
+          logoAssetId: z.uuid().nullable().default(null),
+        })
+        .strict(),
+    })
+    .strict(),
 ]);
 export type EditStep = z.output<typeof editStepSchema>;
+/** The other images of the library a plan's steps use: backgrounds and logos. */
+export type EditStepAsset = { assetId: string; what: 'background' | 'logo' };
+export function editStepAssets(steps: readonly EditStep[]): EditStepAsset[] {
+  const out: EditStepAsset[] = [];
+  for (const s of steps) {
+    if (s.skill === 'img.scene') out.push({ assetId: s.params.assetId, what: 'background' });
+    if (s.skill === 'img.layout' && s.params.logoAssetId) out.push({ assetId: s.params.logoAssetId, what: 'logo' });
+  }
+  return out;
+}
 export type EditStepInput = z.input<typeof editStepSchema>;
 export const EDIT_PLAN_MAX_STEPS = 8;
 export const editStepsSchema = z
@@ -344,7 +391,10 @@ export const editStepsSchema = z
         if (steps.some((x) => x.skill === 'img.background'))
           c.addIssue({ code: 'custom', message: 'Chỉ chọn một trong hai: nền màu hoặc ảnh nền', path: [i, 'skill'] });
       }
-      if (s.skill === 'img.resize_platform' && i !== steps.length - 1)
+      // Texts are drawn at the final size, so the layout comes last and only it may follow resizing.
+      if (s.skill === 'img.layout' && i !== steps.length - 1)
+        c.addIssue({ code: 'custom', message: 'Bố cục quảng cáo phải là bước cuối', path: [i, 'skill'] });
+      if (s.skill === 'img.resize_platform' && steps.slice(i + 1).some((x) => x.skill !== 'img.layout'))
         c.addIssue({ code: 'custom', message: 'Đổi cỡ theo nền tảng phải là bước cuối', path: [i, 'skill'] });
     });
   });
@@ -838,6 +888,7 @@ export const WORKER_FEATURES = [
   'media.assemble.voice',
   'media.assemble.voice_start',
   'media.ai.image.scene',
+  'media.ai.image.layout',
 ] as const;
 export type WorkerFeature = (typeof WORKER_FEATURES)[number];
 export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
@@ -854,6 +905,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
   'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
+  'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
 
 type Loose = Record<string, unknown>;
@@ -881,10 +933,13 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     }
     return need;
   }
-  if (kind === 'media.ai.image')
-    return Array.isArray(i.steps) && i.steps.some((s) => (s as Loose | null)?.skill === 'img.scene')
-      ? ['media.ai.image.scene']
-      : [];
+  if (kind === 'media.ai.image') {
+    const uses = (skill: string) =>
+      Array.isArray(i.steps) && i.steps.some((s) => (s as Loose | null)?.skill === skill);
+    if (uses('img.scene')) need.push('media.ai.image.scene');
+    if (uses('img.layout')) need.push('media.ai.image.layout');
+    return need;
+  }
   if (kind !== 'media.video') return [];
   if (usesSubtitles(i)) need.push('media.video.subtitles');
   if (usesCovers(i)) need.push('media.video.covers');

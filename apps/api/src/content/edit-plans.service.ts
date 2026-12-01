@@ -28,6 +28,7 @@ import {
   type EditPlansResponse,
   type EditResultStage,
   type EditStep,
+  editStepAssets,
   type WorkerJobResponse,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
@@ -151,13 +152,19 @@ export class EditPlansService {
     });
   }
 
-  /** The background a plan places its subject on (Sprint 69): another usable image of the library. */
+  /**
+   * The other pictures a plan uses: the background its subject is placed on (Sprint 69) and the
+   * logo of an advertising layout (Sprint 70). Each is another usable image of the library.
+   */
   private async checkScene(tx: Tx, ctx: Ctx, steps: EditStep[], assetId: string): Promise<void> {
-    for (const s of steps) {
-      if (s.skill !== 'img.scene') continue;
-      if (s.params.assetId === assetId)
-        throw bad('EDIT_SCENE_INVALID', 'Ảnh nền phải là ảnh khác với ảnh đang sửa');
-      usableImage(await this.content.assetIn(tx, ctx, s.params.assetId), 'Ảnh nền');
+    for (const a of editStepAssets(steps)) {
+      const logo = a.what === 'logo';
+      if (a.assetId === assetId)
+        throw bad(
+          logo ? 'EDIT_LAYOUT_INVALID' : 'EDIT_SCENE_INVALID',
+          `${logo ? 'Logo' : 'Ảnh nền'} phải là ảnh khác với ảnh đang sửa`,
+        );
+      usableImage(await this.content.assetIn(tx, ctx, a.assetId), logo ? 'Logo' : 'Ảnh nền');
     }
   }
 
