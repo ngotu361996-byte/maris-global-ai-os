@@ -861,6 +861,116 @@ export function parseSceneNotes(
     summary: typeof o.summary === 'string' ? tidy(o.summary, SCENE_NOTE_LIMITS.summaryMax) : '',
   };
 }
+
+/** An assembly an AI proposes from the described scenes of a video (Sprint 67). */
+export const ASSEMBLY_DRAFT = { goalMax: 300, secMin: 5, secMax: 180, secDefault: 20 } as const;
+export const assemblyDraftSchema = z
+  .object({
+    /** What the video is for, in the person's words (may be empty). */
+    goal: z.string().trim().max(ASSEMBLY_DRAFT.goalMax).default(''),
+    /** The longest the proposed video may be, in seconds. */
+    maxSec: z
+      .number()
+      .min(ASSEMBLY_DRAFT.secMin)
+      .max(ASSEMBLY_DRAFT.secMax)
+      .default(ASSEMBLY_DRAFT.secDefault),
+  })
+  .strict();
+export type AssemblyDraftInput = z.input<typeof assemblyDraftSchema>;
+
+/** What the AI is told when it proposes an assembly. */
+export const ASSEMBLY_DRAFT_RULES =
+  'Bạn là người dựng video bán hàng ngắn cho mạng xã hội. Từ danh sách các cảnh của một video (đã có mô tả), hãy chọn những cảnh nên dùng và xếp thứ tự: cảnh đầu tiên phải gây chú ý ngay, cảnh cuối là lúc kêu gọi hành động. Chỉ dùng số của những cảnh có trong danh sách, mỗi cảnh nhiều nhất một lần. Chữ mở đầu và chữ kêu gọi viết tiếng Việt, ngắn (dưới 60 ký tự), chỉ dựa trên những gì các mô tả nói tới: không bịa giá, khuyến mãi, tên thương hiệu hay công dụng. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+
+/** The request: the scenes with their descriptions, the goal and the length to keep to. */
+export function assemblyDraftPrompt(
+  scenes: readonly { start: number; end: number }[],
+  notes: { scenes: readonly string[]; summary: string },
+  goal: string,
+  maxSec: number,
+): string {
+  const sec = (n: number) => Math.round(n * 10) / 10;
+  const list = scenes
+    .map((s, i) => `Cảnh ${i + 1} (${sec(s.end - s.start)} giây): ${notes.scenes[i] ?? ''}`)
+    .join('\n');
+  return `Video có ${scenes.length} cảnh.${notes.summary ? ` Tóm tắt: ${notes.summary}` : ''}\n${list}\nMục tiêu của người dùng: ${goal || 'video ngắn giới thiệu sản phẩm'}.\nTổng độ dài các cảnh được chọn không quá ${maxSec} giây.\nTrả lời đúng dạng: {"scenes": [số cảnh theo thứ tự dựng], "startText": "chữ mở đầu hoặc chuỗi rỗng", "endText": "chữ kêu gọi cuối video hoặc chuỗi rỗng", "title": "tên video", "why": "một hai câu vì sao chọn và xếp như vậy"}.`;
+}
+
+/** What is taken from the AI's answer: the scenes to use in order (from 0), the texts and the reason. */
+export interface AssemblyDraft {
+  order: number[];
+  startText: string;
+  endText: string;
+  title: string;
+  why: string;
+  /** Scenes the AI chose that were left out to keep to the length. */
+  dropped: number;
+  totalSec: number;
+}
+
+/**
+ * The AI's answer as a proposal: the first JSON object in it. Scenes it names twice count once;
+ * scenes too short to be a part are left out; scenes at the end are dropped until the whole keeps
+ * to `maxSec` (one scene always stays). Throws with a reason a person can read when the answer
+ * cannot be used.
+ */
+export function parseAssemblyDraft(
+  answer: string,
+  scenes: readonly { start: number; end: number }[],
+  maxSec: number,
+): AssemblyDraft {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.scenes) || o.scenes.some((x) => !Number.isInteger(x)))
+    throw new Error('AI không trả về danh sách số cảnh');
+  const named = o.scenes as number[];
+  const unknown = named.find((n) => n < 1 || n > scenes.length);
+  if (unknown !== undefined)
+    throw new Error(`AI chọn cảnh ${unknown} trong khi video có ${scenes.length} cảnh`);
+  const length = (i: number) => scenes[i]!.end - scenes[i]!.start;
+  const order = [...new Set(named.map((n) => n - 1))]
+    .filter((i) => length(i) >= ASSEMBLE_LIMITS.clipMinSec)
+    .slice(0, ASSEMBLE_LIMITS.clipsMax);
+  if (!order.length) throw new Error('AI không chọn được cảnh nào dùng được');
+  const total = () => order.reduce((n, i) => n + length(i), 0);
+  let dropped = 0;
+  while (order.length > 1 && total() > maxSec) {
+    order.pop();
+    dropped++;
+  }
+  const tidy = (t: unknown, max: number) =>
+    typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+  return {
+    order,
+    startText: tidy(o.startText, ASSEMBLE_LIMITS.textMaxChars),
+    endText: tidy(o.endText, ASSEMBLE_LIMITS.textMaxChars),
+    title: tidy(o.title, 160),
+    why: tidy(o.why, SCENE_NOTE_LIMITS.summaryMax),
+    dropped,
+    totalSec: Math.round(total() * 10) / 10,
+  };
+}
+
+/** A proposed assembly, ready to fill the assembly form; nothing is queued or saved. */
+export interface AssemblyDraftResponse {
+  title: string | null;
+  /** The parts in order; `scene` is the number of the scene (from 1) each is. */
+  clips: { assetId: string; startSec: number; endSec: number | null; scene: number }[];
+  texts: z.output<typeof assembleVideoSchema>['texts'];
+  why: string;
+  totalSec: number;
+  dropped: number;
+  model: string;
+}
+
 export interface VideoAnalysesResponse {
   /** The latest analysis of this video, if any. */
   analysis: VideoAnalysisResponse | null;

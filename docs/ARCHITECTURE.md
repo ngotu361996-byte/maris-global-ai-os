@@ -512,6 +512,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Nhiều biến thể của video dựng (Sprint 66): `POST /content/assemble/variants` chỉ ở API, không có loại việc mới. Hàm
   `assemblyVariants` (contracts) mở một yêu cầu thành từ 2 đến 8 bản dựng; `ContentAssembleService.variants` xếp hàng tất cả
   trong một transaction bằng cùng `queue` của `assemble`.
+- AI đề xuất bản dựng (Sprint 67): `POST /content/assets/:id/analyze/draft` chỉ ở API. `ContentScenesService.draft` đọc các
+  cảnh của việc `media.analyze` mới nhất và mô tả trong `content.scene_notes`, gọi AI bằng chữ qua bộ định tuyến, rồi
+  `parseAssemblyDraft` (contracts) lọc câu trả lời thành các đoạn và chữ cho biểu mẫu dựng. Không việc nào được xếp hàng.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ
