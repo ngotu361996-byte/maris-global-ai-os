@@ -176,6 +176,7 @@ export function VideoProcessor({
           denoise: f.get('denoise') === 'on',
           sharpen: f.get('sharpen') === 'on',
           stabilize: f.get('stabilize') === 'on',
+          reframe: f.get('reframe') === 'on',
           color: f.get('color') ?? 'none',
           cutSilence: f.get('cutSilence') === 'on',
           quality: f.get('quality'),
@@ -490,6 +491,12 @@ export function VideoProcessor({
               title="Làm hình bớt rung cho video quay cầm tay. Hình được phóng to một chút để giấu mép, và việc chạy lâu hơn vì video được xem hai lượt"
             >
               <input type="checkbox" name="stabilize" /> Chống rung
+            </label>
+            <label
+              className="flex items-center gap-2"
+              title="Khi đổi khung (ví dụ video ngang sang dọc) và cắt cho vừa khung: phần hình được giữ lại đi theo nơi có chuyển động thay vì luôn ở giữa. Không dùng AI nhận dạng người nên có thể chưa đúng với mọi video"
+            >
+              <input type="checkbox" name="reframe" /> Khung hình bám theo chủ thể
             </label>
             <label className="flex items-center gap-2">
               Màu sắc

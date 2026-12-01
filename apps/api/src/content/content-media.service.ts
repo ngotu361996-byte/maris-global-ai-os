@@ -181,6 +181,19 @@ export class ContentMediaService {
     return this.db.withContext(ctx, async (tx) => {
       const asset = await this.content.assetIn(tx, ctx, assetId);
       usableFile(asset, 'video', 'Video gốc');
+      // The frame can follow the subject only where the picture is cropped to fill a frame.
+      if (rest.reframe) {
+        if (rest.fit !== 'cover' || rest.presets.every((p) => p === 'original'))
+          throw bad(
+            'MEDIA_REFRAME_INVALID',
+            'Khung hình bám theo chủ thể chỉ dùng khi chọn một khung khác “Giữ khung gốc” và cách đưa vào khung là cắt cho vừa',
+          );
+        if (rest.subtitleId && rest.subtitleStyle.position === 'cover')
+          throw bad(
+            'MEDIA_REFRAME_INVALID',
+            'Khung hình bám theo chủ thể chưa dùng được cùng phụ đề đặt đè lên vùng che: chọn vị trí phụ đề khác',
+          );
+      }
       if (rest.logoAssetId)
         usableImage(await this.content.assetIn(tx, ctx, rest.logoAssetId), 'Logo');
       let voiceVersion: number | null = null;
@@ -232,6 +245,7 @@ export class ContentMediaService {
           endSec: rest.endSec,
           stabilize: rest.stabilize,
           color: rest.color,
+          reframe: rest.reframe,
         },
         ip: ctx.ip,
       });
@@ -929,6 +943,8 @@ function outputNote(
     if (video.sharpen) parts.push('tăng nét');
     // Jobs queued before Sprint 65 have neither.
     if (video.stabilize) parts.push('chống rung');
+    // Jobs queued before Sprint 68 have no reframe.
+    if (video.reframe) parts.push('khung hình bám theo chủ thể');
     if (video.color && video.color !== 'none')
       parts.push(`màu ${VIDEO_COLOR_LABEL[video.color].split(' (')[0]!.toLowerCase()}`);
   }

@@ -78,6 +78,14 @@ import {
   sceneSheetArgs,
   silenceArgs,
   stabilizeDetectArgs,
+  REFRAME,
+  reframeFps,
+  reframeFrameArgs,
+  reframePath,
+  reframeShown,
+  reframeThroughParts,
+  scanReframe,
+  type ReframeScan,
   voiceSilences,
   type Part,
   type Probe,
@@ -578,6 +586,32 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           );
         }
       }
+      // The subject is looked for once, in the cut; each output's frame follows it its own way.
+      let scan: ReframeScan | null = null;
+      if (
+        input.reframe &&
+        input.fit === 'cover' &&
+        input.presets.some((p) => p !== 'original' && reframeShown(probe, outputSize(p, probe)))
+      ) {
+        ctx.report(4, 'Tìm chủ thể trong hình');
+        const fps = reframeFps(cut.length);
+        try {
+          scan = scanReframe(
+            await captureFfmpeg(ff.ffmpeg, reframeFrameArgs(source, cut, fps), {
+              signal: ctx.signal,
+              maxBytes: REFRAME.width * REFRAME.height * (Math.ceil(cut.length * fps) + 8),
+              timeoutMs: 10 * 60_000,
+            }),
+            fps,
+          );
+        } catch (e) {
+          if (ctx.signal.aborted) throw cancelled();
+          throw new JobError(
+            'MEDIA_VIDEO_FAILED',
+            `Không tìm được chủ thể trong video: ${(e as Error).message}`,
+          );
+        }
+      }
       // Only the cues of the cut, moved to start at 0 like the output.
       const inCut = cues ? shiftCues(cues, cut.start, cut.length) : [];
       const shown = parts ? cuesThroughParts(inCut, parts) : inCut;
@@ -591,7 +625,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
               ? `; cắt khoảng lặng, bớt ${Math.round((cut.length - partsLength(parts)) * 10) / 10} giây, còn ${parts.length} đoạn nối liền`
               : '; không có khoảng lặng nào đủ dài để cắt'
             : ''
-        }${input.stabilize ? '; chống rung' : ''}`,
+        }${input.stabilize ? '; chống rung' : ''}${scan ? '; khung hình bám theo chủ thể' : ''}`,
       );
 
       const outputs: MediaOutput[] = [];
@@ -613,6 +647,8 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
             subtitlesOnCover(shown, input.subtitleStyle, frame.width, frame.height, onCover),
             'utf8',
           );
+        const room = scan && preset !== 'original' ? reframeShown(probe, frame) : null;
+        const followed = room ? reframePath(scan!, room.axis, room.shown) : null;
         const plan = videoArgs({
           source,
           logo,
@@ -621,6 +657,10 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           subtitlesOnCover: onCover !== null,
           parts,
           stabilize: input.stabilize,
+          reframe:
+            room && followed
+              ? { axis: room.axis, path: parts ? reframeThroughParts(followed, parts) : followed }
+              : null,
           out,
           preset,
           probe,
@@ -1220,6 +1260,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.silence_cut',
   'media.video.silence_cut_voice',
   'media.video.color',
+  'media.video.reframe',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [

@@ -515,6 +515,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - AI đề xuất bản dựng (Sprint 67): `POST /content/assets/:id/analyze/draft` chỉ ở API. `ContentScenesService.draft` đọc các
   cảnh của việc `media.analyze` mới nhất và mô tả trong `content.scene_notes`, gọi AI bằng chữ qua bộ định tuyến, rồi
   `parseAssemblyDraft` (contracts) lọc câu trả lời thành các đoạn và chữ cho biểu mẫu dựng. Không việc nào được xếp hàng.
+- Khung hình bám theo chủ thể (Sprint 68): `reframe` của `media.video`, tính năng Worker `media.video.reframe`. Worker xem
+  đoạn video ở dạng khung xám nhỏ (`scanReframe`), tính đường đi của khung cắt cho từng khung đầu ra (`reframePath`) và đưa
+  vào bộ lọc `crop` bằng một biểu thức theo thời gian (`reframeExpr`). Chỉ FFmpeg, không có model.
 - Tìm chữ in sẵn (Sprint 55): việc `media.find_text` không có bảng riêng, kết quả nằm trong `result` của việc Worker và được
   `ContentMediaService.textSearches` đọc lại qua `textAreasResultSchema` (Worker không được tin). Worker gửi khung hình thô RGB
   (`textFrameArgs`, cỡ là bội của 32) vào stdin của `run.py find_text W H`; container cộng bản đồ chữ của từng khung thành tỉ

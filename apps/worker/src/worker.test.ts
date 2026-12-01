@@ -952,6 +952,7 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
     cutSilence: false,
     stabilize: false,
     color: 'none' as const,
+    reframe: false,
   };
   const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
   const plan = videoArgs({
@@ -1046,6 +1047,7 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
     cutSilence: false,
     stabilize: false,
     color: 'none' as const,
+    reframe: false,
   };
   const bottomBrightness = async (video: string, at: number) => {
     const png = execFileSync(ff.ffmpeg, [
@@ -1201,6 +1203,7 @@ test('covers hide old text printed in the video (FFmpeg)', async (t) => {
     cutSilence: false,
     stabilize: false,
     color: 'none' as const,
+    reframe: false,
   };
   const area = { x: 0, y: 75, w: 100, h: 25 };
   const results: Record<string, number> = {};
@@ -2814,4 +2817,157 @@ test('real models: text printed in a video is found in the Media AI container', 
     assert.match(c.color, /^#[0-9a-f]{6}$/);
   }
   assert.ok(notes.some((n) => /khung hình/.test(n)));
+});
+
+test('the frame of a cropped video follows the subject calmly', async () => {
+  const { REFRAME, reframeExpr, reframeFps, reframePath, reframeShown, reframeThroughParts, scanReframe, videoArgs } =
+    await import('./video');
+  const { jobFeatures, jobInputFor } = await import('@maris/contracts');
+  const job = { assetId: '00000000-0000-4000-8000-000000000001', presets: ['story'] };
+  const plain = workerJobInputSchemas['media.video'].parse(job);
+  assert.equal(plain.reframe, false);
+  assert.deepEqual(jobFeatures('media.video', { ...plain, reframe: true }), ['media.video.reframe']);
+  assert.deepEqual(jobFeatures('media.video', plain), []);
+  assert.ok(!('reframe' in (jobInputFor('media.video', plain, ['media.video']) as object)));
+  assert.ok('reframe' in (jobInputFor('media.video', plain, ['media.video', 'media.video.reframe']) as object));
+
+  // A wide picture in a tall frame has room to move sideways; the same shape has none.
+  const wide = reframeShown({ width: 1920, height: 1080 }, { width: 1080, height: 1920 })!;
+  assert.equal(wide.axis, 'x');
+  assert.ok(Math.abs(wide.shown - 0.316) < 0.001);
+  assert.equal(reframeShown({ width: 1080, height: 1920 }, { width: 1920, height: 1080 })!.axis, 'y');
+  assert.equal(reframeShown({ width: 1920, height: 1080 }, { width: 1280, height: 720 }), null);
+  assert.equal(reframeFps(60), REFRAME.fps);
+  assert.ok(reframeFps(3600) * 3600 <= REFRAME.maxFrames);
+
+  // Frames in which a bright bar trembles on the left for 5 seconds, then on the right.
+  const { width: W, height: H, fps } = REFRAME;
+  const frame = (x: number, k: number) => {
+    const f = Buffer.alloc(W * H, 20);
+    for (let y = 8 + (k % 2); y < 28; y++) for (let i = 0; i < 6; i++) f[y * W + x + i] = 230;
+    return f;
+  };
+  const n = 10 * fps;
+  const scan = scanReframe(Buffer.concat(Array.from({ length: n }, (_, k) => frame(k < n / 2 ? 6 : 52, k))), fps);
+  assert.equal(scan.maps.length, n);
+  assert.ok(scan.cuts.every((c) => !c), 'a bar that moves is not another shot');
+  const path = reframePath(scan, 'x', wide.shown);
+  // It starts on the bar at the left, stays there, and glides to the right once, around second 5.
+  assert.ok(path[0]!.at < 0.25, JSON.stringify(path));
+  assert.equal(path.length, 3, JSON.stringify(path));
+  assert.ok(path[1]!.t > 3.5 && path[1]!.t < 5.5 && path[1]!.at === path[0]!.at, JSON.stringify(path));
+  assert.ok(Math.abs(path[2]!.t - path[1]!.t - REFRAME.moveSec) < 0.01);
+  assert.ok(path[2]!.at > 0.75, JSON.stringify(path));
+  // Up and down there is nothing to follow in a frame as tall as the picture.
+  assert.deepEqual(reframePath(scan, 'x', 1), [{ t: 0, at: 0.5 }]);
+
+  const expr = reframeExpr(path);
+  assert.match(expr, /^[\d.]+\+[\d.]+\*clip\(\(t-[\d.]+\)\/0\.8,0,1\)$/);
+  assert.equal(reframeExpr([{ t: 0, at: 0.5 }]), '0.5');
+  assert.equal(
+    reframeExpr([{ t: 0, at: 0.8 }, { t: 2, at: 0.8 }, { t: 3, at: 0.2 }]),
+    '0.8-0.6*clip((t-2)/1,0,1)',
+  );
+  // With the middle of the cut taken out, the frame jumps where the two kept parts meet.
+  const through = reframeThroughParts(
+    [{ t: 0, at: 0.2 }, { t: 4, at: 0.2 }, { t: 6, at: 0.8 }],
+    [{ start: 0, end: 2 }, { start: 5, end: 8 }],
+  );
+  assert.deepEqual(through, [
+    { t: 0, at: 0.2 },
+    { t: 1.999, at: 0.2 },
+    { t: 2, at: 0.5 },
+    { t: 3, at: 0.8 },
+    { t: 4.999, at: 0.8 },
+  ]);
+
+  // Another shot: the frame is there at once, without gliding.
+  const shots = scanReframe(
+    Buffer.concat(
+      Array.from({ length: n }, (_, k) => {
+        const f = frame(k < n / 2 ? 6 : 52, k);
+        if (k >= n / 2) for (let i = 0; i < f.length; i++) f[i] = Math.min(255, f[i]! + 120);
+        return f;
+      }),
+    ),
+    fps,
+  );
+  assert.deepEqual(shots.cuts.map((c, k) => (c ? k : -1)).filter((k) => k >= 0), [n / 2]);
+  const jump = reframePath(shots, 'x', wide.shown);
+  assert.ok(jump.some((p, i) => i > 0 && Math.abs(p.t - jump[i - 1]!.t - 0.001) < 1e-6 && p.at - jump[i - 1]!.at > 0.5), JSON.stringify(jump));
+
+  // The crop of the output moves by the path; without one it stays in the middle.
+  const probe = { durationSec: 10, width: 1920, height: 1080, hasAudio: false, fps: 30 };
+  const args = (reframe: Parameters<typeof videoArgs>[0]['reframe']) => {
+    const a = videoArgs({ source: 'in.mp4', logo: null, voice: null, out: 'out.mp4', preset: 'story', probe, cut: { start: 0, length: 10 }, input: plain, reframe }).args;
+    return a[a.indexOf('-filter_complex') + 1]!;
+  };
+  assert.ok(args(null).includes('crop=1080:1920,'));
+  assert.ok(args({ axis: 'x', path }).includes(`crop=1080:1920:x='(iw-ow)*(${expr})':y=(ih-oh)/2,`));
+  assert.ok(args({ axis: 'y', path }).includes(`crop=1080:1920:x=(iw-ow)/2:y='(ih-oh)*(${expr})',`));
+});
+
+test('a wide video made tall keeps the person who walks across it in the frame (FFmpeg)', async (t) => {
+  const { captureFfmpeg, findFfmpeg, reframeFps, reframeFrameArgs, reframePath, reframeShown, runFfmpeg, scanReframe, videoArgs, outputSize } =
+    await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-reframe-test-'));
+  const src = join(dir, 'src.mp4');
+  // A dark room with a patterned picture on its right wall; a bright figure walks from the left
+  // side to the right side in 8 seconds.
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error',
+    '-f', 'lavfi', '-i', 'color=c=0x202020:s=640x360:r=25:d=8',
+    '-f', 'lavfi', '-i', 'testsrc2=s=60x60:r=25:d=8',
+    '-f', 'lavfi', '-i', 'color=c=white:s=70x180:r=25:d=8',
+    '-filter_complex', "[1:v]eq=saturation=0:brightness=-0.35[wall];[0:v][wall]overlay=570:20[room];[room][2:v]overlay=x='30+60*t':y='120+8*sin(t*6)'[v]",
+    '-map', '[v]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src,
+  ]);
+  const probe = { durationSec: 8, width: 640, height: 360, hasAudio: false, fps: 25 };
+  const cut = { start: 0, length: 8 };
+  const signal = new AbortController().signal;
+  const input = workerJobInputSchemas['media.video'].parse({
+    assetId: '00000000-0000-4000-8000-000000000001',
+    presets: ['story'],
+    reframe: true,
+  });
+  const fps = reframeFps(cut.length);
+  const scan = scanReframe(
+    await captureFfmpeg(ff.ffmpeg, reframeFrameArgs(src, cut, fps), { signal, maxBytes: 1 << 22, timeoutMs: 60_000 }),
+    fps,
+  );
+  assert.ok(Math.abs(scan.maps.length - 32) <= 1, `frames looked at: ${scan.maps.length}`);
+  const room = reframeShown(probe, outputSize('story', probe))!;
+  const path = reframePath(scan, room.axis, room.shown);
+  assert.ok(path.length >= 4 && path.length <= 16, `a few calm moves: ${JSON.stringify(path)}`);
+
+  const make = async (name: string, reframe: Parameters<typeof videoArgs>[0]['reframe']) => {
+    const out = join(dir, `${name}.mp4`);
+    const plan = videoArgs({ source: src, logo: null, voice: null, out, preset: 'story', probe, cut, input, reframe });
+    await runFfmpeg(ff.ffmpeg, plan.args, { signal, cwd: dir });
+    return out;
+  };
+  /** How bright the picture is at a second: the white figure fills a good part of a tall frame. */
+  const light = (file: string, sec: number) => {
+    const r = spawnSync(
+      ff.ffmpeg,
+      ['-hide_banner', '-v', 'error', '-ss', String(sec), '-i', file, '-frames:v', '1', '-vf', 'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'],
+      { encoding: 'utf8' },
+    );
+    const m = /YAVG=([\d.]+)/.exec(r.stdout);
+    assert.ok(m, r.stderr.slice(-300));
+    return Number(m[1]);
+  };
+  const middle = await make('middle', null);
+  const followed = await make('followed', { axis: room.axis, path });
+  // Kept in the middle, the frame sees the figure only as it passes; following, it sees it throughout.
+  const seen = (file: string) => [1, 2.5, 4, 5.5, 7].map((s) => Math.round(light(file, s)));
+  const [m, f] = [seen(middle), seen(followed)];
+  assert.ok(m[0]! < 50 && m[4]! < 50 && m[2]! > 68, `in the middle: ${m}`);
+  assert.ok(f.every((v) => v > 68), `following: ${f} (in the middle: ${m}); ${JSON.stringify(path)}`);
 });
