@@ -165,6 +165,7 @@
   "GET content/assets/:id/file content.read",
   "POST content/assets/:id/ai-edit content.generate",
   "POST content/assets/:id/ai-erase content.generate",
+  "POST content/assets/:id/ai-relight content.generate",
   "POST content/assets/:id/ai-translate content.generate",
   "GET content/assets/:id/analyze content.read",
   "GET content/assets/:id/find-text content.read",

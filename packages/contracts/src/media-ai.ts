@@ -478,3 +478,72 @@ export interface EditPlansResponse {
 /** What a worker sends for a stage of a plan's job. */
 export const EDIT_RESULT_STAGES = ['preview', 'final'] as const;
 export type EditResultStage = (typeof EDIT_RESULT_STAGES)[number];
+
+/**
+ * Relighting an image (Sprint 75, skill img.relight): the same paid call as an edit by description,
+ * with the words written by the system from a kind of light and where it comes from, so the AI is
+ * told to change light and shadows and nothing else. Meant for a product placed on a new background.
+ */
+export const IMAGE_RELIGHT_TAG = 'ai-relit';
+export const IMAGE_LIGHTS = ['match_scene', 'studio_soft', 'daylight', 'warm_sunset', 'dramatic'] as const;
+export type ImageLight = (typeof IMAGE_LIGHTS)[number];
+export const IMAGE_LIGHT_LABEL: Record<ImageLight, string> = {
+  match_scene: 'Khớp với ánh sáng của nền',
+  studio_soft: 'Ánh sáng studio dịu',
+  daylight: 'Ánh sáng ban ngày',
+  warm_sunset: 'Nắng chiều ấm',
+  dramatic: 'Tương phản mạnh',
+};
+export const IMAGE_LIGHT_FROM = ['auto', 'left', 'right', 'top', 'front', 'back'] as const;
+export type ImageLightFrom = (typeof IMAGE_LIGHT_FROM)[number];
+export const IMAGE_LIGHT_FROM_LABEL: Record<ImageLightFrom, string> = {
+  auto: 'Để AI tự chọn',
+  left: 'Từ bên trái',
+  right: 'Từ bên phải',
+  top: 'Từ trên xuống',
+  front: 'Từ phía trước',
+  back: 'Từ phía sau (viền sáng)',
+};
+export const imageRelightSchema = z
+  .object({
+    light: z.enum(IMAGE_LIGHTS).default('match_scene'),
+    from: z.enum(IMAGE_LIGHT_FROM).default('auto'),
+    model: z.enum(IMAGE_EDIT_MODELS).default('gpt-image-2.6-sunburst'),
+    quality: z.enum(IMAGE_EDIT_QUALITIES).default('medium'),
+    size: z.enum(IMAGE_EDIT_SIZES).default('auto'),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type ImageRelightInput = z.input<typeof imageRelightSchema>;
+const LIGHT_PROMPT: Record<ImageLight, string> = {
+  match_scene:
+    'Relight the main product so it matches the light of the background it stands on: the same light direction, colour temperature, brightness and contrast as the scene.',
+  studio_soft:
+    'Relight the image with soft, even studio light, as from a large softbox: gentle highlights and soft shadows.',
+  daylight: 'Relight the image with clean, neutral daylight, as beside a large window.',
+  warm_sunset: 'Relight the image with warm, low golden-hour sunlight and long soft shadows.',
+  dramatic:
+    'Relight the image with strong, contrasty directional light: bright highlights and deep shadows.',
+};
+const LIGHT_FROM_PROMPT: Record<Exclude<ImageLightFrom, 'auto'>, string> = {
+  left: 'The main light comes from the left.',
+  right: 'The main light comes from the right.',
+  top: 'The main light comes from above.',
+  front: 'The main light comes from the front, from the camera side.',
+  back: 'The main light comes from behind the product, giving it a bright rim.',
+};
+/** What the AI is told when it relights an image. */
+export function imageRelightPrompt(light: ImageLight, from: ImageLightFrom): string {
+  return [
+    LIGHT_PROMPT[light],
+    ...(from === 'auto' ? [] : [LIGHT_FROM_PROMPT[from]]),
+    'Add or correct the shadow and the reflections the product casts on the surface under it, so it looks photographed in place.',
+    'Change only light, shadows, highlights and reflections. The product keeps its exact shape, proportions, material, own colours, labels, logos and text; the background, layout, framing and image proportions stay identical.',
+    'Do not add any object, text, watermark or decoration.',
+  ].join(' ');
+}
+export interface ImageRelightResponse extends ImageEditResponse {
+  light: ImageLight;
+  from: ImageLightFrom;
+}

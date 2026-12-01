@@ -45,6 +45,9 @@ import {
   imageEditSchema,
   imageEraseSchema,
   type ImageEraseInput,
+  imageRelightSchema,
+  type ImageRelightInput,
+  type ImageRelightResponse,
   imageTranslateSchema,
   type ImageTranslateInput,
   type ImageTranslateResponse,
@@ -626,6 +629,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ImageEditResponse> {
     return this.imageEdits.erase(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A cloud AI relights an image of the library (Sprint 75); it costs money. */
+  @Post('assets/:id/ai-relight')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-image-relight', limit: 20, windowSec: 60, by: 'ip' })
+  imageRelight(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(imageRelightSchema)) body: ImageRelightInput,
+    @Req() req: Request,
+  ): Promise<ImageRelightResponse> {
+    return this.imageEdits.relight(ctxOf(user, tenant, req), id, body);
   }
 
   // ---------------------------------------------------------------- image and video processing

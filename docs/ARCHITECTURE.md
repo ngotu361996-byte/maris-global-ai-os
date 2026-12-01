@@ -467,6 +467,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   (`imageTranslatePrompt`); thành phẩm mang ngôn ngữ đích và thẻ `ai-translated`.
 - AI xóa vật thừa (Sprint 74): `POST content/assets/:id/ai-erase` gửi thêm mặt nạ PNG do máy chủ tự viết (`mask-png.ts`): kín
   mọi nơi, trong suốt trong các hình chữ nhật người dùng khoanh, để AI chỉ vẽ lại ở đó. Thẻ `ai-erased`.
+- AI chỉnh ánh sáng (Sprint 75): `POST content/assets/:id/ai-relight` dùng chung lần gọi đó, lời gửi do hệ thống viết từ kiểu
+  ánh sáng và hướng sáng người dùng chọn (`imageRelightPrompt`), không nhận lời mô tả tự do. Thẻ `ai-relit`.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.
