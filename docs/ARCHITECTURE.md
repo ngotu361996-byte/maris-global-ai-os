@@ -465,6 +465,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   thành phẩm ảnh nháp gắn thẻ `ai-image`; chi phí tính từ token nhà cung cấp báo, ghi vào `ai.provider_calls` và audit.
 - AI dịch chữ trong ảnh (Sprint 73): `POST content/assets/:id/ai-translate` dùng chung lần gọi đó với lời gửi do hệ thống viết
   (`imageTranslatePrompt`); thành phẩm mang ngôn ngữ đích và thẻ `ai-translated`.
+- AI xóa vật thừa (Sprint 74): `POST content/assets/:id/ai-erase` gửi thêm mặt nạ PNG do máy chủ tự viết (`mask-png.ts`): kín
+  mọi nơi, trong suốt trong các hình chữ nhật người dùng khoanh, để AI chỉ vẽ lại ở đó. Thẻ `ai-erased`.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.

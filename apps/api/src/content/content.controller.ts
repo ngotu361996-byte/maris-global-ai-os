@@ -43,6 +43,8 @@ import {
   processVideoSchema,
   voiceoverSchema,
   imageEditSchema,
+  imageEraseSchema,
+  type ImageEraseInput,
   imageTranslateSchema,
   type ImageTranslateInput,
   type ImageTranslateResponse,
@@ -609,6 +611,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ImageTranslateResponse> {
     return this.imageEdits.translate(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A cloud AI erases what is inside the marked rectangles of an image (Sprint 74); it costs money. */
+  @Post('assets/:id/ai-erase')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-image-erase', limit: 20, windowSec: 60, by: 'ip' })
+  imageErase(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(imageEraseSchema)) body: ImageEraseInput,
+    @Req() req: Request,
+  ): Promise<ImageEditResponse> {
+    return this.imageEdits.erase(ctxOf(user, tenant, req), id, body);
   }
 
   // ---------------------------------------------------------------- image and video processing

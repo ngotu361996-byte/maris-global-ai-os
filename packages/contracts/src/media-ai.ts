@@ -367,6 +367,59 @@ export interface ImageTranslateResponse extends ImageEditResponse {
   language: SubtitleLanguage;
 }
 
+/**
+ * Erasing things from an image (Sprint 74, skill img.erase_object): a person marks up to five
+ * rectangles; a mask tells the AI to redraw only inside them, so the rest of the image, the
+ * product included, is left to the provider to keep as it is.
+ */
+export const IMAGE_ERASE_TAG = 'ai-erased';
+export const IMAGE_ERASE_LIMITS = {
+  maxRegions: 5,
+  /** Smallest side of a region, as a share of the image's side. */
+  minSide: 0.01,
+  /** The regions together may cover at most this share of the image. */
+  maxCover: 0.6,
+  /** Largest image a mask is made for, in pixels. */
+  maxPixels: 16_000_000,
+} as const;
+const share = z.number().min(0).max(1);
+/** A rectangle on the image; every number is a share of the image's width or height. */
+export const imageRegionSchema = z
+  .object({ x: share, y: share, w: share, h: share })
+  .strict()
+  .refine((r) => r.w >= IMAGE_ERASE_LIMITS.minSide && r.h >= IMAGE_ERASE_LIMITS.minSide, 'Vùng khoanh quá nhỏ')
+  .refine((r) => r.x + r.w <= 1.0001 && r.y + r.h <= 1.0001, 'Vùng khoanh vượt ra ngoài ảnh');
+export type ImageRegion = z.output<typeof imageRegionSchema>;
+export const imageEraseSchema = z
+  .object({
+    regions: z
+      .array(imageRegionSchema)
+      .min(1, 'Khoanh ít nhất một vùng')
+      .max(IMAGE_ERASE_LIMITS.maxRegions)
+      .refine(
+        (rs) => rs.reduce((n, r) => n + r.w * r.h, 0) <= IMAGE_ERASE_LIMITS.maxCover,
+        'Các vùng khoanh chiếm quá nhiều ảnh: hãy khoanh sát vật cần xóa',
+      ),
+    /** What is to be erased, in a few words; it helps the AI. */
+    what: z.string().trim().max(200).default(''),
+    model: z.enum(IMAGE_EDIT_MODELS).default('gpt-image-2.6-sunburst'),
+    quality: z.enum(IMAGE_EDIT_QUALITIES).default('medium'),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type ImageEraseInput = z.input<typeof imageEraseSchema>;
+/** What the AI is told when it erases what is inside the mask. */
+export function imageErasePrompt(what: string): string {
+  return [
+    what
+      ? `Remove this from the masked area: ${what}.`
+      : 'Remove the objects, text or marks inside the masked area.',
+    'Fill the masked area with the surrounding background so it looks natural and untouched, matching texture, light and colour.',
+    'Do not add anything new. Do not change anything outside the masked area: the product, logos, text, people, colours and layout stay identical.',
+  ].join(' ');
+}
+
 export const decideEditPlanSchema = z.object({ note: z.string().trim().max(2000).default('') }).strict();
 export type DecideEditPlan = z.input<typeof decideEditPlanSchema>;
 

@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 448 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 449 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -223,6 +223,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/content/assets/:id` | content.read |  |
 | PATCH | `/content/assets/:id` | content.manage | `title?`: string, `description?`: string hoặc null, `folderId?`: uuid hoặc null, `tags?`: string[], `sourceRef?`: string hoặc null, `rightsStatus?`: owned/licensed/permission/unknown/restricted, `rightsHolder?`: string hoặc null, `rightsNote?`: string hoặc null, `rightsExpiresAt?`: string hoặc null |
 | POST | `/content/assets/:id/ai-edit` | content.generate | `prompt`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
+| POST | `/content/assets/:id/ai-erase` | content.generate | `regions`: object[], `what?`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | POST | `/content/assets/:id/ai-translate` | content.generate | `language`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `keep?`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | GET | `/content/assets/:id/analyze` | content.read |  |
 | POST | `/content/assets/:id/analyze` | content.manage | `targetDeviceId?`: uuid hoặc null |

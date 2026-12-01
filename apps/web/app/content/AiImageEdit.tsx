@@ -16,10 +16,12 @@ import {
   type ImageEditQuality,
   type ImageEditResponse,
   type ImageEditSize,
+  type ImageRegion,
   type SubtitleLanguage,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
+import { RegionPicker } from './RegionPicker';
 
 /**
  * A cloud AI redraws the image from a description (Sprint 72). Each run is paid to the AI provider,
@@ -35,7 +37,10 @@ export function AiImageEdit({
   onError: (e: unknown) => void;
 }) {
   // Editing by a description, or translating the text in the image (Sprint 73).
-  const [mode, setMode] = useState<'edit' | 'translate'>('edit');
+  const [mode, setMode] = useState<'edit' | 'translate' | 'erase'>('edit');
+  // Rectangles marked on the image, and what is in them (Sprint 74).
+  const [regions, setRegions] = useState<ImageRegion[]>([]);
+  const [what, setWhat] = useState('');
   const [language, setLanguage] = useState<SubtitleLanguage>('en');
   const [keep, setKeep] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -58,13 +63,15 @@ export function AiImageEdit({
     setBusy(true);
     try {
       const r = await api<ImageEditResponse>(
-        `/content/assets/${asset.id}/${mode === 'translate' ? 'ai-translate' : 'ai-edit'}`,
+        `/content/assets/${asset.id}/${mode === 'translate' ? 'ai-translate' : mode === 'erase' ? 'ai-erase' : 'ai-edit'}`,
         {
           method: 'POST',
           body: JSON.stringify(
             mode === 'translate'
               ? { language, keep, model, quality, size }
-              : { prompt, model, quality, size },
+              : mode === 'erase'
+                ? { regions, what, model, quality }
+                : { prompt, model, quality, size },
           ),
         },
       );
@@ -79,7 +86,7 @@ export function AiImageEdit({
 
   return (
     <section className="mb-4 rounded-md border border-line p-3 text-sm">
-      <h3 className="mb-2 font-semibold">AI sửa ảnh hoặc dịch chữ trong ảnh (trả tiền theo lần)</h3>
+      <h3 className="mb-2 font-semibold">AI sửa ảnh, dịch chữ, xóa vật thừa (trả tiền theo lần)</h3>
       {blocked ? (
         <p className="text-muted">{blocked}</p>
       ) : (
@@ -95,17 +102,32 @@ export function AiImageEdit({
               className={inputCls}
               value={mode}
               onChange={(e) => {
-                const m = e.target.value as 'edit' | 'translate';
+                const m = e.target.value as 'edit' | 'translate' | 'erase';
                 setMode(m);
                 // Translating keeps small text sharp only with the careful model.
-                if (m === 'translate') setModel('gpt-image-2.6-sunburst');
+                if (m !== 'edit') setModel('gpt-image-2.6-sunburst');
               }}
             >
               <option value="edit">Sửa theo lời mô tả</option>
               <option value="translate">Dịch chữ trong ảnh sang ngôn ngữ khác</option>
+              <option value="erase">Xóa vật thừa trong vùng khoanh</option>
             </select>
           </label>
-          {mode === 'translate' ? (
+          {mode === 'erase' ? (
+            <>
+              <RegionPicker asset={asset} regions={regions} onChange={setRegions} />
+              <label className="grid gap-1">
+                Vật cần xóa (không bắt buộc, giúp AI hiểu đúng)
+                <input
+                  className={inputCls}
+                  maxLength={200}
+                  value={what}
+                  onChange={(e) => setWhat(e.target.value)}
+                  placeholder="Ví dụ: dây điện, nhãn giá cũ"
+                />
+              </label>
+            </>
+          ) : mode === 'translate' ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1">
                 Dịch sang
@@ -178,7 +200,8 @@ export function AiImageEdit({
               Cỡ ảnh mới
               <select
                 className={inputCls}
-                value={size}
+                disabled={mode === 'erase'}
+                value={mode === 'erase' ? 'auto' : size}
                 onChange={(e) => setSize(e.target.value as ImageEditSize)}
               >
                 {IMAGE_EDIT_SIZES.map((x) => (
@@ -193,14 +216,20 @@ export function AiImageEdit({
             <button
               type="button"
               className={btnCls}
-              disabled={busy || (mode === 'edit' && prompt.trim().length < 3)}
+              disabled={
+                busy ||
+                (mode === 'edit' && prompt.trim().length < 3) ||
+                (mode === 'erase' && regions.length === 0)
+              }
               onClick={run}
             >
               {busy
                 ? 'AI đang vẽ, có thể mất một đến hai phút…'
-                : mode === 'translate'
-                  ? 'Cho AI dịch chữ (tốn tiền)'
-                  : 'Cho AI vẽ lại (tốn tiền)'}
+                : mode === 'erase'
+                  ? 'Cho AI xóa vật thừa (tốn tiền)'
+                  : mode === 'translate'
+                    ? 'Cho AI dịch chữ (tốn tiền)'
+                    : 'Cho AI vẽ lại (tốn tiền)'}
             </button>
             {last && (
               <span className="text-muted">
