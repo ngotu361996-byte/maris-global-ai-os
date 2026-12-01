@@ -18,6 +18,7 @@ import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { AssemblePanel } from './AssemblePanel';
+import { AiImageEdit } from './AiImageEdit';
 import { EditPlanner } from './EditPlanner';
 import { ImageProcessor } from './ImageProcessor';
 import { SubtitlePanel } from './SubtitlePanel';
@@ -653,6 +654,17 @@ export default function ContentSourcePage() {
               {selected.kind === 'image' && selected.file && (
                 <EditPlanner
                   key={`ai-${selected.id}`}
+                  asset={selected}
+                  onDone={(m) => {
+                    setError(null);
+                    setOk(m);
+                  }}
+                  onError={fail}
+                />
+              )}
+              {selected.kind === 'image' && selected.file && (
+                <AiImageEdit
+                  key={`ai-edit-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
                     setError(null);

@@ -73,6 +73,12 @@ dưới, dải màu ở trên, hoặc chữ trên ảnh với phía dưới tố
 trước và được duyệt riêng. Chữ được in đúng như bạn gõ, có dấu tiếng Việt; AI không vẽ chữ và không sửa ảnh.
 Vẫn qua bản xem trước và duyệt như các công thức khác.
 
+**AI sửa ảnh theo lời mô tả (trả tiền theo lần)**: khi chọn một ảnh trong Kho nội dung gốc, ở khung này gõ điều cần sửa (ví dụ
+"Đổi nền thành mặt bàn gỗ sáng, giữ nguyên sản phẩm"), chọn **Kiểu AI**, **Chất lượng** và **Cỡ ảnh mới**, rồi bấm **Cho AI vẽ
+lại**. Ảnh và lời mô tả được gửi tới OpenAI qua AI Provider của công ty; mỗi lần bấm đều tốn tiền, nên hãy thử với chất lượng
+*Thấp* trước. Ảnh mới nằm trong Kho thành phẩm ở trạng thái nháp, có thẻ `ai-image`; ảnh gốc không đổi. AI có thể vẽ sai chi tiết
+sản phẩm, chữ và logo, nên xem kỹ trước khi duyệt. Cần quyền tạo nội dung bằng AI và một AI Provider loại OpenAI đang bật.
+
 **Phụ đề** (trong Kho nội dung gốc, khi chọn một video hoặc âm thanh): chọn ngôn ngữ người nói (hoặc *Tự nhận biết*), bấm
 **Tạo phụ đề từ lời nói**; máy Worker có Media AI nghe và tạo phụ đề có thời điểm. Hoặc **Nhập tệp SRT/VTT** có sẵn. Phụ đề
 sẵn sàng thì **Sửa** từng dòng (chữ, thời điểm), **Tải SRT/VTT**, hoặc **AI dịch** sang ngôn ngữ khác (bản dịch là phụ đề mới,

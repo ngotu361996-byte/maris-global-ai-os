@@ -460,6 +460,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Nhiều cỡ trong một lần (Sprint 71): `POST content/assets/:id/edit-plans/variants` lập 2–5 kế hoạch từ một bộ bước, mỗi cỡ nền
   tảng một kế hoạch (`editVariantSteps` chèn `img.resize_platform` trước `img.layout`), trong một transaction; mỗi kế hoạch vẫn
   xem trước và duyệt riêng. Không đổi Worker.
+- AI sửa ảnh theo lời mô tả (Sprint 72): `POST content/assets/:id/ai-edit` chạy trên máy chủ API (`ContentImageEditService`),
+  gọi `images/edits` của AI Provider loại OpenAI qua Emergency Stop, Cost Governor và kiểm tra URL như giọng đọc AI. Kết quả là
+  thành phẩm ảnh nháp gắn thẻ `ai-image`; chi phí tính từ token nhà cung cấp báo, ghi vào `ai.provider_calls` và audit.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.

@@ -42,6 +42,9 @@ import {
   analyzeVideoSchema,
   processVideoSchema,
   voiceoverSchema,
+  imageEditSchema,
+  type ImageEditInput,
+  type ImageEditResponse,
   dubSubtitleSchema,
   type DubResponse,
   type DubSubtitleInput,
@@ -130,6 +133,7 @@ import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
 import { ContentService } from './content.service';
+import { ContentImageEditService } from './content-image-edit.service';
 import { ContentVoiceService } from './content-voice.service';
 import { EditPlansService } from './edit-plans.service';
 import { SubtitlesService } from './subtitles.service';
@@ -191,6 +195,7 @@ export class ContentController {
     private readonly ai: ContentAiService,
     private readonly media: ContentMediaService,
     private readonly voice: ContentVoiceService,
+    private readonly imageEdits: ContentImageEditService,
     private readonly plans: EditPlansService,
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
@@ -571,6 +576,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<VoiceoverResponse> {
     return this.voice.voiceover(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A cloud AI redraws an image of the library from a description (Sprint 72); it costs money. */
+  @Post('assets/:id/ai-edit')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-image-edit', limit: 20, windowSec: 60, by: 'ip' })
+  imageEdit(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(imageEditSchema)) body: ImageEditInput,
+    @Req() req: Request,
+  ): Promise<ImageEditResponse> {
+    return this.imageEdits.edit(ctxOf(user, tenant, req), id, body);
   }
 
   // ---------------------------------------------------------------- image and video processing
