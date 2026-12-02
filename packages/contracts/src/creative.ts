@@ -144,6 +144,14 @@ export const CREATIVE_TOOLS = {
     minutes: 8,
     where: 'Phụ đề',
   },
+  'vid.cover_text': {
+    label: 'Che chữ cũ, đặt chữ mới trên video',
+    does: 'tìm chữ cũ in sẵn trên video (ví dụ chữ tiếng nước ngoài), che đi và đè phụ đề hoặc chữ mới lên đúng chỗ đó',
+    on: 'video',
+    usd: 0,
+    minutes: 8,
+    where: 'Xử lý video',
+  },
   'vid.assemble': {
     label: 'Dựng video từ các cảnh',
     does: 'chia cảnh, chọn cảnh hay, nối lại và thêm chữ, nhạc, giọng đọc',
@@ -182,7 +190,7 @@ export const CREATIVE_TOOL_KEYS = Object.keys(CREATIVE_TOOLS) as CreativeToolKey
 
 /** What the AI is told when it plans. */
 export const CREATIVE_BRIEF_RULES =
-  'Bạn là đạo diễn sáng tạo của một doanh nghiệp bán hàng. Từ yêu cầu của người dùng, danh sách ảnh và video có trong kho và danh sách công cụ, hãy lập một kế hoạch làm việc: mỗi bước dùng đúng một công cụ trên đúng một tệp. Chỉ dùng số của những tệp có trong danh sách và mã của những công cụ có trong danh sách; công cụ cho ảnh chỉ dùng trên ảnh, công cụ cho video chỉ dùng trên video. Ưu tiên kế hoạch ngắn và rẻ: không thêm bước không cần cho yêu cầu. Lời dặn của mỗi bước viết tiếng Việt, cụ thể, chỉ dựa trên tên và mô tả của tệp: không bịa giá, khuyến mãi, tên thương hiệu hay công dụng. Nếu kho không có tệp nào hợp với yêu cầu, trả về danh sách bước rỗng và nói rõ còn thiếu gì. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+  'Bạn là đạo diễn sáng tạo của một doanh nghiệp bán hàng. Từ yêu cầu của người dùng, danh sách ảnh và video có trong kho và danh sách công cụ, hãy lập một kế hoạch làm việc: mỗi bước dùng đúng một công cụ trên đúng một tệp. Chỉ dùng số của những tệp có trong danh sách và mã của những công cụ có trong danh sách; công cụ cho ảnh chỉ dùng trên ảnh, công cụ cho video chỉ dùng trên video. Ưu tiên kế hoạch ngắn và rẻ: không thêm bước không cần cho yêu cầu. Lời dặn của mỗi bước viết tiếng Việt, cụ thể, chỉ dựa trên tên và mô tả của tệp: không bịa giá, khuyến mãi, tên thương hiệu hay công dụng. Tên tệp có thể bằng tiếng nước ngoài hoặc không nói rõ nội dung: khi yêu cầu không nêu tên một sản phẩm cụ thể, hãy chọn những tệp đúng loại và có vẻ hợp nhất, rồi nói rõ trong summary rằng bạn chọn theo phỏng đoán từ tên tệp và người dùng cần xem lại. Khi người dùng cần nhiều kết quả, có thể dùng nhiều tệp khác nhau, mỗi tệp một nhóm bước. Chỉ trả về danh sách bước rỗng khi kho không có tệp nào đúng loại mà yêu cầu cần, hoặc không công cụ nào làm được việc đó; khi ấy nói rõ còn thiếu gì. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
 
 export interface CreativeAsset {
   id: string;

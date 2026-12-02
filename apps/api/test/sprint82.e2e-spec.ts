@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
   CREATIVE_BRIEF,
+  CREATIVE_BRIEF_RULES,
   CREATIVE_TOOL_KEYS,
   CREATIVE_TOOLS,
   creativeBriefPrompt,
@@ -47,6 +48,13 @@ describe('Sprint 82: what the Creative Director is asked and how its answer is r
     for (const k of CREATIVE_TOOL_KEYS) expect(p).toContain(`${k} (cho `);
     expect(p).toContain('vid.image_to_video (cho ảnh, tốn tiền theo giây)');
     expect(p).toContain('img.remove_bg (cho ảnh, không tốn tiền)');
+    // Covering old text on a video is a tool of its own (a real request asked for it).
+    expect(p).toContain('vid.cover_text (cho video, không tốn tiền): tìm chữ cũ in sẵn trên video');
+    // The AI is told to pick by its best guess instead of giving up on unclear file names.
+    expect(CREATIVE_BRIEF_RULES).toContain('chọn những tệp đúng loại và có vẻ hợp nhất');
+    expect(CREATIVE_BRIEF_RULES).toContain(
+      'Chỉ trả về danh sách bước rỗng khi kho không có tệp nào đúng loại',
+    );
   });
 
   it('keeps the steps it can check and counts the ones it leaves out', () => {
