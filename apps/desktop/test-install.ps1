@@ -36,6 +36,29 @@ $key = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
   Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'MARIS Desktop Pro' }
 if (-not $key) { throw 'no uninstall entry under HKCU' }
 
+# The uninstaller deletes the app once and goes on without a word when Windows still holds the
+# file. On CI that happened now and then right after the self-test (the report then showed the
+# uninstaller had finished, the entry was gone and the file was no longer held). So the uninstaller
+# starts only once nothing holds the app; how long that took is written down.
+$held = 0
+for (; $held -lt 60; $held++) {
+  try {
+    $f = [System.IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
+    $f.Close()
+    break
+  } catch {
+    if ($held -eq 0) {
+      Write-Host "maris-desktop.exe is still held after the self-test: $($_.Exception.Message)"
+      Get-Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like 'maris-desktop*' -or $_.Name -like 'msedgewebview2*' } |
+        ForEach-Object { Write-Host "  $($_.Name) pid $($_.Id) started $($_.StartTime)" }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+}
+if ($held -ge 60) { throw 'maris-desktop.exe is still held 30 seconds after the self-test' }
+Write-Host "maris-desktop.exe was free after $($held * 0.5) seconds"
+
 $p = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "uninstall exited with $($p.ExitCode)" }
 for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
