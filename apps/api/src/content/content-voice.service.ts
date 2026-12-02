@@ -3,6 +3,9 @@ import { Readable } from 'node:stream';
 import { and, eq, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  AZURE_SPEECH,
+  AZURE_SPEECH_SECRET_NAME,
+  azureSsml,
   createItemSchema,
   DUB_LIMITS,
   dubSubtitleSchema,
@@ -28,7 +31,7 @@ import { CostGovernorService } from '../ai/cost-governor.service';
 import { assertAllowedProviderUrl } from '../ai/url-guard';
 import { AuditService } from '../audit/audit.service';
 import { APP_CONFIG, type AppConfig } from '../config';
-import { DbService } from '../db/db.service';
+import { DbService, type Tx } from '../db/db.service';
 import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentService } from './content.service';
 import { layDub, samplesOf, wavFile } from './dub-audio';
@@ -87,23 +90,7 @@ export class ContentVoiceService {
           'VOICE_TEXT_TOO_LONG',
           `Nội dung dài ${text.length} ký tự, giọng đọc nhận tối đa ${VOICEOVER_LIMITS.maxChars}. Tách thành nhiều đoạn.`,
         );
-      const enabled = (await this.providers.rows(tx, ctx.tenantId)).filter(
-        (p) => p.enabled && p.kind === 'openai',
-      );
-      if (!enabled.length)
-        throw bad(
-          'VOICE_NO_PROVIDER',
-          'Cần một AI Provider loại OpenAI đang bật (giọng đọc dùng OpenAI). Thêm ở trang AI Provider.',
-        );
-      const kept = await this.governor.filter(
-        tx,
-        ctx.tenantId,
-        enabled.map((provider) => ({ provider, model: VOICEOVER_LIMITS.model })),
-      );
-      const provider = kept[0]!.provider;
-      const apiKey = provider.secretRef
-        ? await this.vault.resolve(tx, ctx.tenantId, provider.secretRef)
-        : null;
+      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, item.language);
       let voice: Voice;
       if (body.voice === 'auto') {
         const [{ n }] = (await tx
@@ -135,26 +122,33 @@ export class ContentVoiceService {
       });
     } catch (e) {
       const err = e instanceof VoiceError ? e : new VoiceError('UPSTREAM', String(e));
-      await this.db.withContext(ctx, async (tx) => {
-        await tx.insert(aiProviderCalls).values({
-          id: uuidv7(),
-          tenantId: ctx.tenantId,
-          contentItemId: plan.item.id,
-          providerId: plan.provider.id,
-          model: VOICEOVER_LIMITS.model,
-          outcome: err.code === 'TIMEOUT' ? 'timeout' : 'error',
-          errorCode: err.code,
-          latencyMs: Date.now() - started,
+      const provider = plan.provider;
+      if (provider)
+        await this.db.withContext(ctx, async (tx) => {
+          await tx.insert(aiProviderCalls).values({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            contentItemId: plan.item.id,
+            providerId: provider.id,
+            model: VOICEOVER_LIMITS.model,
+            outcome: err.code === 'TIMEOUT' ? 'timeout' : 'error',
+            errorCode: err.code,
+            latencyMs: Date.now() - started,
+          });
         });
-      });
-      this.logger.warn(`voice-over on provider ${plan.provider.id} failed: ${err.code}`);
+      this.logger.warn(`voice-over on ${provider?.id ?? 'azure'} failed: ${err.code}`);
       throw new HttpException(
         { code: 'VOICE_PROVIDER_ERROR', message: `Không tạo được giọng đọc: ${err.message}` },
         502,
       );
     }
     const latencyMs = Date.now() - started;
-    const costUsd = Math.round(plan.text.length * VOICEOVER_LIMITS.usdPerMillionChars) / 1_000_000;
+    const model = plan.provider ? VOICEOVER_LIMITS.model : AZURE_SPEECH.model;
+    const costUsd =
+      Math.round(
+        plan.text.length *
+          (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
+      ) / 1_000_000;
 
     const name = `giong-doc-${plan.voice}.mp3`;
     const file = await this.content.receiveFile(ctx, name, Readable.from([audio]));
@@ -165,17 +159,19 @@ export class ContentVoiceService {
           502,
         );
       const saved = await this.db.withContext(ctx, async (tx) => {
-        await tx.insert(aiProviderCalls).values({
-          id: uuidv7(),
-          tenantId: ctx.tenantId,
-          contentItemId: plan.item.id,
-          providerId: plan.provider.id,
-          model: VOICEOVER_LIMITS.model,
-          outcome: 'ok',
-          costUsd: String(costUsd),
-          latencyMs,
-        });
-        await this.governor.afterSpend(tx, ctx.tenantId);
+        if (plan.provider) {
+          await tx.insert(aiProviderCalls).values({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            contentItemId: plan.item.id,
+            providerId: plan.provider.id,
+            model,
+            outcome: 'ok',
+            costUsd: String(costUsd),
+            latencyMs,
+          });
+          await this.governor.afterSpend(tx, ctx.tenantId);
+        }
         const title = (
           body.title ??
           `${plan.item.title} · Giọng đọc ${VOICE_INFO[plan.voice].label.split(' ')[0]}`
@@ -197,7 +193,7 @@ export class ContentVoiceService {
         item = await this.content.addFileVersionIn(tx, ctx, item, file, {
           sourceAssetIds: plan.version.sourceAssetIds,
           workerJobId: null,
-          note: `Giọng đọc AI ${VOICE_INFO[plan.voice].label}, tốc độ ${body.speed}×, đọc phiên bản ${plan.version.version} của “${plan.item.title}” (${VOICEOVER_LIMITS.model})`,
+          note: `Giọng đọc AI ${VOICE_INFO[plan.voice].label}, tốc độ ${body.speed}×, đọc phiên bản ${plan.version.version} của “${plan.item.title}” (${model})`,
         });
         await this.audit.append(tx, {
           tenantId: ctx.tenantId,
@@ -208,8 +204,8 @@ export class ContentVoiceService {
           metadata: {
             fromItemId: plan.item.id,
             fromVersion: plan.version.version,
-            providerId: plan.provider.id,
-            model: VOICEOVER_LIMITS.model,
+            providerId: plan.provider?.id ?? null,
+            model,
             voice: plan.voice,
             speed: body.speed,
             chars: plan.text.length,
@@ -274,23 +270,7 @@ export class ContentVoiceService {
           'DUB_TOO_LONG',
           `Lồng tiếng nhận phụ đề dài tối đa ${DUB_LIMITS.maxSec / 60} phút`,
         );
-      const enabled = (await this.providers.rows(tx, ctx.tenantId)).filter(
-        (p) => p.enabled && p.kind === 'openai',
-      );
-      if (!enabled.length)
-        throw bad(
-          'VOICE_NO_PROVIDER',
-          'Cần một AI Provider loại OpenAI đang bật (giọng đọc dùng OpenAI). Thêm ở trang AI Provider.',
-        );
-      const kept = await this.governor.filter(
-        tx,
-        ctx.tenantId,
-        enabled.map((provider) => ({ provider, model: VOICEOVER_LIMITS.model })),
-      );
-      const provider = kept[0]!.provider;
-      const apiKey = provider.secretRef
-        ? await this.vault.resolve(tx, ctx.tenantId, provider.secretRef)
-        : null;
+      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, sub.language);
       let voice: Voice;
       if (body.voice === 'auto') {
         const [{ n }] = (await tx
@@ -317,18 +297,20 @@ export class ContentVoiceService {
     const started = Date.now();
     const clips: Int16Array[] = new Array(cues.length);
     const fail = async (err: VoiceError): Promise<never> => {
-      await this.db.withContext(ctx, async (tx) => {
-        await tx.insert(aiProviderCalls).values({
-          id: uuidv7(),
-          tenantId: ctx.tenantId,
-          providerId: plan.provider.id,
-          model: VOICEOVER_LIMITS.model,
-          outcome: err.code === 'TIMEOUT' ? 'timeout' : 'error',
-          errorCode: err.code,
-          latencyMs: Date.now() - started,
+      const provider = plan.provider;
+      if (provider)
+        await this.db.withContext(ctx, async (tx) => {
+          await tx.insert(aiProviderCalls).values({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            providerId: provider.id,
+            model: VOICEOVER_LIMITS.model,
+            outcome: err.code === 'TIMEOUT' ? 'timeout' : 'error',
+            errorCode: err.code,
+            latencyMs: Date.now() - started,
+          });
         });
-      });
-      this.logger.warn(`dub on provider ${plan.provider.id} failed: ${err.code}`);
+      this.logger.warn(`dub on ${provider?.id ?? 'azure'} failed: ${err.code}`);
       throw new HttpException(
         { code: 'VOICE_PROVIDER_ERROR', message: `Không tạo được giọng đọc: ${err.message}` },
         502,
@@ -363,12 +345,19 @@ export class ContentVoiceService {
           }
         }
       };
-      await Promise.all(Array.from({ length: DUB_LIMITS.parallel }, worker));
+      await Promise.all(
+        Array.from({ length: plan.provider ? DUB_LIMITS.parallel : AZURE_SPEECH.parallel }, worker),
+      );
     } catch (e) {
       await fail(e instanceof VoiceError ? e : new VoiceError('UPSTREAM', String(e)));
     }
     const latencyMs = Date.now() - started;
-    const costUsd = Math.round(plan.chars * VOICEOVER_LIMITS.usdPerMillionChars) / 1_000_000;
+    const model = plan.provider ? VOICEOVER_LIMITS.model : AZURE_SPEECH.model;
+    const costUsd =
+      Math.round(
+        plan.chars *
+          (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
+      ) / 1_000_000;
     const track = layDub(
       cues.map((c, i) => ({ start: c.start, next: cues[i + 1]?.start ?? null, pcm: clips[i]! })),
       DUB_LIMITS.sampleRate,
@@ -386,16 +375,18 @@ export class ContentVoiceService {
       const language =
         (sub.language && SUBTITLE_LANGUAGE_LABEL[sub.language as SubtitleLanguage]) || null;
       const saved = await this.db.withContext(ctx, async (tx) => {
-        await tx.insert(aiProviderCalls).values({
-          id: uuidv7(),
-          tenantId: ctx.tenantId,
-          providerId: plan.provider.id,
-          model: VOICEOVER_LIMITS.model,
-          outcome: 'ok',
-          costUsd: String(costUsd),
-          latencyMs,
-        });
-        await this.governor.afterSpend(tx, ctx.tenantId);
+        if (plan.provider) {
+          await tx.insert(aiProviderCalls).values({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            providerId: plan.provider.id,
+            model,
+            outcome: 'ok',
+            costUsd: String(costUsd),
+            latencyMs,
+          });
+          await this.governor.afterSpend(tx, ctx.tenantId);
+        }
         const title = (
           body.title ??
           `${plan.asset.title} · Lồng tiếng${language ? ` ${language}` : ''} (${VOICE_INFO[plan.voice].label.split(' ')[0]})`
@@ -414,7 +405,7 @@ export class ContentVoiceService {
         item = await this.content.addFileVersionIn(tx, ctx, item, file, {
           sourceAssetIds: [sub.assetId],
           workerJobId: null,
-          note: `Lồng tiếng AI ${VOICE_INFO[plan.voice].label} theo phụ đề “${sub.title}” (bản sửa ${sub.revision}, ${cues.length} dòng, ${VOICEOVER_LIMITS.model})`,
+          note: `Lồng tiếng AI ${VOICE_INFO[plan.voice].label} theo phụ đề “${sub.title}” (bản sửa ${sub.revision}, ${cues.length} dòng, ${model})`,
         });
         await this.audit.append(tx, {
           tenantId: ctx.tenantId,
@@ -426,8 +417,8 @@ export class ContentVoiceService {
             subtitleId: sub.id,
             subtitleRevision: sub.revision,
             assetId: sub.assetId,
-            providerId: plan.provider.id,
-            model: VOICEOVER_LIMITS.model,
+            providerId: plan.provider?.id ?? null,
+            model,
             voice: plan.voice,
             lines: cues.length,
             chars: plan.chars,
@@ -459,8 +450,146 @@ export class ContentVoiceService {
     }
   }
 
+  /**
+   * Who reads: the company's OpenAI provider, or Azure Speech for its Vietnamese voices (Sprint
+   * 80). Azure has no provider row: its key is the secret `azure.speech_key`, and what it costs
+   * is in the audit record only, not in the Cost Governor.
+   */
+  private async engine(
+    tx: Tx,
+    ctx: Ctx,
+    voice: Voice | 'auto',
+    language: string | null,
+  ): Promise<{ provider: ProviderRow | null; apiKey: string | null }> {
+    if (voice !== 'auto' && VOICE_INFO[voice].azure) {
+      if (language && language !== 'vi')
+        throw bad(
+          'VOICE_LANGUAGE',
+          `Giọng ${VOICE_INFO[voice].label.split(' ')[0]} của Azure chỉ đọc tiếng Việt. Hãy chọn một giọng khác cho ngôn ngữ này.`,
+        );
+      const apiKey = await this.vault
+        .resolveByName(tx, ctx.tenantId, AZURE_SPEECH_SECRET_NAME)
+        .catch(() => null);
+      if (!apiKey)
+        throw bad(
+          'VOICE_NO_AZURE_KEY',
+          `Chưa có key Azure Speech. Vào Secret Vault, thêm một secret tên "${AZURE_SPEECH_SECRET_NAME}" và dán key của tài nguyên Speech.`,
+        );
+      return { provider: null, apiKey };
+    }
+    const enabled = (await this.providers.rows(tx, ctx.tenantId)).filter(
+      (p) => p.enabled && p.kind === 'openai',
+    );
+    if (!enabled.length)
+      throw bad(
+        'VOICE_NO_PROVIDER',
+        'Cần một AI Provider loại OpenAI đang bật (giọng đọc dùng OpenAI). Thêm ở trang AI Provider.',
+      );
+    const kept = await this.governor.filter(
+      tx,
+      ctx.tenantId,
+      enabled.map((provider) => ({ provider, model: VOICEOVER_LIMITS.model })),
+    );
+    const provider = kept[0]!.provider;
+    const apiKey = provider.secretRef
+      ? await this.vault.resolve(tx, ctx.tenantId, provider.secretRef)
+      : null;
+    return { provider, apiKey };
+  }
+
+  /** One call to the speech service of the voice: OpenAI's provider, or Azure Speech. */
+  private speak(
+    provider: ProviderRow | null,
+    apiKey: string | null,
+    payload: {
+      model: string;
+      voice: Voice;
+      input: string;
+      speed?: number;
+      instructions: string;
+      response_format: 'mp3' | 'pcm';
+    },
+  ): Promise<Buffer> {
+    if (provider) return this.speakOpenAi(provider, apiKey, payload);
+    return this.speakAzure(apiKey ?? '', payload.voice, payload.input, {
+      speed: payload.speed ?? 1,
+      format: payload.response_format,
+    });
+  }
+
+  /**
+   * One call to Azure Speech (text to speech REST API): SSML in, sound out. The key is sent only
+   * to the configured Azure host. A free (F0) resource takes 20 requests a minute, so a refusal
+   * for too many requests is waited out a few times before giving up.
+   */
+  private async speakAzure(
+    apiKey: string,
+    voice: Voice,
+    text: string,
+    opts: { speed: number; format: 'mp3' | 'pcm' },
+  ): Promise<Buffer> {
+    const base = this.config.AZURE_SPEECH_URL.replace(/\/+$/, '');
+    await assertAllowedProviderUrl(base, {
+      kind: 'azure-speech',
+      allowPrivate: this.config.AI_ALLOW_PRIVATE_URLS,
+    }).catch((e) => {
+      throw new VoiceError(
+        'UPSTREAM',
+        e instanceof Error ? e.message : 'Địa chỉ Azure không hợp lệ',
+      );
+    });
+    const body = azureSsml(VOICE_INFO[voice].azure!, text, opts.speed);
+    for (let attempt = 0; ; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), VOICEOVER_LIMITS.timeoutSec * 1000);
+      try {
+        const res = await fetch(`${base}/cognitiveservices/v1`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/ssml+xml',
+            'ocp-apim-subscription-key': apiKey,
+            'x-microsoft-outputformat': AZURE_SPEECH.format[opts.format],
+            'user-agent': 'maris',
+          },
+          body,
+          signal: ctrl.signal,
+          redirect: 'error',
+        });
+        if (res.status === 429 && attempt < AZURE_SPEECH.retries) {
+          await res.arrayBuffer().catch(() => null);
+          await new Promise((r) =>
+            setTimeout(r, this.config.AI_RETRY_BASE_MS * AZURE_SPEECH.retryFactor * (attempt + 1)),
+          );
+          continue;
+        }
+        if (!res.ok)
+          throw new VoiceError(
+            res.status === 401 || res.status === 403 ? 'AUTH' : 'UPSTREAM',
+            res.status === 401 || res.status === 403
+              ? `Azure từ chối key (HTTP ${res.status}): kiểm tra key và vùng của tài nguyên Speech`
+              : res.status === 429
+                ? 'Azure báo quá nhiều yêu cầu (gói miễn phí F0 nhận 20 lần mỗi phút và 500.000 ký tự mỗi tháng). Chờ một phút rồi thử lại, hoặc nâng tài nguyên lên gói S0.'
+                : `Azure trả về HTTP ${res.status}`,
+          );
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) throw new VoiceError('UPSTREAM', 'Không nhận được âm thanh');
+        return buf;
+      } catch (e) {
+        if (e instanceof VoiceError) throw e;
+        if (ctrl.signal.aborted)
+          throw new VoiceError(
+            'TIMEOUT',
+            `Quá ${VOICEOVER_LIMITS.timeoutSec} giây không có phản hồi`,
+          );
+        throw new VoiceError('UPSTREAM', 'Không kết nối được Azure Speech');
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
   /** One call to the provider's speech endpoint; the key is sent only to that provider. */
-  private async speak(
+  private async speakOpenAi(
     provider: ProviderRow,
     apiKey: string | null,
     payload: Record<string, unknown>,
