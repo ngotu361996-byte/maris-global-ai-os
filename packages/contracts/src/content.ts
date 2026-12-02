@@ -989,16 +989,66 @@ export interface VideoAnalysesResponse {
  * voice-overs alternate between a lively female and a confident young male voice when the voice is
  * left on auto, so a channel does not use one voice for everything.
  */
-export const VOICES = ['nova', 'coral', 'shimmer', 'onyx', 'ash', 'echo'] as const;
+export const VOICES = [
+  'nova',
+  'coral',
+  'shimmer',
+  'onyx',
+  'ash',
+  'echo',
+  'azure-hoaimy',
+  'azure-namminh',
+] as const;
 export type Voice = (typeof VOICES)[number];
-export const VOICE_INFO: Record<Voice, { label: string; gender: 'female' | 'male' }> = {
+export const VOICE_INFO: Record<
+  Voice,
+  /** `azure` is the voice's name at Azure Speech; such a voice reads Vietnamese only. */
+  { label: string; gender: 'female' | 'male'; azure?: string }
+> = {
   nova: { label: 'Nova (nữ, sôi nổi)', gender: 'female' },
   coral: { label: 'Coral (nữ, ấm áp)', gender: 'female' },
   shimmer: { label: 'Shimmer (nữ, nhẹ nhàng)', gender: 'female' },
   onyx: { label: 'Onyx (nam, trầm chắc)', gender: 'male' },
   ash: { label: 'Ash (nam trẻ, tự tin)', gender: 'male' },
   echo: { label: 'Echo (nam, rõ ràng)', gender: 'male' },
+  'azure-hoaimy': {
+    label: 'HoaiMy (nữ, tiếng Việt chuẩn, Azure)',
+    gender: 'female',
+    azure: 'vi-VN-HoaiMyNeural',
+  },
+  'azure-namminh': {
+    label: 'NamMinh (nam, tiếng Việt chuẩn, Azure)',
+    gender: 'male',
+    azure: 'vi-VN-NamMinhNeural',
+  },
 };
+/**
+ * Azure Speech reads Vietnamese with native voices (Sprint 80). Its key is a secret of this fixed
+ * name; the price is that of standard neural voices, read 2026-12-02.
+ */
+export const AZURE_SPEECH_SECRET_NAME = 'azure.speech_key';
+export const AZURE_SPEECH = {
+  model: 'azure-neural-tts',
+  usdPerMillionChars: 15,
+  /** Lines read at the same time when dubbing (a free resource takes 20 requests a minute). */
+  parallel: 2,
+  /** A refusal for too many requests is waited out this many times, longer each time. */
+  retries: 4,
+  retryFactor: 8,
+  format: { mp3: 'audio-24khz-96kbitrate-mono-mp3', pcm: 'raw-24khz-16bit-mono-pcm' },
+} as const;
+/** The request Azure Speech takes: the text in SSML, read by one voice at a pace. */
+export function azureSsml(voiceName: string, text: string, speed = 1): string {
+  const esc = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+  const pct = Math.round((speed - 1) * 100);
+  const body = pct === 0 ? esc : `<prosody rate="${pct > 0 ? '+' : ''}${pct}%">${esc}</prosody>`;
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="vi-VN"><voice name="${voiceName}">${body}</voice></speak>`;
+}
 /** Takes turns between female and male voices. */
 export const VOICE_AUTO = 'auto';
 /** The order auto takes voices in: female and male in turn. */

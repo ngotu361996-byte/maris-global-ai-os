@@ -250,6 +250,8 @@ export const LOCALIZATION_VOICES = [
   'onyx',
   'ash',
   'echo',
+  'azure-hoaimy',
+  'azure-namminh',
 ] as const;
 
 export const localizeSchema = z
@@ -263,7 +265,12 @@ export const localizeSchema = z
     /** Only this worker transcribes; null lets any worker with Media AI speech take it. */
     targetDeviceId: z.uuid().nullable().default(null),
   })
-  .strict();
+  .strict()
+  // The Azure voices read Vietnamese only (Sprint 80).
+  .refine((v) => !v.dub || !v.voice.startsWith('azure-') || v.language === 'vi', {
+    message: 'Giọng của Azure chỉ đọc tiếng Việt: hãy chọn giọng khác cho ngôn ngữ này',
+    path: ['voice'],
+  });
 export type LocalizeInput = z.input<typeof localizeSchema>;
 
 export interface LocalizationResponse {

@@ -210,6 +210,10 @@ export function SubtitlePanel({
   const [busy, setBusy] = useState(false);
   const [dubVoice, setDubVoice] = useState<Voice | 'auto'>('auto');
   const [dubbing, setDubbing] = useState<string | null>(null);
+  // The Azure voices read Vietnamese only (Sprint 80); for another language the choice falls back.
+  const azureOk = (s: { language: string | null }) => !s.language || s.language === 'vi';
+  const voiceFor = (s: { language: string | null }): Voice | 'auto' =>
+    dubVoice !== 'auto' && VOICE_INFO[dubVoice].azure && !azureOk(s) ? 'auto' : dubVoice;
 
   const load = useCallback(
     () =>
@@ -250,7 +254,7 @@ export function SubtitlePanel({
     try {
       const r = await api<DubResponse>(`/content/subtitles/${s.id}/voiceover`, {
         method: 'POST',
-        body: JSON.stringify({ voice: dubVoice }),
+        body: JSON.stringify({ voice: voiceFor(s) }),
       });
       const notes = [
         r.hurried ? `${r.hurried} dòng được đọc nhanh hơn cho kịp dòng sau` : '',
@@ -455,11 +459,12 @@ export function SubtitlePanel({
                         <select
                           aria-label="Giọng đọc"
                           className={narrowCls}
-                          value={dubVoice}
+                          value={voiceFor(s)}
+                          title="Hai giọng có chữ “Azure” là giọng người Việt của Azure Speech, chỉ đọc phụ đề tiếng Việt và cần key Azure trong Secret Vault"
                           onChange={(e) => setDubVoice(e.target.value as Voice | 'auto')}
                         >
                           <option value="auto">Giọng tự chọn</option>
-                          {VOICES.map((v) => (
+                          {VOICES.filter((v) => azureOk(s) || !VOICE_INFO[v].azure).map((v) => (
                             <option key={v} value={v}>
                               {VOICE_INFO[v].label}
                             </option>

@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import {
   VOICE_AUTO,
   VOICE_DEFAULT_STYLE,
+  AZURE_SPEECH_SECRET_NAME,
   VOICE_INFO,
   VOICEOVER_LIMITS,
   VOICES,
@@ -83,13 +84,15 @@ export function VoiceOver({
               {VOICEOVER_LIMITS.model}
               ), dùng AI Provider OpenAI đang bật và tính vào ngân sách AI. Kết quả là một mục âm
               thanh mới (bản nháp).
+              {lang === 'vi' &&
+                ` Hai giọng có chữ “Azure” là giọng người Việt của Azure Speech: cần secret tên “${AZURE_SPEECH_SECRET_NAME}” trong Secret Vault, không dùng ô Phong cách đọc, và tiền trả cho Azure không tính vào ngân sách AI.`}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 Giọng
                 <select name="voice" className={inputCls} defaultValue={VOICE_AUTO}>
                   <option value={VOICE_AUTO}>Tự động: luân phiên nữ và nam</option>
-                  {VOICES.map((v) => (
+                  {VOICES.filter((v) => lang === 'vi' || !VOICE_INFO[v].azure).map((v) => (
                     <option key={v} value={v}>
                       {VOICE_INFO[v].label}
                     </option>
