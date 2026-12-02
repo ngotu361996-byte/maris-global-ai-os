@@ -38,3 +38,4 @@ export * from './demo';
 export * from './media-ai';
 export * from './subtitles';
 export * from './video-ai';
+export * from './creative';

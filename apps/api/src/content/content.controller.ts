@@ -50,6 +50,9 @@ import {
   imageRelightSchema,
   videoCheckTimesSchema,
   videoGenSchema,
+  creativeBriefSchema,
+  type CreativeBriefInput,
+  type CreativeBriefResponse,
   type VideoGenInput,
   type VideoGenResponse,
   type VideoGensResponse,
@@ -147,6 +150,7 @@ import { ContentAssembleService } from './content-assemble.service';
 import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
+import { ContentCreativeService } from './content-creative.service';
 import { ContentVideoGenService } from './content-video-gen.service';
 import { ContentVisualCheckService } from './content-visual-check.service';
 import { ContentService } from './content.service';
@@ -220,6 +224,7 @@ export class ContentController {
     private readonly scenes: ContentScenesService,
     private readonly visual: ContentVisualCheckService,
     private readonly videoGen: ContentVideoGenService,
+    private readonly creative: ContentCreativeService,
     private readonly localize: ContentLocalizeService,
     private readonly assembler: ContentAssembleService,
   ) {}
@@ -1016,6 +1021,20 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<AssemblyResponse> {
     return this.assembler.cancel(ctxOf(user, tenant, req), id);
+  }
+
+  /** The AI Creative Director proposes a plan of work; nothing is queued (Sprint 82). */
+  @Post('creative-brief')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-creative-brief', limit: 20, windowSec: 60, by: 'ip' })
+  creativeBrief(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(creativeBriefSchema)) body: CreativeBriefInput,
+    @Req() req: Request,
+  ): Promise<CreativeBriefResponse> {
+    return this.creative.brief(ctxOf(user, tenant, req), body);
   }
 
   @Get('assets/:id/ai-video')

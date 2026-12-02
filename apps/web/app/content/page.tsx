@@ -18,6 +18,7 @@ import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { AssemblePanel } from './AssemblePanel';
+import { CreativeBrief } from './CreativeBrief';
 import { AiImageEdit } from './AiImageEdit';
 import { AiVideo } from './AiVideo';
 import { EditPlanner } from './EditPlanner';
@@ -553,6 +554,20 @@ export default function ContentSourcePage() {
             )}
           </Panel>
 
+          <CreativeBrief
+            folderId={folder}
+            onOpen={(a) => {
+              setSelected(a);
+              // The details are further down the page.
+              setTimeout(
+                () =>
+                  document.getElementById('asset-detail')?.scrollIntoView({ behavior: 'smooth' }),
+                50,
+              );
+            }}
+            onError={fail}
+          />
+
           <AssemblePanel
             selected={selected}
             onDone={(m) => {
@@ -562,6 +577,7 @@ export default function ContentSourcePage() {
             onError={fail}
           />
 
+          <div id="asset-detail" />
           {selected && (
             <Panel title={`Chi tiết: ${selected.title}`}>
               <Preview a={selected} />
