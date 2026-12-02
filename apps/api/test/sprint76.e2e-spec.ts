@@ -142,6 +142,9 @@ describe('Sprint 76 (e2e): an AI compares an image item with its source', () => 
     expect(sent.path).toBe('/a/chat/completions');
     const [system, user] = sent.body.messages;
     expect(system.content).toContain('ẢNH GỐC');
+    // The AI is told to look for marks that are only in the new image and to be specific.
+    expect(system.content).toContain('vệt màu, đốm, vùng loang hoặc vật lạ có trong ảnh mới');
+    expect(system.content).toContain('Không viết chung chung');
     expect(user.content[0].text).toContain('Ghi chú của người làm về ảnh mới');
     expect(user.content[0].text).toContain('Đổi nền thành mặt bàn gỗ');
     // The source first, then the new image.
