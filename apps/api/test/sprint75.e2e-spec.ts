@@ -117,7 +117,9 @@ describe('Sprint 75 (e2e): a cloud AI relights an image', () => {
       size: 'auto',
     });
     expect(sent.body.prompt).toContain('matches the light of the background it stands on');
-    expect(sent.body.prompt).toContain('Change only light, shadows, highlights and reflections.');
+    expect(sent.body.prompt).toContain('Change only light, shadows and highlights.');
+    // No reflection of the product is asked for: it came out as a red smear on a flat background.
+    expect(sent.body.prompt).toContain('Do not add a reflection, mirror image, glow');
     expect(sent.body.prompt).toContain('Do not add any object, text, watermark or decoration.');
     expect(sent.body.prompt).not.toContain('The main light comes from');
     expect(sent.body.images).toHaveLength(1);
