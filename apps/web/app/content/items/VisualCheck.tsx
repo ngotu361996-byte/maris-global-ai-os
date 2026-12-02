@@ -61,7 +61,8 @@ export function VisualCheck({
         </button>
         <span className="text-xs text-muted">
           Gửi hai ảnh tới AI Provider của công ty, tốn một ít tiền mỗi lần. AI có thể sót hoặc nói
-          sai: người duyệt vẫn tự xem ảnh.
+          sai: người duyệt vẫn tự xem ảnh. Muốn AI soi kỹ hơn, vào AI Provider, mục Danh mục model,
+          thêm một model mạnh hơn và đánh dấu “Đọc hình ảnh”.
         </span>
       </div>
     </section>
