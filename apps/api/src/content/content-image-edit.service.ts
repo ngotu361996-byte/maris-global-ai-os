@@ -7,6 +7,10 @@ import {
   IMAGE_EDIT_LIMITS,
   imageEditCostUsd,
   imageEditSchema,
+  IMAGE_BACKGROUND_TAG,
+  imageBackgroundPrompt,
+  imageBackgroundSchema,
+  type ImageBackgroundInput,
   IMAGE_ERASE_LIMITS,
   IMAGE_ERASE_TAG,
   imageErasePrompt,
@@ -155,6 +159,28 @@ export class ContentImageEditService {
     return { ...made, light: body.light, from: body.from };
   }
 
+  /**
+   * A new background drawn around the product (Sprint 79): the same paid call with the mask the
+   * other way round, so the AI is to draw everywhere but inside the rectangle a person marked.
+   */
+  background(ctx: Ctx, assetId: string, raw: ImageBackgroundInput): Promise<ImageEditResponse> {
+    const body = imageBackgroundSchema.parse(raw);
+    return this.run(ctx, assetId, {
+      ...body,
+      size: 'auto',
+      prompt: imageBackgroundPrompt(body.scene),
+      regions: [body.keep],
+      open: 'outside',
+      language: null,
+      tags: [AI_IMAGE_TAG, IMAGE_BACKGROUND_TAG],
+      suffix: 'AI vẽ nền',
+      action: 'content.image_background.created',
+      note: (from) =>
+        `AI vẽ nền mới quanh sản phẩm của “${from}” (${body.model}, chất lượng ${body.quality}). Cảnh nền: ${body.scene}. Cần so với ảnh gốc`,
+      more: { scene: body.scene, keep: body.keep },
+    });
+  }
+
   private async run(
     ctx: Ctx,
     assetId: string,
@@ -175,6 +201,8 @@ export class ContentImageEditService {
       more: Record<string, unknown>;
       /** Where the AI may draw; without regions it redraws the whole image. */
       regions?: ImageRegion[];
+      /** "outside": the AI draws everywhere but inside the regions. */
+      open?: 'inside' | 'outside';
     },
   ): Promise<ImageEditResponse> {
     const plan = await this.db.withContext(ctx, async (tx) => {
@@ -220,7 +248,7 @@ export class ContentImageEditService {
         throw bad('IMAGE_EDIT_NO_SIZE', 'Không đọc được kích thước ảnh để khoanh vùng');
       if (info.width * info.height > IMAGE_ERASE_LIMITS.maxPixels)
         throw bad('IMAGE_EDIT_TOO_LARGE', 'Ảnh quá lớn để khoanh vùng, hãy thu nhỏ trước');
-      mask = maskPng(info.width, info.height, body.regions);
+      mask = maskPng(info.width, info.height, body.regions, body.open);
     }
 
     const started = Date.now();

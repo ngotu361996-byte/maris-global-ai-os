@@ -49,16 +49,25 @@ export function regionPixels(
  * fully transparent inside the regions, which is how the provider is told where it may draw.
  * Written by hand (no image library on the API server): 8-bit RGBA, no filter, one IDAT.
  */
-export function maskPng(width: number, height: number, regions: readonly MaskRegion[]): Buffer {
+export function maskPng(
+  width: number,
+  height: number,
+  regions: readonly MaskRegion[],
+  /** With "outside" the mask is the other way round (Sprint 79): open everywhere but the regions. */
+  open: 'inside' | 'outside' = 'inside',
+): Buffer {
   const boxes = regions.map((r) => regionPixels(r, width, height));
   const stride = 1 + width * 4;
   const raw = Buffer.alloc(stride * height);
   const solid = Buffer.alloc(stride);
   for (let x = 0; x < width; x++) solid[1 + x * 4 + 3] = 255;
   for (let y = 0; y < height; y++) {
-    solid.copy(raw, y * stride);
+    if (open === 'inside') solid.copy(raw, y * stride);
     for (const [x0, y0, x1, y1] of boxes)
-      if (y >= y0 && y < y1) raw.fill(0, y * stride + 1 + x0 * 4, y * stride + 1 + x1 * 4);
+      if (y >= y0 && y < y1) {
+        if (open === 'inside') raw.fill(0, y * stride + 1 + x0 * 4, y * stride + 1 + x1 * 4);
+        else solid.copy(raw, y * stride + 1 + x0 * 4, 1 + x0 * 4, 1 + x1 * 4);
+      }
   }
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0);
