@@ -473,6 +473,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   và ảnh thành phẩm cho AI qua bộ định tuyến, đọc câu trả lời bằng `parseVisualCheck` rồi lưu vào `content.visual_checks`
   theo phiên bản cùng audit. Khác biệt chỉ là cảnh báo `VISUAL_*` trong Kiểm định tự động (`withVisualFindings`), không chặn duyệt.
   Model: ưu tiên model có khả năng `vision` trong Model Registry (`applyRegistry`), không có thì dùng model mặc định.
+- AI làm video từ ảnh (Sprint 77, `vid.image_to_video`): `ContentVideoGenService` gửi ảnh và lời mô tả tới Kling
+  (`KLING_API_URL`, API key trong Secret Vault tên `kling.api_key`), lưu một dòng `content.video_generations`, rồi mỗi lần
+  `POST content/ai-videos/:id/refresh` hỏi Kling một lần; khi xong, video được tải về (địa chỉ được kiểm tra chống SSRF) và
+  thành thành phẩm video nháp có nguồn là ảnh gốc. Qua Dừng khẩn cấp; tiền trả thẳng cho Kling nên không qua Cost Governor.
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.

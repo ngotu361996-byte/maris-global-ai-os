@@ -60,6 +60,8 @@ const envSchema = z.object({
   META_LEADS_POLL_MIN: z.coerce.number().int().min(0).max(1440).default(15),
   // Reads campaigns and daily ad figures of each ad account every this many minutes (in turn); 0 = off.
   META_ADS_POLL_MIN: z.coerce.number().int().min(0).max(1440).default(30),
+  // Kling API host (AI video from an image). Changed only for tests.
+  KLING_API_URL: z.string().url().default('https://api-singapore.klingai.com'),
   // Google sign-in, token and API hosts (spec Part 16). Changed only for tests.
   GOOGLE_ACCOUNTS_URL: z.string().url().default('https://accounts.google.com'),
   GOOGLE_OAUTH_URL: z.string().url().default('https://oauth2.googleapis.com'),

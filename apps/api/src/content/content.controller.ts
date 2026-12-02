@@ -46,6 +46,10 @@ import {
   imageEraseSchema,
   type ImageEraseInput,
   imageRelightSchema,
+  videoGenSchema,
+  type VideoGenInput,
+  type VideoGenResponse,
+  type VideoGensResponse,
   type ImageRelightInput,
   type ImageRelightResponse,
   imageTranslateSchema,
@@ -140,6 +144,7 @@ import { ContentAssembleService } from './content-assemble.service';
 import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
+import { ContentVideoGenService } from './content-video-gen.service';
 import { ContentVisualCheckService } from './content-visual-check.service';
 import { ContentService } from './content.service';
 import { ContentImageEditService } from './content-image-edit.service';
@@ -209,6 +214,7 @@ export class ContentController {
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
     private readonly visual: ContentVisualCheckService,
+    private readonly videoGen: ContentVideoGenService,
     private readonly localize: ContentLocalizeService,
     private readonly assembler: ContentAssembleService,
   ) {}
@@ -971,6 +977,46 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<AssemblyResponse> {
     return this.assembler.cancel(ctxOf(user, tenant, req), id);
+  }
+
+  @Get('assets/:id/ai-video')
+  @RequirePermission('content.read')
+  videoGens(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<VideoGensResponse> {
+    return this.videoGen.list(ctxOf(user, tenant, req), id);
+  }
+
+  /** A cloud AI (Kling) makes a short video from an image (Sprint 77); each run is paid. */
+  @Post('assets/:id/ai-video')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-video-gen', limit: 20, windowSec: 60, by: 'ip' })
+  startVideoGen(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(videoGenSchema)) body: VideoGenInput,
+    @Req() req: Request,
+  ): Promise<VideoGenResponse> {
+    return this.videoGen.start(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** Asks Kling where a run is; a finished video becomes a draft item. */
+  @Post('ai-videos/:id/refresh')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-video-gen-refresh', limit: 60, windowSec: 60, by: 'ip' })
+  refreshVideoGen(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<VideoGenResponse> {
+    return this.videoGen.refresh(ctxOf(user, tenant, req), id);
   }
 
   @Get('assets/:id/localize')
