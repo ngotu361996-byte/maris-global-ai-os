@@ -17,7 +17,7 @@ import {
   type VideoGenResponse,
   type VideoGensResponse,
 } from '@maris/contracts';
-import { btnCls, inputCls } from '@/components/ui';
+import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
 
 const running = (r: VideoGenResponse) => r.status === 'submitted' || r.status === 'processing';
@@ -43,6 +43,16 @@ export function AiVideo({
   const [resolution, setResolution] = useState<VideoGenResolution>('720p');
   const [durationSec, setDurationSec] = useState<number>(VIDEO_GEN_LIMITS.defaultSec);
   const [busy, setBusy] = useState(false);
+  // Said here too: the page's own notices are at its top, out of sight from this form.
+  const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const say = (text: string) => {
+    setNote({ kind: 'ok', text });
+    onDone(text);
+  };
+  const failed = (e: unknown) => {
+    setNote({ kind: 'error', text: e instanceof Error ? e.message : 'Lỗi không xác định' });
+    onError(e);
+  };
 
   const load = useCallback(() => {
     api<VideoGensResponse>(`/content/assets/${asset.id}/ai-video`).then(setData).catch(onError);
@@ -60,10 +70,10 @@ export function AiVideo({
         });
         put(next);
         if (next.status === 'succeeded' && r.status !== 'succeeded')
-          onDone('AI đã làm xong video. Video là một thành phẩm (bản nháp) trong Kho thành phẩm.');
+          say('AI đã làm xong video. Video là một thành phẩm (bản nháp) trong Kho thành phẩm.');
       } catch (e) {
         // A check the page made by itself tries again later without an error box each time.
-        if (byHand) onError(e);
+        if (byHand) failed(e);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- callbacks are new each render
@@ -95,15 +105,16 @@ export function AiVideo({
 
   async function run() {
     setBusy(true);
+    setNote(null);
     try {
       const r = await api<VideoGenResponse>(`/content/assets/${asset.id}/ai-video`, {
         method: 'POST',
         body: JSON.stringify({ prompt, model, resolution, durationSec }),
       });
       setData((d) => (d ? { ...d, runs: [r, ...d.runs] } : d));
-      onDone('Đã gửi cho Kling. Video thường xong sau vài phút, trang này tự kiểm tra.');
+      say('Đã gửi cho Kling. Video thường xong sau vài phút, trang này tự kiểm tra.');
     } catch (e) {
-      onError(e);
+      failed(e);
     } finally {
       setBusy(false);
     }
@@ -208,6 +219,7 @@ export function AiVideo({
               Ước tính lần này: {usd(estimate)} (theo bảng giá Kling ngày 02/12/2026).
             </span>
           </div>
+          {note && <Notice kind={note.kind}>{note.text}</Notice>}
           {data.runs.length > 0 && (
             <ul className="grid gap-1">
               {data.runs.map((r) => (
