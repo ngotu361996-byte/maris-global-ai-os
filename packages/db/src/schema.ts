@@ -1111,6 +1111,27 @@ export const contentLocalizations = content.table('localizations', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+/** A cloud AI making a short video from an image of the library (Sprint 77). */
+export const contentVideoGenerations = content.table('video_generations', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  assetId: uuid('asset_id').notNull(),
+  model: text('model').notNull(),
+  resolution: text('resolution').$type<'720p' | '1080p'>().notNull(),
+  durationSec: integer('duration_sec').notNull(),
+  prompt: text('prompt').notNull(),
+  title: text('title'),
+  folderId: uuid('folder_id'),
+  status: text('status').$type<'submitted' | 'processing' | 'succeeded' | 'failed'>().notNull(),
+  providerTask: text('provider_task').notNull(),
+  message: text('message'),
+  itemId: uuid('item_id'),
+  costUsd: numeric('cost_usd', { precision: 10, scale: 4 }),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export type ContentGenerationStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export const contentGenerations = content.table('generations', {

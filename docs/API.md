@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 451 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 454 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -214,6 +214,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 
 | Phương thức | Đường dẫn | Quyền | Body |
 | --- | --- | --- | --- |
+| POST | `/content/ai-videos/:id/refresh` | content.generate |  |
 | GET | `/content/assemble` | content.read |  |
 | POST | `/content/assemble` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `voiceItemId?`: uuid hoặc null, `voiceVolume?`: number, `voiceStartSec?`: number, `duckMusic?`: boolean, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assemble/:id/cancel` | content.manage |  |
@@ -226,6 +227,8 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assets/:id/ai-erase` | content.generate | `regions`: object[], `what?`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | POST | `/content/assets/:id/ai-relight` | content.generate | `light?`: match_scene/studio_soft/daylight/warm_sunset/dramatic, `from?`: auto/left/right/top/front/back, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | POST | `/content/assets/:id/ai-translate` | content.generate | `language`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `keep?`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
+| GET | `/content/assets/:id/ai-video` | content.read |  |
+| POST | `/content/assets/:id/ai-video` | content.generate | `prompt`: string, `model?`: kling-4.0-flash/kling-4.0, `resolution?`: 720p/1080p, `durationSec?`: integer, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | GET | `/content/assets/:id/analyze` | content.read |  |
 | POST | `/content/assets/:id/analyze` | content.manage | `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assets/:id/analyze/describe` | content.generate |  |

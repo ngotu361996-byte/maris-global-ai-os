@@ -37,3 +37,4 @@ export * from './updates';
 export * from './demo';
 export * from './media-ai';
 export * from './subtitles';
+export * from './video-ai';
