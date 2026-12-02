@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 454 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 455 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -275,6 +275,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/content/items/:id/versions/:version/file` | content.read |  |
 | POST | `/content/items/:id/versions/upload` | content.manage |  |
 | POST | `/content/items/:id/visual-check` | content.generate |  |
+| POST | `/content/items/:id/visual-check-video` | content.generate |  |
 | POST | `/content/items/:id/voiceover` | content.generate | `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo, `speed?`: number, `style?`: string hoặc null, `title?`: string hoặc null |
 | POST | `/content/media-jobs/:id/cancel` | content.manage |  |
 | DELETE | `/content/subtitles/:id` | content.manage |  |

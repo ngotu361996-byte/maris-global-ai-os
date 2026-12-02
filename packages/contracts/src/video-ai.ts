@@ -106,3 +106,38 @@ export interface VideoGensResponse {
   ready: boolean;
   runs: VideoGenResponse[];
 }
+
+// ------------------------------------------------------------ qa.visual for a video (Sprint 78)
+/**
+ * An AI compares a video item with the image it was made from. It is shown the image and one
+ * sheet of frames of the video, taken by the reviewer's browser at evenly spaced moments.
+ */
+export const VIDEO_CHECK_LIMITS = {
+  frames: 6,
+  maxFrames: 12,
+  cols: 3,
+  /** The longer side of one frame on the sheet. */
+  cellSide: 512,
+  maxSheetMb: 3,
+  minSidePx: 64,
+} as const;
+/** The moments of the frames, in seconds, as the page sends them: "0.4,1.2,2". */
+export const videoCheckTimesSchema = z
+  .string()
+  .regex(/^\d+(\.\d{1,3})?(,\d+(\.\d{1,3})?)*$/)
+  .transform((s) => s.split(',').map(Number))
+  .refine(
+    (t) =>
+      t.length >= 1 &&
+      t.length <= VIDEO_CHECK_LIMITS.maxFrames &&
+      t.every((x, i) => x <= 24 * 3600 && (i === 0 || x > t[i - 1]!)),
+    { message: 'Thời điểm các khung hình phải tăng dần' },
+  );
+/** What the AI is told when it compares a video with its source image. */
+export const VISUAL_VIDEO_RULES =
+  'Bạn là người kiểm định video quảng cáo. Bạn nhận hai ảnh: ảnh thứ nhất là ẢNH GỐC; ảnh thứ hai là BẢNG KHUNG HÌNH lấy từ một video được làm ra từ ảnh gốc (thường do AI làm). Các khung xếp từ trái sang phải, từ trên xuống dưới theo thời gian; góc trên bên trái mỗi khung ghi số thứ tự và giây. Video được phép có chuyển động: vật di chuyển, nước gợn, ánh sáng đổi, máy quay lia hay phóng; đó không phải lỗi. Hãy xem lần lượt từng khung và nêu những điều người duyệt cần biết trước khi đăng: sản phẩm bị biến dạng, đổi màu, đổi chất liệu, mất hoặc thêm chi tiết, đổi số lượng so với ảnh gốc; chữ, số, giá, nhãn trên sản phẩm bị đổi, méo, nhòe thành ký tự vô nghĩa hoặc biến mất; logo, nhãn hiệu bị đổi, mất hoặc xuất hiện logo lạ; người, tay, khuôn mặt, con vật bị biến dạng hoặc hiện ra rồi biến mất vô lý; lỗi hình do AI: vật lạ, vệt màu, vùng nhòe, vật tan chảy, bóng ma lặp lại sản phẩm. Mỗi ý phải cụ thể: nói rõ vật gì hoặc chữ gì, ở khung số mấy (giây thứ mấy), trong ảnh gốc ra sao và trong khung đó ra sao. Không viết chung chung kiểu “có sự thay đổi”. Chỉ nêu điều nhìn thấy rõ, không đoán. Điều đúng theo ghi chú của người làm (ví dụ cá bơi quanh, nước gợn sóng) không phải là lỗi. Bạn chỉ thấy vài khung hình, không thấy cả video, nên không kết luận về những giây không có trong bảng. Viết tiếng Việt, mỗi ý một câu ngắn. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+/** The request sent with the image and the sheet of frames. */
+export function visualVideoPrompt(note: string, times: readonly number[]): string {
+  const at = times.map((t, i) => `khung ${i + 1} ở giây ${t}`).join(', ');
+  return `${note ? `Ghi chú của người làm về video: ${note.slice(0, 600)}\n` : ''}Bảng có ${times.length} khung, ${VIDEO_CHECK_LIMITS.cols} khung mỗi hàng: ${at}.\nTrả lời đúng dạng: {"verdict": "same" | "minor" | "changed", "findings": [{"kind": "product" | "text" | "logo" | "person" | "artifact" | "other", "note": "khác biệt ở đâu, khung nào"}], "summary": "một câu kết luận"}. "same": sản phẩm, chữ và logo giữ đúng trong mọi khung, "findings" để rỗng. "minor": chỉ khác biệt nhỏ, khó nhận ra. "changed": có khác biệt người xem nhận ra. Tối đa 10 ý, ý quan trọng nhất trước.`;
+}

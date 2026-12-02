@@ -5,12 +5,17 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import type { Readable } from 'node:stream';
 import { schema, uuidv7 } from '@maris/db';
 import {
   parseVisualCheck,
   VISUAL_CHECK_LIMITS,
+  VIDEO_CHECK_LIMITS,
   VISUAL_CHECK_RULES,
+  VISUAL_VIDEO_RULES,
   visualCheckPrompt,
+  visualVideoPrompt,
   type ItemDetailResponse,
 } from '@maris/contracts';
 import type { ChatImage, ChatTurn } from '../ai/adapters';
@@ -22,6 +27,7 @@ import { CostGovernorService } from '../ai/cost-governor.service';
 import { applyRegistry, ModelsService } from '../ai/models.service';
 import { AuditService } from '../audit/audit.service';
 import { DbService } from '../db/db.service';
+import { mediaInfo } from '../files/media-info';
 import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentService } from './content.service';
 
@@ -55,7 +61,75 @@ export class ContentVisualCheckService {
   ) {}
 
   async check(ctx: Ctx, itemId: string): Promise<ItemDetailResponse> {
-    const prepared = await this.db.withContext(ctx, async (tx) => {
+    const prepared = await this.prepare(ctx, itemId, 'image');
+    const images = [
+      await read(this.content.assetFile(ctx, prepared.source.id), prepared.source.mime),
+      await read(this.content.versionFile(ctx, itemId, prepared.version), prepared.mime),
+    ];
+    return this.compare(ctx, itemId, prepared, [
+      { role: 'system', content: VISUAL_CHECK_RULES },
+      { role: 'user', content: visualCheckPrompt(prepared.note), images },
+    ]);
+  }
+
+  /**
+   * The same for a video item (Sprint 78): the AI is shown the source image and one sheet of
+   * frames of the video. The API has no FFmpeg, so the reviewer's browser, which plays the video
+   * anyway, takes the frames and sends the sheet; that is said in the audit record. The findings
+   * are warnings only, like those of an image.
+   */
+  async checkVideo(
+    ctx: Ctx,
+    itemId: string,
+    times: number[],
+    body: Readable,
+  ): Promise<ItemDetailResponse> {
+    const prepared = await this.prepare(ctx, itemId, 'video');
+    const max = VIDEO_CHECK_LIMITS.maxSheetMb * 1024 * 1024;
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const c of body) {
+      size += (c as Buffer).length;
+      if (size > max)
+        throw bad(
+          'VISUAL_FRAMES_INVALID',
+          `Bảng khung hình lớn hơn ${VIDEO_CHECK_LIMITS.maxSheetMb} MB`,
+        );
+      chunks.push(c as Buffer);
+    }
+    const sheet = Buffer.concat(chunks);
+    const info = mediaInfo(sheet.subarray(0, 64 * 1024), 'image/jpeg');
+    if (
+      sheet.length < 4 ||
+      sheet[0] !== 0xff ||
+      sheet[1] !== 0xd8 ||
+      !info?.width ||
+      !info.height ||
+      Math.min(info.width, info.height) < VIDEO_CHECK_LIMITS.minSidePx
+    )
+      throw bad('VISUAL_FRAMES_INVALID', 'Bảng khung hình gửi lên không phải ảnh JPEG dùng được');
+    const images = [
+      await read(this.content.assetFile(ctx, prepared.source.id), prepared.source.mime),
+      { mime: 'image/jpeg', data: sheet.toString('base64') },
+    ];
+    return this.compare(
+      ctx,
+      itemId,
+      prepared,
+      [
+        { role: 'system', content: VISUAL_VIDEO_RULES },
+        { role: 'user', content: visualVideoPrompt(prepared.note, times), images },
+      ],
+      {
+        frames: times,
+        framesFrom: 'browser',
+        sheetSha256: createHash('sha256').update(sheet).digest('hex'),
+      },
+    );
+  }
+
+  private prepare(ctx: Ctx, itemId: string, kind: 'image' | 'video') {
+    return this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
       const { item, version } = await this.content.itemWithVersion(tx, ctx, itemId);
       if (item.status === 'archived')
@@ -63,9 +137,12 @@ export class ContentVisualCheckService {
           code: 'CONTENT_STATE',
           message: 'Thành phẩm đã được lưu trữ',
         });
-      if (item.kind !== 'image' || !version?.storageKey || !SENDABLE.has(version.mime ?? ''))
+      if (kind === 'video') {
+        if (item.kind !== 'video' || !version?.storageKey || !version.mime?.startsWith('video/'))
+          throw bad('VISUAL_NOT_VIDEO', 'Thành phẩm này không phải video có tệp');
+      } else if (item.kind !== 'image' || !version?.storageKey || !SENDABLE.has(version.mime ?? ''))
         throw bad('VISUAL_NOT_IMAGE', 'Chỉ so được thành phẩm là ảnh PNG, JPEG hoặc WebP');
-      if ((version.sizeBytes ?? 0) > MAX_BYTES)
+      if (kind === 'image' && (version.sizeBytes ?? 0) > MAX_BYTES)
         throw bad(
           'VISUAL_TOO_LARGE',
           `Ảnh lớn hơn ${VISUAL_CHECK_LIMITS.maxImageMb} MB nên không gửi cho AI được`,
@@ -109,23 +186,16 @@ export class ContentVisualCheckService {
         candidates,
       };
     });
+  }
 
-    const read = async (
-      file: Promise<{ stream: NodeJS.ReadableStream }>,
-      mime: string,
-    ): Promise<ChatImage> => {
-      const chunks: Buffer[] = [];
-      for await (const c of (await file).stream) chunks.push(c as Buffer);
-      return { mime, data: Buffer.concat(chunks).toString('base64') };
-    };
-    const images = [
-      await read(this.content.assetFile(ctx, prepared.source.id), prepared.source.mime),
-      await read(this.content.versionFile(ctx, itemId, prepared.version), prepared.mime),
-    ];
-    const messages: ChatTurn[] = [
-      { role: 'system', content: VISUAL_CHECK_RULES },
-      { role: 'user', content: visualCheckPrompt(prepared.note), images },
-    ];
+  /** Asks the AI, records the call, and keeps what it found for that version of the item. */
+  private async compare(
+    ctx: Ctx,
+    itemId: string,
+    prepared: Awaited<ReturnType<ContentVisualCheckService['prepare']>>,
+    messages: ChatTurn[],
+    more: Record<string, unknown> = {},
+  ): Promise<ItemDetailResponse> {
     const abort = new AbortController();
     const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
     const timer = setTimeout(() => abort.abort(), VISUAL_CHECK_LIMITS.timeoutSec * 1000);
@@ -207,6 +277,7 @@ export class ContentVisualCheckService {
           providerId: routed.provider?.id ?? null,
           model: routed.model,
           costUsd: routed.costUsd,
+          ...more,
         },
         ip: ctx.ip,
       });
@@ -219,11 +290,20 @@ export class ContentVisualCheckService {
       throw new HttpException(
         {
           code: routed.status === 'complete' ? 'VISUAL_AI_UNREADABLE' : 'VISUAL_AI_FAILED',
-          message: `AI chưa so được ảnh: ${problem}`,
+          message: `AI chưa so được: ${problem}`,
         },
         502,
       );
     }
     return this.content.getItem(ctx, itemId);
   }
+}
+
+async function read(
+  file: Promise<{ stream: NodeJS.ReadableStream }>,
+  mime: string,
+): Promise<ChatImage> {
+  const chunks: Buffer[] = [];
+  for await (const c of (await file).stream) chunks.push(c as Buffer);
+  return { mime, data: Buffer.concat(chunks).toString('base64') };
 }

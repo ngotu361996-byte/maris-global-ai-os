@@ -1023,7 +1023,8 @@ export class ContentService {
 
   /** What an AI found comparing the current version with its source image, when it was asked. */
   private async visualRow(tx: Tx, item: ItemRow): Promise<VisualRow | undefined> {
-    if (item.kind !== 'image' || item.currentVersion < 1) return undefined;
+    if ((item.kind !== 'image' && item.kind !== 'video') || item.currentVersion < 1)
+      return undefined;
     const [row] = await tx
       .select()
       .from(contentVisualChecks)
