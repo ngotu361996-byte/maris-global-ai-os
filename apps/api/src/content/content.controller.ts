@@ -46,6 +46,7 @@ import {
   imageEraseSchema,
   type ImageEraseInput,
   imageRelightSchema,
+  videoCheckTimesSchema,
   videoGenSchema,
   type VideoGenInput,
   type VideoGenResponse,
@@ -151,6 +152,8 @@ import { ContentImageEditService } from './content-image-edit.service';
 import { ContentVoiceService } from './content-voice.service';
 import { EditPlansService } from './edit-plans.service';
 import { SubtitlesService } from './subtitles.service';
+
+const videoCheckQuery = z.object({ times: videoCheckTimesSchema }).strict();
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -487,6 +490,25 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ItemDetailResponse> {
     return this.visual.check(ctxOf(user, tenant, req), id);
+  }
+
+  /**
+   * The same for a video item (Sprint 78): the body is one JPEG sheet of frames of the video, taken
+   * by the reviewer's browser; `times` says the moment of each frame.
+   */
+  @Post('items/:id/visual-check-video')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-visual-check', limit: 20, windowSec: 60, by: 'ip' })
+  visualCheckVideo(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(videoCheckQuery)) q: z.infer<typeof videoCheckQuery>,
+    @Req() req: Request,
+  ): Promise<ItemDetailResponse> {
+    uploadName(req);
+    return this.visual.checkVideo(ctxOf(user, tenant, req), id, q.times, req);
   }
 
   @Post('items/:id/submit')

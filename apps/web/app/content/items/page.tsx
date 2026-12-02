@@ -23,6 +23,7 @@ import {
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
+import { frameSheet } from '@/lib/video-frames';
 import { useMe } from '@/lib/useMe';
 import { AiWriter } from './AiWriter';
 import { MetaPublish } from './MetaPublish';
@@ -242,6 +243,30 @@ function ItemsPage() {
     } catch (err) {
       fail(err);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  /** This browser takes a few frames of the video; the AI compares them with the source image. */
+  async function checkVideo() {
+    if (!detail) return;
+    setBusy(true);
+    let url = '';
+    try {
+      const base = `/content/items/${detail.id}`;
+      url = await fileUrl(`${base}/versions/${detail.currentVersion}/file?inline=1`);
+      const { file, times } = await frameSheet(url);
+      done(
+        await uploadTo<ItemDetailResponse>(
+          `${base}/visual-check-video?times=${times.join(',')}`,
+          file,
+        ),
+        `AI đã so ${times.length} khung hình của video với ảnh gốc.`,
+      );
+    } catch (err) {
+      fail(err);
+    } finally {
+      if (url) URL.revokeObjectURL(url);
       setBusy(false);
     }
   }
@@ -567,7 +592,11 @@ function ItemsPage() {
             <VisualCheck
               detail={detail}
               busy={busy}
-              onRun={() => act('visual-check', undefined, 'AI đã so xong với ảnh gốc.')}
+              onRun={() =>
+                detail.kind === 'video'
+                  ? void checkVideo()
+                  : void act('visual-check', undefined, 'AI đã so xong với ảnh gốc.')
+              }
             />
           )}
           {(detail.status === 'approved' || detail.status === 'published') && (
