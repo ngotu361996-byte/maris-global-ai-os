@@ -39,5 +39,25 @@ if (-not $key) { throw 'no uninstall entry under HKCU' }
 $p = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "uninstall exited with $($p.ExitCode)" }
 for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
-if (Test-Path $exe) { throw 'uninstall left maris-desktop.exe behind' }
+if (Test-Path $exe) {
+  # This check has failed now and then on CI and passed on a re-run. Say what is still there and
+  # what holds it, so the cause can be found; the check itself is unchanged.
+  Write-Host "Left in ${dir}:"
+  Get-ChildItem $dir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName) ($($_.Length) bytes)" }
+  Write-Host 'Processes that may hold it:'
+  Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'maris-desktop*' -or $_.Name -like 'Un_*' -or $_.Name -like 'uninstall*' -or $_.Name -like 'msedgewebview2*' } |
+    ForEach-Object { Write-Host "  $($_.Name) pid $($_.Id) started $($_.StartTime) path $($_.Path)" }
+  try {
+    $f = [System.IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
+    $f.Close()
+    Write-Host 'maris-desktop.exe is not locked: the uninstaller did not try to delete it, or stopped early'
+  } catch {
+    Write-Host "maris-desktop.exe is locked: $($_.Exception.Message)"
+  }
+  $still = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' |
+    Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'MARIS Desktop Pro' }
+  Write-Host "Uninstall entry still under HKCU: $([bool]$still)"
+  throw 'uninstall left maris-desktop.exe behind'
+}
 Write-Host 'MARIS Desktop Pro installer ok'
