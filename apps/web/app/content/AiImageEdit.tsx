@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  IMAGE_BACKGROUND_LIMITS,
   IMAGE_EDIT_LIMITS,
   IMAGE_EDIT_MODEL_LABEL,
   IMAGE_EDIT_MODELS,
@@ -29,12 +30,13 @@ import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 import { RegionPicker } from './RegionPicker';
 
-type Mode = 'edit' | 'translate' | 'erase' | 'relight';
+type Mode = 'edit' | 'translate' | 'erase' | 'relight' | 'background';
 const PATH: Record<Mode, string> = {
   edit: 'ai-edit',
   translate: 'ai-translate',
   erase: 'ai-erase',
   relight: 'ai-relight',
+  background: 'ai-background',
 };
 
 /**
@@ -58,6 +60,13 @@ export function AiImageEdit({
   // Rectangles marked on the image, and what is in them (Sprint 74).
   const [regions, setRegions] = useState<ImageRegion[]>([]);
   const [what, setWhat] = useState('');
+  // The rectangle around the product, and the scene to draw around it (Sprint 79).
+  const [kept, setKept] = useState<ImageRegion[]>([]);
+  const [scene, setScene] = useState('');
+  const keptShare = kept[0] ? kept[0].w * kept[0].h : 0;
+  const keptBad =
+    kept.length > 0 &&
+    (keptShare < IMAGE_BACKGROUND_LIMITS.minKeep || keptShare > IMAGE_BACKGROUND_LIMITS.maxKeep);
   const [language, setLanguage] = useState<SubtitleLanguage>('en');
   const [keep, setKeep] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -88,7 +97,9 @@ export function AiImageEdit({
               ? { regions, what, model, quality }
               : mode === 'relight'
                 ? { light, from: lightFrom, model, quality, size }
-                : { prompt, model, quality, size },
+                : mode === 'background'
+                  ? { keep: kept[0], scene, model, quality }
+                  : { prompt, model, quality, size },
         ),
       });
       setLast(r);
@@ -103,7 +114,7 @@ export function AiImageEdit({
   return (
     <section className="mb-4 rounded-md border border-line p-3 text-sm">
       <h3 className="mb-2 font-semibold">
-        AI sửa ảnh, dịch chữ, xóa vật thừa, chỉnh ánh sáng (trả tiền theo lần)
+        AI sửa ảnh, vẽ nền mới, dịch chữ, xóa vật thừa, chỉnh ánh sáng (trả tiền theo lần)
       </h3>
       {blocked ? (
         <p className="text-muted">{blocked}</p>
@@ -127,6 +138,7 @@ export function AiImageEdit({
               }}
             >
               <option value="edit">Sửa theo lời mô tả</option>
+              <option value="background">Vẽ nền mới quanh sản phẩm</option>
               <option value="translate">Dịch chữ trong ảnh sang ngôn ngữ khác</option>
               <option value="erase">Xóa vật thừa trong vùng khoanh</option>
               <option value="relight">Chỉnh ánh sáng cho sản phẩm</option>
@@ -145,6 +157,37 @@ export function AiImageEdit({
                   placeholder="Ví dụ: dây điện, nhãn giá cũ"
                 />
               </label>
+            </>
+          ) : mode === 'background' ? (
+            <>
+              <RegionPicker
+                asset={asset}
+                regions={kept}
+                onChange={setKept}
+                max={1}
+                keep
+                hint="Kéo chuột trên ảnh để khoanh một khung ôm sát sản phẩm. Bên trong khung được giữ nguyên, AI vẽ nền mới ở phần còn lại của ảnh."
+              />
+              {keptBad && (
+                <p className="text-red-600">
+                  Khung giữ lại quá nhỏ hoặc phủ gần hết ảnh: hãy khoanh lại cho ôm sát sản phẩm.
+                </p>
+              )}
+              <label className="grid gap-1">
+                Cảnh nền cần vẽ
+                <textarea
+                  className={inputCls}
+                  rows={2}
+                  maxLength={IMAGE_BACKGROUND_LIMITS.sceneMax}
+                  value={scene}
+                  onChange={(e) => setScene(e.target.value)}
+                  placeholder="Ví dụ: mặt hồ lúc bình minh, nước phẳng, có sương nhẹ"
+                />
+              </label>
+              <p className="text-muted">
+                Phần nền cũ còn sót trong khung vẫn được giữ, nên khoanh càng sát càng đẹp. AI có
+                thể vẫn đổi nhẹ mép sản phẩm: hãy bấm “Cho AI so với ảnh gốc” ở thành phẩm.
+              </p>
             </>
           ) : mode === 'relight' ? (
             <div className="grid gap-2 sm:grid-cols-2">
@@ -250,8 +293,8 @@ export function AiImageEdit({
               Cỡ ảnh mới
               <select
                 className={inputCls}
-                disabled={mode === 'erase'}
-                value={mode === 'erase' ? 'auto' : size}
+                disabled={mode === 'erase' || mode === 'background'}
+                value={mode === 'erase' || mode === 'background' ? 'auto' : size}
                 onChange={(e) => setSize(e.target.value as ImageEditSize)}
               >
                 {IMAGE_EDIT_SIZES.map((x) => (
@@ -269,7 +312,11 @@ export function AiImageEdit({
               disabled={
                 busy ||
                 (mode === 'edit' && prompt.trim().length < 3) ||
-                (mode === 'erase' && regions.length === 0)
+                (mode === 'erase' && regions.length === 0) ||
+                (mode === 'background' &&
+                  (kept.length === 0 ||
+                    keptBad ||
+                    scene.trim().length < IMAGE_BACKGROUND_LIMITS.sceneMin))
               }
               onClick={run}
             >
@@ -281,7 +328,9 @@ export function AiImageEdit({
                     ? 'Cho AI dịch chữ (tốn tiền)'
                     : mode === 'relight'
                       ? 'Cho AI chỉnh ánh sáng (tốn tiền)'
-                      : 'Cho AI vẽ lại (tốn tiền)'}
+                      : mode === 'background'
+                        ? 'Cho AI vẽ nền mới (tốn tiền)'
+                        : 'Cho AI vẽ lại (tốn tiền)'}
             </button>
             {last && (
               <span className="text-muted">

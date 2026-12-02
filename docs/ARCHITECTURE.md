@@ -469,6 +469,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   mọi nơi, trong suốt trong các hình chữ nhật người dùng khoanh, để AI chỉ vẽ lại ở đó. Thẻ `ai-erased`.
 - AI chỉnh ánh sáng (Sprint 75): `POST content/assets/:id/ai-relight` dùng chung lần gọi đó, lời gửi do hệ thống viết từ kiểu
   ánh sáng và hướng sáng người dùng chọn (`imageRelightPrompt`), không nhận lời mô tả tự do. Thẻ `ai-relit`.
+- AI vẽ nền mới (Sprint 79): `POST content/assets/:id/ai-background` dùng chung lần gọi đó với mặt nạ đảo ngược
+  (`maskPng(..., 'outside')`: đóng trong khung ôm sản phẩm, mở bên ngoài) và lời gửi `imageBackgroundPrompt`. Thẻ `ai-background`.
 - AI so với ảnh gốc (Sprint 76, `qa.visual`): `POST content/items/:id/visual-check` (`ContentVisualCheckService`) gửi ảnh nguồn
   và ảnh thành phẩm cho AI qua bộ định tuyến, đọc câu trả lời bằng `parseVisualCheck` rồi lưu vào `content.visual_checks`
   theo phiên bản cùng audit. Khác biệt chỉ là cảnh báo `VISUAL_*` trong Kiểm định tự động (`withVisualFindings`), không chặn duyệt.

@@ -638,3 +638,48 @@ export function parseVisualCheck(answer: string): {
   if (verdict === 'same' && findings.length) verdict = 'minor';
   return { verdict, findings, summary: tidy(o.summary, VISUAL_CHECK_LIMITS.summaryMax) };
 }
+
+/**
+ * A new background drawn by AI (Sprint 79, skill img.replace_bg by description): a person marks
+ * one rectangle around the product and describes the scene. A mask keeps the rectangle and opens
+ * everything else, so the AI is told to draw only around the product.
+ */
+export const IMAGE_BACKGROUND_TAG = 'ai-background';
+export const IMAGE_BACKGROUND_LIMITS = {
+  sceneMin: 3,
+  sceneMax: 500,
+  /** The kept rectangle covers at least and at most this share of the image. */
+  minKeep: 0.02,
+  maxKeep: 0.9,
+} as const;
+export const imageBackgroundSchema = z
+  .object({
+    /** The rectangle around the product: what is inside stays as it is. */
+    keep: imageRegionSchema.refine(
+      (r) =>
+        r.w * r.h >= IMAGE_BACKGROUND_LIMITS.minKeep && r.w * r.h <= IMAGE_BACKGROUND_LIMITS.maxKeep,
+      'Vùng giữ lại phải ôm sản phẩm: không quá nhỏ và không phủ gần hết ảnh',
+    ),
+    /** The scene to draw around the product, in the person's words. */
+    scene: z
+      .string()
+      .trim()
+      .min(IMAGE_BACKGROUND_LIMITS.sceneMin, 'Hãy tả cảnh nền cần vẽ')
+      .max(IMAGE_BACKGROUND_LIMITS.sceneMax),
+    model: z.enum(IMAGE_EDIT_MODELS).default('gpt-image-2.6-sunburst'),
+    quality: z.enum(IMAGE_EDIT_QUALITIES).default('medium'),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    folderId: z.uuid().nullable().default(null),
+  })
+  .strict();
+export type ImageBackgroundInput = z.input<typeof imageBackgroundSchema>;
+/** What the AI is told when it draws a new background around the kept rectangle. */
+export function imageBackgroundPrompt(scene: string): string {
+  return [
+    `Replace the background of this product photo. New scene: ${scene}.`,
+    'The mask protects the product: do not change anything inside the protected area. The product keeps its exact shape, size, position, colours, text, labels and logos.',
+    'Draw the new scene only in the open area around it, and remove what is left of the old background there, so the product sits naturally in the new scene.',
+    'Match the direction and colour of the light to the product, and add a soft, natural contact shadow under it.',
+    'Do not add text, logos, watermarks, people or other products.',
+  ].join(' ');
+}

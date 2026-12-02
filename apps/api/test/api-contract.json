@@ -165,6 +165,7 @@
   "POST content/assets/:id/edit-plans/variants content.manage",
   "GET content/assets/:id/file content.read",
   "POST content/assets/:id/ai-edit content.generate",
+  "POST content/assets/:id/ai-background content.generate",
   "POST content/assets/:id/ai-erase content.generate",
   "POST content/assets/:id/ai-relight content.generate",
   "POST content/assets/:id/ai-translate content.generate",

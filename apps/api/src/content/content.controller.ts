@@ -44,6 +44,8 @@ import {
   voiceoverSchema,
   imageEditSchema,
   imageEraseSchema,
+  imageBackgroundSchema,
+  type ImageBackgroundInput,
   type ImageEraseInput,
   imageRelightSchema,
   videoCheckTimesSchema,
@@ -688,6 +690,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ImageRelightResponse> {
     return this.imageEdits.relight(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A cloud AI draws a new background around the product of an image (Sprint 79); it costs money. */
+  @Post('assets/:id/ai-background')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-image-background', limit: 20, windowSec: 60, by: 'ip' })
+  imageBackground(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(imageBackgroundSchema)) body: ImageBackgroundInput,
+    @Req() req: Request,
+  ): Promise<ImageEditResponse> {
+    return this.imageEdits.background(ctxOf(user, tenant, req), id, body);
   }
 
   // ---------------------------------------------------------------- image and video processing

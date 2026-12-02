@@ -15,10 +15,19 @@ export function RegionPicker({
   asset,
   regions,
   onChange,
+  max = IMAGE_ERASE_LIMITS.maxRegions,
+  hint,
+  keep = false,
 }: {
   asset: AssetResponse;
   regions: ImageRegion[];
   onChange: (r: ImageRegion[]) => void;
+  /** How many rectangles may be marked. */
+  max?: number;
+  /** Said above the image in place of the words about erasing. */
+  hint?: string;
+  /** The rectangles mark what is kept (green), not what is redrawn (red). */
+  keep?: boolean;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
@@ -40,7 +49,7 @@ export function RegionPicker({
     const r = box.current!.getBoundingClientRect();
     return { x: clamp((e.clientX - r.left) / r.width), y: clamp((e.clientY - r.top) / r.height) };
   };
-  const full = regions.length >= IMAGE_ERASE_LIMITS.maxRegions;
+  const full = regions.length >= max;
   const shown = drag
     ? {
         x: Math.min(drag.x0, drag.x1),
@@ -60,8 +69,8 @@ export function RegionPicker({
   return (
     <div className="grid gap-2">
       <p className="text-muted">
-        Kéo chuột trên ảnh để khoanh sát vật cần xóa (tối đa {IMAGE_ERASE_LIMITS.maxRegions} vùng).
-        AI chỉ vẽ lại bên trong các vùng khoanh.
+        {hint ??
+          `Kéo chuột trên ảnh để khoanh sát vật cần xóa (tối đa ${max} vùng). AI chỉ vẽ lại bên trong các vùng khoanh.`}
       </p>
       <div
         ref={box}
@@ -103,10 +112,12 @@ export function RegionPicker({
         {regions.map((r, i) => (
           <div
             key={i}
-            className="pointer-events-none absolute border-2 border-red-500 bg-red-500/25 text-xs font-semibold text-white"
+            className={`pointer-events-none absolute border-2 text-xs font-semibold text-white ${keep ? 'border-green-500 bg-green-500/15' : 'border-red-500 bg-red-500/25'}`}
             style={style(r)}
           >
-            <span className="bg-red-600 px-1">{i + 1}</span>
+            <span className={`px-1 ${keep ? 'bg-green-700' : 'bg-red-600'}`}>
+              {keep ? 'Giữ nguyên' : i + 1}
+            </span>
           </div>
         ))}
         {shown && (
@@ -125,7 +136,7 @@ export function RegionPicker({
               className="rounded border border-line px-2 py-1 text-xs"
               onClick={() => onChange(regions.filter((__, j) => j !== i))}
             >
-              Bỏ vùng {i + 1}
+              {keep ? 'Khoanh lại' : `Bỏ vùng ${i + 1}`}
             </button>
           ))}
         </div>
