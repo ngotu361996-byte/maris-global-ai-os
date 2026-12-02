@@ -88,10 +88,12 @@ export class ContentVisualCheckService {
       const candidates = await this.governor.filter(
         tx,
         ctx.tenantId,
+        // A model marked "vision" in the Model Registry is preferred to the provider's default
+        // model: small models miss small marks.
         applyRegistry(
           orderCandidates(rows, null, null),
           await this.models.rows(tx, ctx.tenantId),
-          undefined,
+          'vision',
         ),
       );
       if (!candidates.length)

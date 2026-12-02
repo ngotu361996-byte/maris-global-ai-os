@@ -218,6 +218,31 @@ describe('Sprint 76 (e2e): an AI compares an image item with its source', () => 
     expect(odd.qa.checks.at(-1)).toMatchObject({ code: 'VISUAL_ARTIFACT', level: 'warning' });
   });
 
+  it('prefers a model the Model Registry marks as reading images', async () => {
+    const [prov] = await db`SELECT id FROM ai.providers WHERE tenant_id = ${tenantId}`;
+    await http
+      .post('/api/v1/ai/models')
+      .set(as())
+      .send({ providerId: prov!.id, model: 'A-coder', capabilities: ['coding'] })
+      .expect(201);
+    fake.reply = () =>
+      JSON.stringify({
+        verdict: 'same',
+        findings: [{ kind: 'artifact', note: 'Tay có sáu ngón.' }],
+      });
+    await check(ownItem.id).expect(201);
+    expect(fake.requests.at(-1)!.body.model).toBe('A-model');
+    await http
+      .post('/api/v1/ai/models')
+      .set(as())
+      .send({ providerId: prov!.id, model: 'A-vision', capabilities: ['vision', 'chat'] })
+      .expect(201);
+    const r = (await check(ownItem.id).expect(201)).body;
+    expect(fake.requests.at(-1)!.body.model).toBe('A-vision');
+    expect(r.visualCheck.model).toBe('A-vision');
+    expect((await calls()).at(-1)).toMatchObject({ model: 'A-vision', outcome: 'ok' });
+  });
+
   it('keeps the earlier findings when the AI answers nonsense or fails', async () => {
     fake.reply = () => 'Tôi không xem được ảnh.';
     expect((await check(ownItem.id).expect(502)).body.error.code).toBe('VISUAL_AI_UNREADABLE');
