@@ -207,6 +207,7 @@
   "POST content/items/:id/versions content.manage",
   "GET content/items/:id/versions/:version/file content.read",
   "POST content/items/:id/versions/upload content.manage",
+  "POST content/items/:id/visual-check content.generate",
   "POST content/items/:id/voiceover content.generate",
   "POST content/media-jobs/:id/cancel content.manage",
   "DELETE content/subtitles/:id content.manage",

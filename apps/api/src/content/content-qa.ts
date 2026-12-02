@@ -5,6 +5,8 @@ import {
   type Platform,
   type QaCheck,
   type QaReport,
+  VISUAL_FINDING_LABEL,
+  type VisualFinding,
 } from '@maris/contracts';
 
 export interface QaInput {
@@ -205,4 +207,22 @@ function fileChecks(input: QaInput): QaCheck[] {
     }
   }
   return out;
+}
+
+/**
+ * Adds what an AI found comparing the image with its source (Sprint 76). Every finding is a
+ * warning, never an error: the AI can be wrong, so it does not stop a person sending the item on.
+ */
+export function withVisualFindings(report: QaReport, findings: readonly VisualFinding[]): QaReport {
+  if (!findings.length) return report;
+  const checks = [
+    ...report.checks,
+    ...findings.map((f) =>
+      warn(
+        `VISUAL_${f.kind.toUpperCase()}`,
+        `AI so với ảnh gốc – ${VISUAL_FINDING_LABEL[f.kind]}: ${f.note}`,
+      ),
+    ),
+  ];
+  return { ...report, status: report.status === 'fail' ? 'fail' : 'warning', checks };
 }

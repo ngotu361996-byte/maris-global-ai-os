@@ -140,6 +140,7 @@ import { ContentAssembleService } from './content-assemble.service';
 import { ContentLocalizeService } from './content-localize.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentScenesService } from './content-scenes.service';
+import { ContentVisualCheckService } from './content-visual-check.service';
 import { ContentService } from './content.service';
 import { ContentImageEditService } from './content-image-edit.service';
 import { ContentVoiceService } from './content-voice.service';
@@ -207,6 +208,7 @@ export class ContentController {
     private readonly plans: EditPlansService,
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
+    private readonly visual: ContentVisualCheckService,
     private readonly localize: ContentLocalizeService,
     private readonly assembler: ContentAssembleService,
   ) {}
@@ -465,6 +467,20 @@ export class ContentController {
       await this.content.versionFile(ctxOf(user, tenant, req), id, version),
       q.inline === '1',
     );
+  }
+
+  /** An AI compares an image item with the image it was made from (Sprint 76); it costs a little. */
+  @Post('items/:id/visual-check')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-visual-check', limit: 20, windowSec: 60, by: 'ip' })
+  visualCheck(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<ItemDetailResponse> {
+    return this.visual.check(ctxOf(user, tenant, req), id);
   }
 
   @Post('items/:id/submit')
