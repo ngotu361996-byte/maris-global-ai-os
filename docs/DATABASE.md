@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 120 bảng trong 20 schema, sau 47 migration.
+Có 120 bảng trong 20 schema, sau 48 migration.
 
 ## ads
 
@@ -66,7 +66,7 @@ Có 120 bảng trong 20 schema, sau 47 migration.
 | `media_outputs` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, job_id uuid NOT NULL, preset text NOT NULL, item_id uuid NOT NULL, created_at timestamp with time zone NOT NULL |
 | `scene_notes` | bật, ép buộc | job_id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, scenes jsonb NOT NULL, summary text NOT NULL, provider_id uuid, model text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 | `subtitles` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, title text NOT NULL, language text, source text NOT NULL, from_id uuid, status text NOT NULL, cues jsonb NOT NULL, revision integer NOT NULL, job_id uuid, task_id uuid, detected_language text, error_message text, created_by uuid NOT NULL, updated_by uuid, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
-| `video_generations` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, model text NOT NULL, resolution text NOT NULL, duration_sec integer NOT NULL, prompt text NOT NULL, title text, folder_id uuid, status text NOT NULL, provider_task text NOT NULL, message text, item_id uuid, cost_usd numeric, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
+| `video_generations` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, asset_id uuid NOT NULL, model text NOT NULL, resolution text NOT NULL, duration_sec integer NOT NULL, prompt text NOT NULL, title text, folder_id uuid, status text NOT NULL, provider_task text NOT NULL, message text, item_id uuid, cost_usd numeric, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, end_asset_id uuid |
 | `visual_checks` | bật, ép buộc | item_id uuid NOT NULL, version integer NOT NULL, tenant_id uuid NOT NULL, source_asset_id uuid NOT NULL, verdict text NOT NULL, findings jsonb NOT NULL, summary text NOT NULL, provider_id uuid, model text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL |
 
 ## crm

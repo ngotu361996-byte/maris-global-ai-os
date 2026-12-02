@@ -34,6 +34,7 @@ import { usableImage } from './content-media.service';
 import { ContentService } from './content.service';
 
 const { contentVideoGenerations, secrets } = schema;
+type AssetRow = typeof schema.contentAssets.$inferSelect;
 type Row = typeof contentVideoGenerations.$inferSelect;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
 const SENDABLE = new Set(['image/png', 'image/jpeg']);
@@ -91,14 +92,11 @@ export class ContentVideoGenService {
     const plan = await this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
       const asset = await this.content.assetIn(tx, ctx, assetId);
-      usableImage(asset, 'Ảnh gốc');
-      if (!SENDABLE.has(asset.mime ?? ''))
-        throw bad('VIDEO_GEN_FORMAT', 'Kling chỉ nhận ảnh PNG hoặc JPEG');
-      if ((asset.sizeBytes ?? 0) > VIDEO_GEN_LIMITS.maxInputMb * 1024 * 1024)
-        throw bad(
-          'VIDEO_GEN_TOO_LARGE',
-          `Ảnh lớn hơn ${VIDEO_GEN_LIMITS.maxInputMb} MB, hãy thu nhỏ trước`,
-        );
+      sendable(asset, 'Ảnh gốc');
+      if (body.endAssetId === assetId)
+        throw bad('VIDEO_GEN_SAME_IMAGE', 'Ảnh kết thúc phải là một ảnh khác ảnh bắt đầu');
+      const end = body.endAssetId ? await this.content.assetIn(tx, ctx, body.endAssetId) : null;
+      if (end) sendable(end, 'Ảnh kết thúc');
       if (body.folderId) await this.content.folderIn(tx, ctx, body.folderId, 'output');
       const apiKey = await this.key(tx, ctx);
       if (!apiKey)
@@ -106,26 +104,11 @@ export class ContentVideoGenService {
           'VIDEO_GEN_NO_KEY',
           `Chưa có API key của Kling. Vào Secret Vault, thêm secret tên “${KLING_SECRET_NAME}” với API key lấy từ trang Kling.`,
         );
-      return { asset, apiKey };
+      return { asset, end, apiKey };
     });
 
-    const source = await this.content.assetFile(ctx, assetId);
-    const chunks: Buffer[] = [];
-    for await (const c of source.stream) chunks.push(c as Buffer);
-    const image = Buffer.concat(chunks);
-    const info = mediaInfo(image.subarray(0, 64 * 1024), plan.asset.mime ?? '');
-    if (!info?.width || !info.height)
-      throw bad('VIDEO_GEN_NO_SIZE', 'Không đọc được kích thước ảnh');
-    const aspect = info.width / info.height;
-    if (
-      Math.min(info.width, info.height) < VIDEO_GEN_LIMITS.minSidePx ||
-      aspect < VIDEO_GEN_LIMITS.minAspect ||
-      aspect > VIDEO_GEN_LIMITS.maxAspect
-    )
-      throw bad(
-        'VIDEO_GEN_IMAGE_SHAPE',
-        `Kling cần ảnh mỗi cạnh từ ${VIDEO_GEN_LIMITS.minSidePx} px và tỉ lệ từ 2:5 đến 5:2 (ảnh này ${info.width}×${info.height})`,
-      );
+    const image = await this.frame(ctx, plan.asset, 'Ảnh gốc');
+    const last = plan.end ? await this.frame(ctx, plan.end, 'Ảnh kết thúc') : null;
 
     const id = uuidv7();
     let task: KlingTask;
@@ -134,6 +117,8 @@ export class ContentVideoGenService {
         contents: [
           { type: 'prompt', text: body.prompt },
           { type: 'first_frame', url: image.toString('base64') },
+          // Kling: the frames go in the order they are shown.
+          ...(last ? [{ type: 'last_frame', url: last.toString('base64') }] : []),
         ],
         settings: { resolution: body.resolution, duration: body.durationSec },
         options: { external_task_id: id, watermark_info: { enabled: false } },
@@ -159,6 +144,7 @@ export class ContentVideoGenService {
           id,
           tenantId: ctx.tenantId,
           assetId,
+          endAssetId: plan.end?.id ?? null,
           model: body.model,
           resolution: body.resolution,
           durationSec: body.durationSec,
@@ -183,6 +169,7 @@ export class ContentVideoGenService {
           resolution: body.resolution,
           durationSec: body.durationSec,
           prompt: body.prompt,
+          ...(plan.end ? { endAssetId: plan.end.id } : {}),
           providerTask: row!.providerTask,
           estimateUsd: videoGenCostUsd(body.model, body.resolution, body.durationSec),
         },
@@ -258,6 +245,7 @@ export class ContentVideoGenService {
     try {
       return await this.finish(ctx, id, async (tx, row) => {
         const asset = await this.content.assetIn(tx, ctx, row.assetId);
+        const end = row.endAssetId ? await this.content.assetIn(tx, ctx, row.endAssetId) : null;
         const title = (row.title ?? `${asset.title} · AI video`).slice(0, 200);
         let item = await this.content.createItemIn(
           tx,
@@ -271,9 +259,9 @@ export class ContentVideoGenService {
           null,
         );
         item = await this.content.addFileVersionIn(tx, ctx, item, file, {
-          sourceAssetIds: [asset.id],
+          sourceAssetIds: end ? [asset.id, end.id] : [asset.id],
           workerJobId: null,
-          note: `Video do AI làm từ ảnh “${asset.title}” (${row.model}, ${row.resolution}, ${seconds} giây). Yêu cầu: ${row.prompt}`.slice(
+          note: `Video do AI làm từ ảnh “${asset.title}”${end ? `, kết thúc ở ảnh “${end.title}”` : ''} (${row.model}, ${row.resolution}, ${seconds} giây). Yêu cầu: ${row.prompt}`.slice(
             0,
             1000,
           ),
@@ -348,6 +336,7 @@ export class ContentVideoGenService {
       metadata: {
         runId: row.id,
         assetId: row.assetId,
+        ...(row.endAssetId ? { endAssetId: row.endAssetId } : {}),
         model: row.model,
         providerTask: row.providerTask,
         costUsd: end.costUsd === null ? null : Number(end.costUsd),
@@ -357,6 +346,28 @@ export class ContentVideoGenService {
       ip: ctx.ip,
     });
     return next!;
+  }
+
+  /** The bytes of an image Kling can take: it is read and its shape checked. */
+  private async frame(ctx: Ctx, asset: AssetRow, what: string): Promise<Buffer> {
+    const source = await this.content.assetFile(ctx, asset.id);
+    const chunks: Buffer[] = [];
+    for await (const c of source.stream) chunks.push(c as Buffer);
+    const image = Buffer.concat(chunks);
+    const info = mediaInfo(image.subarray(0, 64 * 1024), asset.mime ?? '');
+    if (!info?.width || !info.height)
+      throw bad('VIDEO_GEN_NO_SIZE', `Không đọc được kích thước của ${what.toLowerCase()}`);
+    const aspect = info.width / info.height;
+    if (
+      Math.min(info.width, info.height) < VIDEO_GEN_LIMITS.minSidePx ||
+      aspect < VIDEO_GEN_LIMITS.minAspect ||
+      aspect > VIDEO_GEN_LIMITS.maxAspect
+    )
+      throw bad(
+        'VIDEO_GEN_IMAGE_SHAPE',
+        `Kling cần ảnh mỗi cạnh từ ${VIDEO_GEN_LIMITS.minSidePx} px và tỉ lệ từ 2:5 đến 5:2 (${what.toLowerCase()} này ${info.width}×${info.height})`,
+      );
+    return image;
   }
 
   private async row(tx: Tx, ctx: Ctx, id: string, lock = false): Promise<Row> {
@@ -471,6 +482,18 @@ export class ContentVideoGenService {
   }
 }
 
+/** An image of the library that may be used and that Kling takes. */
+function sendable(asset: AssetRow, what: string): void {
+  usableImage(asset, what);
+  if (!SENDABLE.has(asset.mime ?? ''))
+    throw bad('VIDEO_GEN_FORMAT', `Kling chỉ nhận ảnh PNG hoặc JPEG (${what.toLowerCase()})`);
+  if ((asset.sizeBytes ?? 0) > VIDEO_GEN_LIMITS.maxInputMb * 1024 * 1024)
+    throw bad(
+      'VIDEO_GEN_TOO_LARGE',
+      `${what} lớn hơn ${VIDEO_GEN_LIMITS.maxInputMb} MB, hãy thu nhỏ trước`,
+    );
+}
+
 class KlingError extends Error {}
 class AlreadyEnded extends Error {
   constructor(readonly row: Row) {
@@ -514,6 +537,7 @@ function toResponse(r: Row): VideoGenResponse {
   return {
     id: r.id,
     assetId: r.assetId,
+    endAssetId: r.endAssetId,
     model: r.model as VideoGenModel,
     resolution: r.resolution,
     durationSec: r.durationSec,

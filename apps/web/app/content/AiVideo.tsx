@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import {
   KLING_SECRET_NAME,
+  VIDEO_GEN_END_FRAME_MODELS,
   VIDEO_GEN_LIMITS,
   VIDEO_GEN_MODEL_LABEL,
   VIDEO_GEN_MODELS,
@@ -26,7 +27,8 @@ const usd = (n: number | null) => (n === null ? 'không rõ chi phí' : `khoản
 /**
  * A cloud AI (Kling) makes a short video from this image (Sprint 77). Each run is paid to Kling by
  * the second, so the form shows the estimate before the button. Kling needs a few minutes; the page
- * asks again by itself, and the video arrives as a draft item.
+ * asks again by itself, and the video arrives as a draft item. With Kling 4.0 a second image of the
+ * library can be given for the video to end on (Sprint 81).
  */
 export function AiVideo({
   asset,
@@ -42,6 +44,8 @@ export function AiVideo({
   const [model, setModel] = useState<VideoGenModel>('kling-4.0-flash');
   const [resolution, setResolution] = useState<VideoGenResolution>('720p');
   const [durationSec, setDurationSec] = useState<number>(VIDEO_GEN_LIMITS.defaultSec);
+  const [endAssetId, setEndAssetId] = useState('');
+  const [images, setImages] = useState<AssetResponse[]>([]);
   const [busy, setBusy] = useState(false);
   // Said here too: the page's own notices are at its top, out of sight from this form.
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -59,6 +63,24 @@ export function AiVideo({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onError is a new function each render
   }, [asset.id]);
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    // The images the video could end on: any other image Kling takes.
+    api<AssetResponse[]>('/content/assets?kind=image&limit=200')
+      .then((all) =>
+        setImages(
+          all.filter(
+            (a) =>
+              a.id !== asset.id &&
+              !a.archivedAt &&
+              a.rightsStatus !== 'restricted' &&
+              (a.file?.mime === 'image/png' || a.file?.mime === 'image/jpeg') &&
+              (a.file?.sizeBytes ?? 0) <= VIDEO_GEN_LIMITS.maxInputMb * 1024 * 1024,
+          ),
+        ),
+      )
+      .catch(() => setImages([]));
+  }, [asset.id]);
+  const endOk = VIDEO_GEN_END_FRAME_MODELS.includes(model);
 
   const put = (r: VideoGenResponse) =>
     setData((d) => (d ? { ...d, runs: d.runs.map((x) => (x.id === r.id ? r : x)) } : d));
@@ -109,7 +131,13 @@ export function AiVideo({
     try {
       const r = await api<VideoGenResponse>(`/content/assets/${asset.id}/ai-video`, {
         method: 'POST',
-        body: JSON.stringify({ prompt, model, resolution, durationSec }),
+        body: JSON.stringify({
+          prompt,
+          model,
+          resolution,
+          durationSec,
+          ...(endOk && endAssetId ? { endAssetId } : {}),
+        }),
       });
       setData((d) => (d ? { ...d, runs: [r, ...d.runs] } : d));
       say('Đã gửi cho Kling. Video thường xong sau vài phút, trang này tự kiểm tra.');
@@ -199,6 +227,27 @@ export function AiVideo({
               />
             </label>
           </div>
+          <label className="grid gap-1">
+            Ảnh kết thúc (không bắt buộc)
+            <select
+              className={inputCls}
+              value={endOk ? endAssetId : ''}
+              disabled={!endOk}
+              onChange={(e) => setEndAssetId(e.target.value)}
+            >
+              <option value="">Không có: AI tự quyết định cảnh cuối</option>
+              {images.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.title}
+                </option>
+              ))}
+            </select>
+            <span className="text-muted">
+              {endOk
+                ? 'Video sẽ bắt đầu từ ảnh này và kết thúc ở ảnh được chọn. Nên chọn ảnh cùng tỉ lệ khung với ảnh này. Giá mỗi giây không đổi.'
+                : 'Chỉ Kling 4.0 nhận ảnh kết thúc: hãy đổi “Kiểu AI” nếu cần.'}
+            </span>
+          </label>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -241,7 +290,11 @@ export function AiVideo({
                       </Link>
                     )}
                   </div>
-                  <p className="text-muted">{r.prompt}</p>
+                  <p className="text-muted">
+                    {r.prompt}
+                    {r.endAssetId &&
+                      ` · Kết thúc ở ảnh “${images.find((a) => a.id === r.endAssetId)?.title ?? 'đã chọn'}”`}
+                  </p>
                   {r.message && <p>Lý do: {r.message}</p>}
                 </li>
               ))}

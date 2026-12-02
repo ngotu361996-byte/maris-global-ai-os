@@ -1116,6 +1116,8 @@ export const contentVideoGenerations = content.table('video_generations', {
   id: uuid('id').primaryKey(),
   tenantId: uuid('tenant_id').notNull(),
   assetId: uuid('asset_id').notNull(),
+  /** The image the video should end on (Sprint 81). */
+  endAssetId: uuid('end_asset_id'),
   model: text('model').notNull(),
   resolution: text('resolution').$type<'720p' | '1080p'>().notNull(),
   durationSec: integer('duration_sec').notNull(),

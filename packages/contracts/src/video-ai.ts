@@ -10,6 +10,12 @@ export const VIDEO_GEN_MODEL_LABEL: Record<VideoGenModel, string> = {
   'kling-4.0-flash': 'Kling 4.0 Flash (nhanh, rẻ hơn, chỉ 720p)',
   'kling-4.0': 'Kling 4.0 (đẹp hơn, đắt hơn)',
 };
+/**
+ * The models that also take an image to end the video on (Sprint 81). Kling's pages (read
+ * 2026-12-02): 4.0 takes first_frame and last_frame, 4.0 Flash "supports first-frame-to-video
+ * generation only".
+ */
+export const VIDEO_GEN_END_FRAME_MODELS: readonly VideoGenModel[] = ['kling-4.0'];
 export const VIDEO_GEN_RESOLUTIONS = ['720p', '1080p'] as const;
 export type VideoGenResolution = (typeof VIDEO_GEN_RESOLUTIONS)[number];
 /**
@@ -67,11 +73,17 @@ export const videoGenSchema = z
       .default(VIDEO_GEN_LIMITS.defaultSec),
     title: z.string().trim().min(1).max(200).nullable().default(null),
     folderId: z.string().uuid().nullable().default(null),
+    /** Another image of the library the video should end on (Sprint 81). */
+    endAssetId: z.string().uuid().nullable().default(null),
   })
   .strict()
   .refine((b) => VIDEO_GEN_USD_PER_SEC[b.model][b.resolution] !== undefined, {
     message: 'Kiểu AI này không làm được độ phân giải đã chọn',
     path: ['resolution'],
+  })
+  .refine((b) => !b.endAssetId || VIDEO_GEN_END_FRAME_MODELS.includes(b.model), {
+    message: 'Kiểu AI này không nhận ảnh kết thúc, hãy chọn Kling 4.0',
+    path: ['endAssetId'],
   });
 export type VideoGenInput = z.input<typeof videoGenSchema>;
 
@@ -87,6 +99,8 @@ export const VIDEO_GEN_STATUS_LABEL: Record<VideoGenStatus, string> = {
 export interface VideoGenResponse {
   id: string;
   assetId: string;
+  /** The image the video was asked to end on, when one was given. */
+  endAssetId: string | null;
   model: VideoGenModel;
   resolution: VideoGenResolution;
   durationSec: number;

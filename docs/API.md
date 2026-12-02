@@ -229,7 +229,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assets/:id/ai-relight` | content.generate | `light?`: match_scene/studio_soft/daylight/warm_sunset/dramatic, `from?`: auto/left/right/top/front/back, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | POST | `/content/assets/:id/ai-translate` | content.generate | `language`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `keep?`: string, `model?`: gpt-image-2.6-flare/gpt-image-2.6-sunburst, `quality?`: low/medium/high, `size?`: auto/1024x1024/1024x1536/1536x1024, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
 | GET | `/content/assets/:id/ai-video` | content.read |  |
-| POST | `/content/assets/:id/ai-video` | content.generate | `prompt`: string, `model?`: kling-4.0-flash/kling-4.0, `resolution?`: 720p/1080p, `durationSec?`: integer, `title?`: string hoặc null, `folderId?`: uuid hoặc null |
+| POST | `/content/assets/:id/ai-video` | content.generate | `prompt`: string, `model?`: kling-4.0-flash/kling-4.0, `resolution?`: 720p/1080p, `durationSec?`: integer, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `endAssetId?`: uuid hoặc null |
 | GET | `/content/assets/:id/analyze` | content.read |  |
 | POST | `/content/assets/:id/analyze` | content.manage | `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assets/:id/analyze/describe` | content.generate |  |
