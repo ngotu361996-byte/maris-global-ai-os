@@ -50,6 +50,8 @@ export function LocalizeBox({
   asset,
   onReady,
   onError,
+  autoRender,
+  onAutoRender,
 }: {
   asset: AssetResponse;
   /**
@@ -61,8 +63,13 @@ export function LocalizeBox({
     subtitleId: string | null;
     voiceItemId: string | null;
     fresh: boolean;
+    /** The run ended while this page was watching it (not picked again by hand). */
+    ended?: boolean;
   }) => void;
   onError?: (e: unknown) => void;
+  /** Process the video as soon as a run ends (Sprint 90); the form around this box does it. */
+  autoRender?: boolean;
+  onAutoRender?: (on: boolean) => void;
 }) {
   const [run, setRun] = useState<LocalizationResponse | null>(null);
   const [language, setLanguage] = useState<SubtitleLanguage>('vi');
@@ -102,6 +109,7 @@ export function LocalizeBox({
         subtitleId: run.subtitleId,
         voiceItemId: run.voiceItemId,
         fresh: watched.current === run.id,
+        ended: watched.current === run.id,
       });
       watched.current = null;
     }
@@ -227,6 +235,19 @@ export function LocalizeBox({
             )}
           </>
         )}
+        {onAutoRender && (
+          <label
+            className="flex items-center gap-1"
+            title="Khi phụ đề và giọng đọc làm xong, biểu mẫu bên dưới tự được gửi đi với các lựa chọn đang có (tỉ lệ khung hình, nhạc nền, logo…). Cần để trang này mở cho tới lúc đó."
+          >
+            <input
+              type="checkbox"
+              checked={!!autoRender}
+              onChange={(e) => onAutoRender(e.target.checked)}
+            />
+            Xong thì tự xử lý video
+          </label>
+        )}
         <button type="button" className={btnGhostCls} onClick={start} disabled={busy || moving}>
           {moving ? 'Đang làm…' : run ? 'Làm lại' : 'Làm bản tự động'}
         </button>
@@ -235,7 +256,9 @@ export function LocalizeBox({
         Một lần bấm: máy Worker nghe lời nói thành phụ đề, AI dịch sang ngôn ngữ đã chọn, rồi giọng
         đọc AI đọc theo đúng thời điểm từng dòng. Phụ đề đã có được dùng lại. Dịch và lồng tiếng là
         các lần gọi AI có tính phí. Xong thì phụ đề và giọng đọc được chọn sẵn bên dưới; anh/chị
-        chọn thêm nhạc nền ở ô “Nhạc nền” nếu muốn, xem lại rồi mới bấm xử lý video.
+        chọn thêm nhạc nền ở ô “Nhạc nền” nếu muốn, xem lại rồi mới bấm xử lý video. Nếu đánh dấu
+        “Xong thì tự xử lý video”, hãy chọn trước tỉ lệ khung hình, nhạc nền và các mục khác bên
+        dưới, và để trang này mở: làm xong là video được giao cho Worker ngay.
       </p>
       {run ? (
         <div className="mt-2 text-xs">
