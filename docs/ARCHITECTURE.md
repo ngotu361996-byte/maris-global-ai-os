@@ -478,6 +478,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `mstts:express-as` khi có phong cách (`azureStyleOf`), `voiceStyleProblem` từ chối phong cách không thuộc giọng đó
 - Bản tự động (Sprint 89): `content.localizations.style` giữ phong cách đọc của lần chạy; `localizeSchema` kiểm tra phong cách
   theo giọng như khi lồng tiếng
+- Tự xử lý video sau bản tự động (Sprint 90): chỉ ở Web. `LocalizeBox` báo `ended` khi lần chạy kết thúc lúc trang đang theo dõi;
+  `VideoProcessor` chờ phụ đề và giọng đọc mới vào biểu mẫu rồi gọi `requestSubmit()`. Không có phần phía máy chủ
 - Nhạc nền trong Xử lý video (Sprint 87): `musicAssetId`, `musicVolume`, `duckMusic` của việc `media.video`; tính năng Worker
   `media.video.music`. `videoArgs` lồng nhạc sau khi đã cắt khoảng lặng, cho nhạc nhỏ lại theo giọng đọc lồng vào
 - Độ to của nhạc (Sprint 88): `musicSound` trong Worker đưa nhạc về −16 LUFS (`MUSIC_LEVEL`) rồi mới nhân âm lượng, cho cả

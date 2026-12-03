@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   IMAGE_FIT_LABEL,
   IMAGE_FITS,
@@ -92,6 +92,15 @@ export function VideoProcessor({
   const [cutFrom, setCutFrom] = useState('');
   const [cutTo, setCutTo] = useState('');
   const [busy, setBusy] = useState(false);
+  // A one-run localization may send this form itself when it ends (Sprint 90).
+  const formRef = useRef<HTMLFormElement>(null);
+  const [autoRender, setAutoRender] = useState(false);
+  const autoRef = useRef(false);
+  autoRef.current = autoRender;
+  const [pendingAuto, setPendingAuto] = useState<{
+    subtitleId: string | null;
+    voiceItemId: string | null;
+  } | null>(null);
   // The plan's step ticks its box in the form, or opens the picker of areas to cover.
   const [openCovers, setOpenCovers] = useState(0);
   const [ticked, setTicked] = useState<'stabilize' | 'reframe' | null>(null);
@@ -258,6 +267,15 @@ export function VideoProcessor({
     }
   }
 
+  // The run's subtitle and voice are in the form now: send it, once.
+  useEffect(() => {
+    if (!pendingAuto || busy) return;
+    if (pendingAuto.subtitleId && subtitleId !== pendingAuto.subtitleId) return;
+    if (pendingAuto.voiceItemId && voiceId !== pendingAuto.voiceItemId) return;
+    setPendingAuto(null);
+    formRef.current?.requestSubmit();
+  }, [pendingAuto, subtitleId, voiceId, busy]);
+
   async function cancel(id: string) {
     try {
       await api(`/content/media-jobs/${id}/cancel`, { method: 'POST', body: '{}' });
@@ -292,7 +310,7 @@ export function VideoProcessor({
       {blocked ? (
         <p className="text-sm text-muted">{blocked}</p>
       ) : (
-        <form onSubmit={submit} className="grid gap-3 text-sm">
+        <form ref={formRef} onSubmit={submit} className="grid gap-3 text-sm">
           {data && online.length === 0 && (
             <p className="rounded border border-yellow-600 p-2 text-xs text-yellow-500">
               Chưa có Worker nào đang bật nhận việc xử lý video. Việc sẽ chờ tới khi có: cài FFmpeg
@@ -441,7 +459,11 @@ export function VideoProcessor({
             <LocalizeBox
               asset={asset}
               onError={onError}
+              autoRender={autoRender}
+              onAutoRender={setAutoRender}
               onReady={(made) => {
+                if (made.ended && autoRef.current)
+                  setPendingAuto({ subtitleId: made.subtitleId, voiceItemId: made.voiceItemId });
                 // The lists are read again first, so the new subtitle and voice track are in them.
                 const pick = (now: string, id: string | null) =>
                   id && (made.fresh || !now) ? id : now;
