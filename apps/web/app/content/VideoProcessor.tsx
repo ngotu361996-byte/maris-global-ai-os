@@ -80,6 +80,10 @@ export function VideoProcessor({
   const [presets, setPresets] = useState<VideoPreset[]>(['story']);
   const [logoId, setLogoId] = useState('');
   const [voiceId, setVoiceId] = useState('');
+  const [musics, setMusics] = useState<AssetResponse[]>([]);
+  const [musicId, setMusicId] = useState('');
+  const [musicPct, setMusicPct] = useState(20);
+  const [duck, setDuck] = useState(true);
   const [cover, setCover] = useState(true);
   const [subtitles, setSubtitles] = useState<SubtitlesResponse['subtitles']>([]);
   const [subtitleId, setSubtitleId] = useState('');
@@ -117,6 +121,9 @@ export function VideoProcessor({
       .catch(() => {});
     api<AssetResponse[]>('/content/assets?kind=image&limit=200')
       .then(setLogos)
+      .catch(() => {});
+    api<AssetResponse[]>('/content/assets?kind=audio&limit=200')
+      .then(setMusics)
       .catch(() => {});
   }, [load]);
   // A voice track made from a subtitle below (“Lồng tiếng”) appears here without a reload.
@@ -167,6 +174,9 @@ export function VideoProcessor({
   const usableLogos = logos.filter(
     (l) => l.kind === 'image' && l.file && !l.archivedAt && l.rightsStatus !== 'restricted',
   );
+  const usableMusics = musics.filter(
+    (m) => m.file && !m.archivedAt && m.rightsStatus !== 'restricted',
+  );
   const usableVoices = voices.filter(
     (v) => v.currentVersion > 0 && v.status !== 'rejected' && v.status !== 'archived',
   );
@@ -199,6 +209,9 @@ export function VideoProcessor({
           voiceItemId: voiceId || null,
           voiceMix: f.get('voiceMix') ?? 'mix',
           originalVolume: Number(f.get('originalVolume') ?? 25) / 100,
+          musicAssetId: musicId || null,
+          musicVolume: musicPct / 100,
+          duckMusic: duck,
           denoise: f.get('denoise') === 'on',
           sharpen: f.get('sharpen') === 'on',
           stabilize: f.get('stabilize') === 'on',
@@ -465,6 +478,54 @@ export function VideoProcessor({
                   className={inputCls}
                 />
               </label>
+            </div>
+          )}
+          <label className="block">
+            Nhạc nền (tệp âm thanh trong kho này)
+            <select
+              className={inputCls}
+              value={musicId}
+              onChange={(e) => setMusicId(e.target.value)}
+            >
+              <option value="">Không dùng nhạc nền</option>
+              {usableMusics.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-muted">
+              {usableMusics.length === 0
+                ? 'Kho chưa có tệp nhạc nào: tải một tệp nhạc (mp3, wav, m4a) lên kho này trước, rồi mở lại video. '
+                : ''}
+              Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
+              dùng.
+            </span>
+          </label>
+          {musicId && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>
+                Âm lượng nhạc nền: {musicPct}%
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  step={5}
+                  className="mt-1 w-full"
+                  value={musicPct}
+                  onChange={(e) => setMusicPct(Number(e.target.value))}
+                />
+              </label>
+              {voice && (
+                <label className="flex items-center gap-2 self-end">
+                  <input
+                    type="checkbox"
+                    checked={duck}
+                    onChange={(e) => setDuck(e.target.checked)}
+                  />
+                  Nhạc nền tự nhỏ lại khi có giọng đọc
+                </label>
+              )}
             </div>
           )}
           <HintSpot hint={plan.mine} tools={['vid.cover_text']}>

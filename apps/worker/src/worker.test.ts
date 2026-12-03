@@ -953,6 +953,9 @@ test('subtitles: the filter scales to the frame and sits at the bottom or the to
     stabilize: false,
     color: 'none' as const,
     reframe: false,
+    musicAssetId: null,
+    musicVolume: 0.2,
+    duckMusic: true,
   };
   const probe = { durationSec: 4, width: 640, height: 360, hasAudio: false };
   const plan = videoArgs({
@@ -1048,6 +1051,9 @@ test('subtitles are printed on the video, and speech is taken as 16 kHz mono WAV
     stabilize: false,
     color: 'none' as const,
     reframe: false,
+    musicAssetId: null,
+    musicVolume: 0.2,
+    duckMusic: true,
   };
   const bottomBrightness = async (video: string, at: number) => {
     const png = execFileSync(ff.ffmpeg, [
@@ -1204,6 +1210,9 @@ test('covers hide old text printed in the video (FFmpeg)', async (t) => {
     stabilize: false,
     color: 'none' as const,
     reframe: false,
+    musicAssetId: null,
+    musicVolume: 0.2,
+    duckMusic: true,
   };
   const area = { x: 0, y: 75, w: 100, h: 25 };
   const results: Record<string, number> = {};
@@ -3120,4 +3129,142 @@ test('an edit plan draws the texts of an advert from a template, with a logo', a
   const preview = await runEditPlan(sharp, source, { ...input, preview: true }, noAi, () => {}, fetchImage);
   assert.deepEqual([preview.width, preview.height], [410, 512]);
   await assert.rejects(runEditPlan(sharp, source, input, noAi, () => {}), /logo/);
+});
+
+test('a video job with music: the music runs under the sound, lowered while the voice speaks', async () => {
+  const { videoArgs, VIDEO_FEATURES } = await import('./video').then(async (v) => ({
+    ...v,
+    VIDEO_FEATURES: (await import('./jobs')).VIDEO_FEATURES,
+  }));
+  const { workerJobInputSchemas, jobFeatures, jobInputFor } = await import('@maris/contracts');
+  const music = '00000000-0000-4000-8000-000000000002';
+  const base = { assetId: '00000000-0000-4000-8000-000000000001', presets: ['original'] };
+  const parse = (more: object) => workerJobInputSchemas['media.video'].parse({ ...base, ...more });
+  const probe = { width: 640, height: 360, durationSec: 10, hasAudio: true, fps: 25 };
+  const plan = (more: object, o: { voice?: boolean; music?: boolean; hasAudio?: boolean; parts?: { start: number; end: number }[] } = {}) => {
+    const p = videoArgs({
+      source: 'in.mp4',
+      logo: null,
+      voice: o.voice ? 'voice.mp3' : null,
+      music: o.music === false ? null : 'music.mp3',
+      out: 'o.mp4',
+      preset: 'original',
+      probe: { ...probe, hasAudio: o.hasAudio ?? true },
+      cut: { start: 0, length: 10 },
+      input: parse({ musicAssetId: music, ...more }),
+      parts: o.parts ?? null,
+    });
+    return { args: p.args, graph: p.args[p.args.indexOf('-filter_complex') + 1]! };
+  };
+  // Under the video's own sound: repeated, at its volume, cut to the length, faded out at the end.
+  const own = plan({});
+  assert.deepEqual(own.args.slice(own.args.indexOf('music.mp3') - 3, own.args.indexOf('music.mp3') + 1), ['-stream_loop', '-1', '-i', 'music.mp3']);
+  assert.ok(own.graph.includes('[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.2,atrim=0:10,afade=t=out:st=9:d=1[music]'), own.graph);
+  assert.ok(own.graph.includes('[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[spoke];[spoke][music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a]'), own.graph);
+  assert.ok(!own.graph.includes('sidechaincompress'));
+  assert.equal(own.args[own.args.lastIndexOf('-map') + 1], '[a]');
+  // A video without sound: the music is its sound.
+  const mute = plan({ musicVolume: 0.5 }, { hasAudio: false });
+  assert.ok(mute.graph.endsWith('volume=0.5,atrim=0:10,afade=t=out:st=9:d=1[a]'), mute.graph);
+  assert.ok(!mute.graph.includes('amix') && !mute.args.includes('-an'));
+  // With a voice-over: the voice is also the key that presses the music down.
+  const read = plan({ voiceItemId: music, voiceVersion: 1 }, { voice: true });
+  assert.ok(read.graph.includes('[1:a]asplit=2[spoken][cue]'), read.graph);
+  assert.ok(read.graph.includes('[0:a]volume=0.25[orig];[spoken]apad[voice];[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:10[said]'), read.graph);
+  assert.ok(read.graph.includes(',apad,atrim=0:10[key]'), read.graph);
+  assert.ok(read.graph.includes('[loud];[loud][key]sidechaincompress=threshold=0.01:ratio=20:attack=30:release=500:makeup=1:mix=0.6[music]'), read.graph);
+  assert.ok(read.graph.includes('[2:a:0]aresample=48000'), read.graph);
+  // Not lowered when asked not to; the voice is then read straight from its file.
+  const even = plan({ voiceItemId: music, voiceVersion: 1, duckMusic: false, voiceMix: 'replace' }, { voice: true });
+  assert.ok(!even.graph.includes('sidechaincompress') && !even.graph.includes('asplit'));
+  assert.ok(even.graph.includes('[1:a]apad,atrim=0:10[said]'), even.graph);
+  // With silences taken out, the music is laid after: it does not jump where the video is cut.
+  const cut = plan({ cutSilence: true }, { parts: [{ start: 0, end: 4 }, { start: 6, end: 10 }] });
+  assert.ok(cut.graph.includes("asetpts=N/SR/TB[said]"), cut.graph);
+  assert.ok(cut.graph.includes('atrim=0:8,afade=t=out:st=7:d=1[music]'), cut.graph);
+  // Volume 0, or no music file: the plan is what it was before.
+  const before = plan({ musicAssetId: null }, { music: false });
+  assert.ok(!before.graph.includes('[a]') && before.args[before.args.lastIndexOf('-map') + 1] === '0:a:0');
+  const silentMusic = plan({ musicVolume: 0 });
+  assert.equal(silentMusic.graph, before.graph);
+  assert.ok(!silentMusic.args.includes('music.mp3'));
+  // Only a worker that lists the feature gets such a job; another is not told of the fields.
+  assert.ok(VIDEO_FEATURES.includes('media.video.music'));
+  assert.deepEqual(jobFeatures('media.video', parse({})), []);
+  assert.deepEqual(jobFeatures('media.video', parse({ musicAssetId: music })), ['media.video.music']);
+  const old = jobInputFor('media.video', parse({}), ['media.video']) as object;
+  assert.ok(!('musicAssetId' in old) && !('musicVolume' in old) && !('duckMusic' in old));
+  const now = jobInputFor('media.video', parse({}), ['media.video', 'media.video.music']) as object;
+  assert.ok('musicAssetId' in now && 'musicVolume' in now && 'duckMusic' in now);
+});
+
+test('music is heard under a video, to its end, and gives way to the voice (FFmpeg)', async (t) => {
+  const { findFfmpeg, runFfmpeg, videoArgs, probeVideo } = await import('./video');
+  const { workerJobInputSchemas } = await import('@maris/contracts');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('Chưa cài FFmpeg trên máy này');
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-music-test-'));
+  const lavfi = (...a: string[]) => execFileSync(ff.ffmpeg, ['-v', 'error', ...a]);
+  // A video of 8 seconds whose own tone (440 Hz) lasts only 3; a silent one; music (1000 Hz) of
+  // 3 seconds, shorter than the video; a voice (300 Hz) that speaks from second 2 to second 4.
+  const src = join(dir, 'src.mp4');
+  lavfi('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=8', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '1', src);
+  const mute = join(dir, 'mute.mp4');
+  lavfi('-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mute);
+  const music = join(dir, 'music.mp3');
+  lavfi('-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=44100:duration=3', music);
+  const voice = join(dir, 'voice.wav');
+  lavfi('-f', 'lavfi', '-i', "sine=frequency=300:sample_rate=24000:duration=4,volume='if(gte(t,2),1,0)':eval=frame", '-ac', '1', voice);
+  const signal = new AbortController().signal;
+  const id = '00000000-0000-4000-8000-000000000001';
+  /** How loud the music (its 1000 Hz) is in a stretch of a result, in dB. */
+  const musicDb = (file: string, from: number, to: number) => {
+    const r = spawnSync(ff.ffmpeg, ['-hide_banner', '-nostdin', '-i', file, '-vn', '-af', `atrim=${from}:${to},bandpass=f=1000:width_type=h:w=60,volumedetect`, '-f', 'null', '-'], { encoding: 'utf8' });
+    const m = /mean_volume: (-?[\d.]+) dB/.exec(r.stderr);
+    assert.ok(m, r.stderr);
+    return Number(m[1]);
+  };
+  const make = async (source: string, name: string, more: object, withVoice: boolean) => {
+    const probe = await probeVideo(ff.ffprobe, source);
+    const out = join(dir, name);
+    const plan = videoArgs({
+      source,
+      logo: null,
+      voice: withVoice ? voice : null,
+      music,
+      out,
+      preset: 'original',
+      probe,
+      cut: { start: 0, length: probe.durationSec },
+      input: workerJobInputSchemas['media.video'].parse({ assetId: id, presets: ['original'], musicAssetId: id, musicVolume: 0.5, ...more }),
+    });
+    await runFfmpeg(ff.ffmpeg, plan.args, { signal, cwd: dir });
+    const made = await probeVideo(ff.ffprobe, out);
+    assert.ok(made.hasAudio, name);
+    assert.ok(Math.abs(made.durationSec - probe.durationSec) < 0.2, `${name} is ${made.durationSec} s long`);
+    return out;
+  };
+  // Under the video's own sound: the music repeats past its 3 seconds and past the end of the
+  // video's own sound, and fades out over the last second.
+  const own = await make(src, 'own.mp4', {}, false);
+  const steady = musicDb(own, 0.5, 2.5);
+  assert.ok(steady > -40, `music at ${steady} dB`);
+  assert.ok(Math.abs(musicDb(own, 4, 6.5) - steady) < 3, 'the music goes on after the video has no sound of its own');
+  assert.ok(musicDb(own, 7.6, 8) < steady - 6, 'the music fades out at the end');
+  // A video without sound gets the music as its sound.
+  const silent = await make(mute, 'silent.mp4', {}, false);
+  assert.ok(Math.abs(musicDb(silent, 0.5, 2.5) - steady) < 3);
+  // With a voice: the music is lower while the voice speaks (2–4 s) than before it, and is back after.
+  const read = await make(src, 'read.mp4', { voiceItemId: id, voiceVersion: 1 }, true);
+  const quiet = musicDb(read, 2.5, 3.9);
+  assert.ok(Math.abs(musicDb(read, 0.5, 1.9) - steady) < 3);
+  assert.ok(quiet < steady - 4 && quiet > steady - 14, `music at ${quiet} dB under the voice, ${steady} dB alone`);
+  assert.ok(Math.abs(musicDb(read, 5.5, 6.5) - steady) < 3, 'the music comes back after the voice');
+  // Asked not to lower it: the music stays where it was.
+  const even = await make(src, 'even.mp4', { voiceItemId: id, voiceVersion: 1, duckMusic: false, voiceMix: 'replace' }, true);
+  assert.ok(Math.abs(musicDb(even, 2.5, 3.9) - steady) < 3);
 });

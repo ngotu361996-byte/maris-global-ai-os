@@ -548,6 +548,14 @@ export const mediaVideoObject = z
      * the crop follows the subject instead of staying in the middle.
      */
     reframe: z.boolean().default(false),
+    /**
+     * Music under the whole output (Sprint 87): an audio of the library, or a video for its sound.
+     * It is repeated when shorter than the output and faded out over the last second.
+     */
+    musicAssetId: z.uuid().nullable().default(null),
+    musicVolume: z.number().min(0).max(1).default(0.2),
+    /** Lower the music while the voice-over speaks. */
+    duckMusic: z.boolean().default(true),
   })
   .strict();
 /**
@@ -883,6 +891,7 @@ export const WORKER_FEATURES = [
   'media.video.stabilize',
   'media.video.color',
   'media.video.reframe',
+  'media.video.music',
   'media.assemble.transition',
   'media.assemble.texts',
   'media.assemble.voice',
@@ -900,6 +909,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.video.stabilize': 'chống rung cho video (cần FFmpeg bản đầy đủ, có vid.stab)',
   'media.video.color': 'chỉnh màu video',
   'media.video.reframe': 'cho khung hình bám theo chủ thể',
+  'media.video.music': 'lồng nhạc nền vào video',
   'media.assemble.transition': 'làm hiệu ứng chuyển cảnh cho video dựng',
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
@@ -952,6 +962,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (i.stabilize === true) need.push('media.video.stabilize');
   if (typeof i.color === 'string' && i.color !== 'none') need.push('media.video.color');
   if (i.reframe === true) need.push('media.video.reframe');
+  if (typeof i.musicAssetId === 'string') need.push('media.video.music');
   return need;
 }
 
@@ -989,6 +1000,11 @@ export function jobInputFor(
   if (!capabilities.includes('media.video.stabilize')) delete out.stabilize;
   if (!capabilities.includes('media.video.color')) delete out.color;
   if (!capabilities.includes('media.video.reframe')) delete out.reframe;
+  if (!capabilities.includes('media.video.music')) {
+    delete out.musicAssetId;
+    delete out.musicVolume;
+    delete out.duckMusic;
+  }
   if (!capabilities.includes('media.video.subtitles')) {
     delete out.subtitleId;
     delete out.subtitleStyle;
