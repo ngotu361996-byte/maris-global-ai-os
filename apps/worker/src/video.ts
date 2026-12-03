@@ -297,11 +297,11 @@ export function subtitlesOnCover(
       .split(/\r?\n/)
       .map((r) => r.trim())
       .filter(Boolean);
-    const widest = Math.max(0.5, ...rows.map(lineWidth));
-    const fit = Math.min((boxH * 0.85) / Math.max(1, rows.length), (boxW * 0.96) / widest);
-    const size = Math.round(Math.max(normal / 2, Math.min(normal, fit)));
+    // Wrapped to fit the area when a line is too long for it, at a readable size (Sprint 96).
+    const laid = fitToBand(rows, boxW, boxH, normal, width);
+    const size = laid.fs;
     const border = Math.max(1, Math.round(size * 0.09 * 10) / 10);
-    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${rows.join('\\N')}`;
+    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
   });
   return [...head, ...lines, ''].join('\n');
 }
@@ -352,7 +352,9 @@ export function coverSpot(
 ): CoverSpot | null {
   const covers = input.covers ?? [];
   if (covers.length === 0) return null;
-  const c = covers.reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a));
+  // The widest area, the lower of two as wide (Sprint 95/96): a line of subtitles is wide, a logo
+  // or a word in the middle of the picture is not.
+  const c = covers.reduce((a, b) => (b.w > a.w || (b.w === a.w && b.y > a.y) ? b : a));
   const mid = (c.y + c.h / 2) / 100;
   if (preset === 'original') return { mid: mid * 100, midX: c.x + c.w / 2, w: c.w, h: c.h };
   const sx = W / probe.width;
@@ -1110,12 +1112,31 @@ export function coverFilters(
   from = '0:v',
   /** Sets the labels of one picture apart from another's in the same graph. */
   prefix = '',
+  /** The second of the source video the picture starts at, for areas with times (Sprint 96). */
+  shift = 0,
 ): { graph: string[]; label: string } | null {
-  if (covers.length === 0) return null;
   const even = (n: number) => Math.max(0, Math.floor(n / 2) * 2);
   const graph: string[] = [];
+  // An area with times is covered while its text shows only; one whose text never shows in
+  // this picture is left out.
+  const shown = covers
+    .map((c) => {
+      if (c.fromSec === undefined && c.toSec === undefined) return { c, enable: '' };
+      const a = Math.max(0, (c.fromSec ?? 0) - shift);
+      const b = c.toSec === undefined ? null : c.toSec - shift;
+      if (b !== null && b <= 0) return null;
+      return {
+        c,
+        enable:
+          b === null
+            ? `:enable='gte(t,${a.toFixed(3)})'`
+            : `:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'`,
+      };
+    })
+    .filter((x): x is { c: VideoCover; enable: string } => x !== null);
+  if (shown.length === 0) return null;
   let label = from;
-  covers.forEach((c, i) => {
+  shown.forEach(({ c, enable }, i) => {
     const x = even((srcW * c.x) / 100);
     const y = even((srcH * c.y) / 100);
     const w = Math.max(8, Math.min(srcW - x, even((srcW * c.w) / 100)));
@@ -1123,7 +1144,7 @@ export function coverFilters(
     const out = `${prefix}cv${i}`;
     if (c.mode === 'color')
       graph.push(
-        `[${label}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x${c.color.slice(1)}@1:t=fill[${out}]`,
+        `[${label}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x${c.color.slice(1)}@1:t=fill${enable}[${out}]`,
       );
     else {
       // boxblur's radius may not pass a quarter of the area (its chroma planes are halved).
@@ -1132,7 +1153,7 @@ export function coverFilters(
       graph.push(
         `[${label}]split[${prefix}cvb${i}][${prefix}cva${i}]`,
         `[${prefix}cva${i}]crop=${w}:${h}:${x}:${y},boxblur=${r}:3:${cr}:3[${prefix}cvz${i}]`,
-        `[${prefix}cvb${i}][${prefix}cvz${i}]overlay=${x}:${y}[${out}]`,
+        `[${prefix}cvb${i}][${prefix}cvz${i}]overlay=${x}:${y}${enable}[${out}]`,
       );
     }
     label = out;
@@ -1231,11 +1252,18 @@ export function videoArgs(o: {
     // Steadying reads the frames of the cut one by one as the first pass saw them, so it comes
     // before any frame is left out. Areas are covered before it: they move with the picture, as
     // the text under them does.
-    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v');
+    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v', '', o.cut.start);
     if (covered) graph.push(...covered.graph);
     graph.push(`[${covered ? covered.label : '0:v'}]${STABILIZE_FILTER}[steady]`);
     if (parts) keepParts('steady');
     src = parts ? 'kept' : 'steady';
+  } else if (parts && (input.covers ?? []).some((c) => c.fromSec !== undefined || c.toSec !== undefined)) {
+    // Areas with times go by the times of the cut, so they are covered before silences are
+    // taken out (Sprint 96).
+    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v', '', o.cut.start);
+    if (covered) graph.push(...covered.graph);
+    keepParts(covered ? covered.label : '0:v');
+    src = 'kept';
   } else {
     if (parts) keepParts('0:v');
     // Jobs queued before Sprint 54 have no covers.
@@ -1244,6 +1272,8 @@ export function videoArgs(o: {
       probe.width,
       probe.height,
       parts ? 'kept' : '0:v',
+      '',
+      o.cut.start,
     );
     if (covered) graph.push(...covered.graph);
     src = covered ? covered.label : parts ? 'kept' : '0:v';
@@ -1705,7 +1735,7 @@ export function assembleArgs(o: {
     // Old text is hidden on the part's own picture, before it is cropped or padded to the frame.
     const covered =
       p.covers?.length && p.width && p.height
-        ? coverFilters(p.covers, p.width, p.height, `${i}:v:0`, `p${i}`)
+        ? coverFilters(p.covers, p.width, p.height, `${i}:v:0`, `p${i}`, p.start)
         : null;
     if (covered) graph.push(...covered.graph);
     // A part whose picture ends early holds its last frame, so picture and sound stay together.

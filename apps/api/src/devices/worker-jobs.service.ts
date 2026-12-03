@@ -75,6 +75,9 @@ const USES_ASSEMBLE_VOICE_START = sql`((${schema.workerJobs.input}->>'voiceItemI
 const USES_ASSEMBLE_COVERS = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*].covers[*]')`;
 const USES_ASSEMBLE_TEXT_ON_COVER = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.texts[*] ? (@.position == "cover")')`;
 const USES_ASSEMBLE_SUBTITLES = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*] ? (@.subtitleId != null)')`;
+/** An area covered only while its text shows (Sprint 96), in a video job or an assembly. */
+const USES_COVER_TIMES = sql`(jsonb_path_exists(${schema.workerJobs.input}, '$.covers[*] ? (exists(@.fromSec) || exists(@.toSec))')
+  OR jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*].covers[*] ? (exists(@.fromSec) || exists(@.toSec))'))`;
 const USES_ASSEMBLE_TEXT_COLOR = sql`((jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0
     OR jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*] ? (@.subtitleId != null)'))
   AND (lower(COALESCE(${schema.workerJobs.input}->>'textColor', '#ffffff')) <> '#ffffff'
@@ -448,6 +451,9 @@ export class WorkerJobsService {
             caps.includes('media.assemble.text_color')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_TEXT_COLOR})`,
+            caps.includes('media.cover_times')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} IN ('media.video', 'media.assemble') AND ${USES_COVER_TIMES})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

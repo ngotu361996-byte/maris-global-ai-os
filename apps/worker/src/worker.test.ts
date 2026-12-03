@@ -1499,15 +1499,18 @@ test('a found area is filled with the colour around it and each subtitle line is
     said[0],
     'Dialogue: 0,0:00:00.30,0:00:03.80,Default,,0,0,0,,{\\pos(768,810)\\fs68\\bord6.1}Xin chào',
   );
-  // The line is about 23.8 sizes wide: 960 x 0.96 / 23.8 = 39 px. Braces and backslashes cannot act as codes.
+  // The line is too long for the area in one row: in two rows its letters are larger (Sprint 96).
+  // Braces and backslashes cannot act as codes.
   assert.equal(
     said[1],
-    'Dialogue: 0,0:00:04.00,1:01:01.25,Default,,0,0,0,,{\\pos(768,810)\\fs39\\bord3.5}Dòng này dài hơn hẳn dòng chữ cũ ở trong video (/an8)',
+    'Dialogue: 0,0:00:04.00,1:01:01.25,Default,,0,0,0,,{\\pos(768,810)\\fs43\\bord3.9}Dòng này dài hơn hẳn dòng\\Nchữ cũ ở trong video (/an8)',
   );
-  // Two lines share the area's height (108 px): 108 x 0.85 / 2 = 46 px. SRT markup is dropped.
-  assert.match(said[2]!, /\\fs46\\bord4\.1\}Hai dòng\\Nở đây$/);
-  // Never below half the usual size, so the text stays readable.
-  assert.match(said[3]!, /\\fs34\\bord3\.1\}/);
+  // Two short lines would share the area's height (108 px) at 46 px: in one row, which fits the
+  // area's width, they are as large as usual (Sprint 96). SRT markup is dropped.
+  assert.match(said[2]!, /\\fs68\\bord6\.1\}Hai dòng ở đây$/);
+  // A line far too long for the area is wrapped: in two rows it is larger than half the usual
+  // size it used to be held at in one row (34 px), so the text stays readable (Sprint 96).
+  assert.match(said[3]!, /\\fs42\\bord3\.8\}Một dòng dài tới mức không thể nào nằm\\Ngọn trong vùng che/);
 
   // The area in each output: a 1080 x 1920 picture cropped to a square keeps the area's width and
   // makes it taller in percent of the frame.
@@ -3537,4 +3540,65 @@ test('assembling: text on a covered area stays readable and goes on the widest a
     .split('\n')
     .filter((l) => l.startsWith('Dialogue'));
   assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs39\\bord3\.1\}[^\\]+\\N[^\\]+$/);
+});
+
+test('old text is covered only while it shows (FFmpeg)', async (t) => {
+  const { coverFilters, coverSpot, assembleArgs, findFfmpeg } = await import('./video');
+  const { textAreaSeconds, coversFromTextAreas, jobFeatures } = await import('@maris/contracts');
+  // 24 frames of a 12 s video: one every half second. Seen in frames 6 to 9: from 2.75 s to 4.75 s.
+  assert.deepEqual(textAreaSeconds(6, 9, 24, 12), { fromSec: 2.8, toSec: 4.8 });
+  // Seen from the first frame, or to the last: from the start, or to the end.
+  assert.deepEqual(textAreaSeconds(0, 9, 24, 12), { toSec: 4.8 });
+  assert.deepEqual(textAreaSeconds(6, 23, 24, 12), { fromSec: 2.8 });
+  assert.deepEqual(textAreaSeconds(0, 23, 24, 12), {});
+  const found = coversFromTextAreas({
+    frames: 24,
+    areas: [
+      { x: 10, y: 80, w: 80, h: 8, share: 0.9, color: '#202020' },
+      { x: 30, y: 40, w: 40, h: 8, share: 0.2, first: 6, last: 9, fromSec: 2.8, toSec: 4.8 },
+    ],
+  });
+  assert.deepEqual(found[1], { x: 30, y: 40, w: 40, h: 8, mode: 'blur', color: '#000000', fromSec: 2.8, toSec: 4.8 });
+  assert.equal('fromSec' in found[0]!, false);
+  assert.deepEqual(jobFeatures('media.video', { covers: [found[0]] }), ['media.video.covers']);
+  assert.deepEqual(jobFeatures('media.video', { covers: found }), ['media.video.covers', 'media.cover_times']);
+  assert.ok(jobFeatures('media.assemble', { clips: [{ covers: found }] }).includes('media.cover_times'));
+  // In the filters: by the times of the picture, which starts `shift` seconds into the video.
+  const band = { x: 10, y: 80, w: 80, h: 8, mode: 'color' as const, color: '#202020', fromSec: 2.8, toSec: 4.8 };
+  const g = coverFilters([band, { ...found[1]!, fromSec: 2, toSec: undefined }], 640, 360, '0:v', '', 1)!.graph;
+  assert.ok(g[0]!.endsWith(":t=fill:enable='between(t,1.800,3.800)'[cv0]"), g[0]);
+  assert.ok(g[3]!.endsWith(":enable='gte(t,1.000)'[cv1]"), g[3]);
+  // Text that is over before the picture starts is not covered at all.
+  assert.equal(coverFilters([band], 640, 360, '0:v', '', 5), null);
+  // The text goes on the widest area, not on the one with more surface.
+  const block = { x: 30, y: 30, w: 40, h: 30, mode: 'color' as const, color: '#808080' };
+  assert.equal(coverSpot({ covers: [block, band], fit: 'cover' }, 'original', { width: 640, height: 360 }, 640, 360)!.w, 80);
+  // An assembled part is covered by the times of its own video.
+  const plan = assembleArgs({
+    parts: [{ file: 'a.mp4', start: 2, length: 4, hasAudio: false, covers: [band], width: 640, height: 360 }],
+    fit: 'cover',
+    width: 640,
+    height: 360,
+    background: '#000000',
+    quality: 'standard',
+    music: null,
+    clipVolume: 1,
+    out: 'o.mp4',
+  });
+  assert.ok(plan.args.join(' ').includes("enable='between(t,0.800,2.800)'"), plan.args.join(' '));
+
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { execFileSync } = await import('node:child_process');
+  // A grey picture with a red band covered from 1 s to 2 s: before and after, the band shows red.
+  const red = coverFilters([{ x: 0, y: 0, w: 100, h: 100, mode: 'color', color: '#00ff00', fromSec: 1, toSec: 2 }], 64, 64)!;
+  const px = (at: number) =>
+    execFileSync(ff.ffmpeg, [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:size=64x64:rate=10:duration=3',
+      '-filter_complex', `${red.graph.join(';')}`, '-map', `[${red.label}]`,
+      '-ss', String(at), '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+    ]).subarray(0, 3);
+  assert.ok(px(0.5)[0]! > 200 && px(0.5)[1]! < 60, `0.5 s ${[...px(0.5)]}`);
+  assert.ok(px(1.5)[1]! > 200 && px(1.5)[0]! < 60, `1.5 s ${[...px(1.5)]}`);
+  assert.ok(px(2.5)[0]! > 200 && px(2.5)[1]! < 60, `2.5 s ${[...px(2.5)]}`);
 });
