@@ -734,7 +734,7 @@ export class ContentMediaService {
             ]),
           ],
           workerJobId: job.id,
-          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${input.clips.some((c) => c.subtitleId) ? ', có phụ đề' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
         });
         await tx.insert(contentMediaOutputs).values({
           id: uuidv7(),
@@ -797,7 +797,7 @@ export class ContentMediaService {
   }
 
   /** Subtitles a video job may print: of this video, ready, with text (Sprint 53). */
-  private async subtitle(tx: Tx, ctx: Ctx, id: string, assetId: string): Promise<void> {
+  async subtitle(tx: Tx, ctx: Ctx, id: string, assetId: string): Promise<void> {
     const [s] = await tx
       .select({ assetId: contentSubtitles.assetId, status: contentSubtitles.status, cues: contentSubtitles.cues })
       .from(contentSubtitles)

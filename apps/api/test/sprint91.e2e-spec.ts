@@ -68,9 +68,13 @@ describe('Sprint 91: areas to hide in the parts of an assembly', () => {
     // An older worker reads its parts strictly: it is not shown the field at all.
     const old = jobInputFor('media.assemble', plain, S64) as { clips: Record<string, unknown>[] };
     expect(old.clips).toEqual([{ assetId: NONE, startSec: 0, endSec: null }]);
-    expect(jobInputFor('media.assemble', hiding, [...S64, 'media.assemble.covers'])).toEqual(
-      hiding,
-    );
+    expect(
+      jobInputFor('media.assemble', hiding, [
+        ...S64,
+        'media.assemble.covers',
+        'media.assemble.subtitles',
+      ]),
+    ).toEqual(hiding);
   });
 });
 
@@ -176,8 +180,8 @@ describe('Sprint 91 (e2e): an assembly that hides old text goes to a worker that
       SELECT metadata FROM security.audit_logs
       WHERE action = 'content.media.requested' AND tenant_id = ${tenantId}`;
     expect(audit!.metadata.clips).toEqual([
-      { assetId: ids.a, startSec: 0, endSec: 4, covers: [BAND, BLUR] },
-      { assetId: ids.b, startSec: 0, endSec: null, covers: [] },
+      { assetId: ids.a, startSec: 0, endSec: 4, covers: [BAND, BLUR], subtitleId: null },
+      { assetId: ids.b, startSec: 0, endSec: null, covers: [], subtitleId: null },
     ]);
     expect(await claim(old.key)).toBeNull();
     const worker = await device('VIDEO-02', [...VIDEO_CAPS, ...S64, 'media.assemble.covers']);

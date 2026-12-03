@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   ASSEMBLE_LIMITS,
   ASSEMBLE_TEXT_POSITION_LABEL,
+  type SubtitleLanguage,
   ASSEMBLE_TEXT_POSITIONS,
   ASSEMBLE_TEXT_WHEN_LABEL,
   ASSEMBLE_TEXT_WHENS,
@@ -38,6 +39,7 @@ import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
 import { AssembleCovers, type CoversByAsset } from './AssembleCovers';
+import { AssembleSubtitles, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
@@ -56,6 +58,8 @@ export function partsOf(
   rows: PartRow[],
   /** Hide the old text of each part's video: the areas found in it, by the id of the video. */
   covers?: CoversByAsset,
+  /** Print the subtitles of each part's video over it: the subtitle, by the id of the video. */
+  subtitles?: SubtitleByAsset,
 ): AssembleVideo['clips'] | string {
   if (rows.length === 0) return 'Thêm ít nhất một đoạn.';
   const clips: AssembleVideo['clips'] = [];
@@ -75,6 +79,7 @@ export function partsOf(
       startSec,
       endSec,
       ...(covers?.[r.assetId]?.length ? { covers: covers[r.assetId] } : {}),
+      ...(subtitles?.[r.assetId] ? { subtitleId: subtitles[r.assetId] } : {}),
     });
   }
   return clips;
@@ -160,6 +165,8 @@ export function AssemblePanel({
   const [texts, setTexts] = useState<TextRow[]>([]);
   const [hideText, setHideText] = useState(false);
   const [coversBy, setCoversBy] = useState<CoversByAsset>({});
+  const [subLanguage, setSubLanguage] = useState<SubtitleLanguage | ''>('');
+  const [subtitlesBy, setSubtitlesBy] = useState<SubtitleByAsset>({});
   const [busy, setBusy] = useState(false);
   const plan = useToolHint<HTMLDivElement>(hint, ['vid.assemble', 'vid.variants'], (h) => {
     setOpen(true);
@@ -289,7 +296,11 @@ export function AssemblePanel({
 
   /** The assembly as the form has it now, or null after saying what is wrong with it. */
   function request(): AssembleVideo | null {
-    const clips = partsOf(rows, hideText ? coversBy : undefined);
+    const clips = partsOf(
+      rows,
+      hideText ? coversBy : undefined,
+      subLanguage ? subtitlesBy : undefined,
+    );
     if (typeof clips === 'string') {
       setProblem(clips);
       return null;
@@ -779,6 +790,13 @@ export function AssemblePanel({
                 setProblem(null);
               }}
               onError={onError}
+            />
+            <AssembleSubtitles
+              videos={partVideos}
+              language={subLanguage}
+              onLanguage={setSubLanguage}
+              onSubtitles={setSubtitlesBy}
+              hidesText={hideText}
             />
             <label className="sm:col-span-2">
               Tên video mới (để trống thì đặt theo đoạn đầu tiên)

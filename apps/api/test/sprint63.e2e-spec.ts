@@ -68,7 +68,10 @@ describe('Sprint 63: what an assembly may be asked', () => {
     // Such a worker is from before the voice could start later (Sprint 64): it is not told of it.
     const { voiceStartSec: _later, ...known } = voiced;
     // Nor of the parts' areas to hide (Sprint 91).
-    expect(now).toEqual({ ...known, clips: known.clips.map(({ covers: _covers, ...c }) => c) });
+    expect(now).toEqual({
+      ...known,
+      clips: known.clips.map(({ covers: _covers, subtitleId: _subtitleId, ...c }) => c),
+    });
   });
 });
 

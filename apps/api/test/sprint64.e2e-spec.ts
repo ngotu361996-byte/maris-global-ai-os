@@ -69,7 +69,7 @@ describe('Sprint 64: when the voice of an assembly starts', () => {
     // A worker of this sprint is from before the parts' areas to hide (Sprint 91).
     expect(jobInputFor('media.assemble', later, [...S63, 'media.assemble.voice_start'])).toEqual({
       ...later,
-      clips: later.clips.map(({ covers: _covers, ...c }) => c),
+      clips: later.clips.map(({ covers: _covers, subtitleId: _subtitleId, ...c }) => c),
     });
   });
 });

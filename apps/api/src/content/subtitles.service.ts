@@ -546,15 +546,30 @@ export class SubtitlesService implements OnModuleInit {
   }
 
   /** The cues a video job prints on its picture, for the worker running it. */
-  async agentCues(deviceKey: string | undefined, jobId: string): Promise<{ cues: Cue[] }> {
+  async agentCues(
+    deviceKey: string | undefined,
+    jobId: string,
+    /** For an assembly (Sprint 93): which of its parts' subtitles. */
+    wanted?: string,
+  ): Promise<{ cues: Cue[] }> {
     const { job } = await this.jobs.runningJob(deviceKey, jobId);
-    const subtitleId = (job.input as { subtitleId?: string | null }).subtitleId;
-    if (job.kind !== 'media.video' || !subtitleId) throw notFound();
+    let subtitleId: string | null | undefined;
+    let assetId: string | undefined;
+    if (job.kind === 'media.assemble') {
+      // Only a subtitle one of the job's parts names, for the video of that part.
+      const clips = (job.input as { clips?: { assetId: string; subtitleId?: string | null }[] })
+        .clips;
+      const clip = wanted ? clips?.find((c) => c.subtitleId === wanted) : undefined;
+      subtitleId = clip?.subtitleId;
+      assetId = clip?.assetId;
+    } else if (job.kind === 'media.video') {
+      subtitleId = (job.input as { subtitleId?: string | null }).subtitleId;
+      assetId = (job.input as { assetId: string }).assetId;
+    }
+    if (!subtitleId || !assetId) throw notFound();
     const ctx = jobCtx(job);
-    const row = await this.db
-      .withContext(ctx, (tx) => this.row(tx, ctx, subtitleId))
-      .catch(() => null);
-    const assetId = (job.input as { assetId: string }).assetId;
+    const id = subtitleId;
+    const row = await this.db.withContext(ctx, (tx) => this.row(tx, ctx, id)).catch(() => null);
     if (!row || row.assetId !== assetId || row.status !== 'ready') throw notFound();
     return { cues: row.cues };
   }
