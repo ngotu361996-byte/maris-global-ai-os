@@ -1134,6 +1134,12 @@ export const textAreasResultSchema = z.object({
         /** When the text shows, in seconds of the video, as the worker worked it out from those. */
         fromSec: z.number().finite().min(0).optional(),
         toSec: z.number().finite().min(0).optional(),
+        /**
+         * What the reading AI read there, and how sure it was, 0–1 (Sprint 97). Places it read
+         * no letters in were dropped by the worker.
+         */
+        text: z.string().max(200).optional(),
+        sure: z.number().finite().min(0).max(1).optional(),
       }),
     )
     .max(16),
@@ -1167,8 +1173,17 @@ export function textAreaSeconds(
 }
 
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
+  return foundCovers(result).map((f) => f.cover);
+}
+
+/** What was read in each of `coversFromTextAreas`, in the same order: '' where nothing was read. */
+export function textsFromTextAreas(result: TextAreasResult): string[] {
+  return foundCovers(result).map((f) => f.text);
+}
+
+function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string }[] {
   const r1 = (n: number) => Math.round(n * 10) / 10;
-  const out: VideoCover[] = [];
+  const out: { cover: VideoCover; text: string }[] = [];
   for (const a of result.areas) {
     const x = Math.min(99, r1(a.x));
     const y = Math.min(99, r1(a.y));
@@ -1179,11 +1194,12 @@ export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
       ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}),
       ...(a.toSec !== undefined ? { toSec: a.toSec } : {}),
     };
-    out.push(
-      a.color
+    out.push({
+      cover: a.color
         ? { x, y, w, h, mode: 'color', color: a.color.toLowerCase(), ...when }
         : { x, y, w, h, mode: 'blur', color: '#000000', ...when },
-    );
+      text: a.text?.trim() ?? '',
+    });
     if (out.length === FIND_TEXT.areasMax) break;
   }
   return out;
