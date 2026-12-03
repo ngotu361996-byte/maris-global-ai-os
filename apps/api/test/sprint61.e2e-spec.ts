@@ -40,7 +40,7 @@ describe('Sprint 61: what an assembly may be asked', () => {
   it('starts as a 9:16 video with the parts at full volume and music at a fifth', () => {
     const got = assembleVideoSchema.parse({ clips: [{ assetId: NONE }] });
     expect(got).toEqual({
-      clips: [{ assetId: NONE, startSec: 0, endSec: null }],
+      clips: [{ assetId: NONE, startSec: 0, endSec: null, covers: [] }],
       preset: 'story',
       fit: 'cover',
       background: '#000000',

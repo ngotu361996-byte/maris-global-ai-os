@@ -2377,7 +2377,7 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   const id = '00000000-0000-4000-8000-000000000001';
   // What may be asked.
   const ok = schemas['media.assemble'].parse({ clips: [{ assetId: id }] });
-  assert.deepEqual(ok.clips, [{ assetId: id, startSec: 0, endSec: null }]);
+  assert.deepEqual(ok.clips, [{ assetId: id, startSec: 0, endSec: null, covers: [] }]);
   assert.equal(ok.preset, 'story');
   assert.equal(ok.musicVolume, 0.2);
   assert.equal(schemas['media.assemble'].safeParse({ clips: [] }).success, false);
@@ -2514,6 +2514,38 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(voicePlan(true, true, 1.5).includes('volume=0.9,adelay=1500:all=1,apad,atrim=0:4,asplit=2[voice][key]'));
   const only = voicePlan(true, false);
   assert.ok(only.includes('[1:a:0]') && !only.includes('sidechaincompress') && only.includes('[sound][voice]amix=inputs=2'));
+
+  // Sprint 91: a part's areas are hidden on its own picture, before it is fitted to the frame.
+  const coveredParts = assembleParts(
+    [
+      { startSec: 0, endSec: 2, covers: [{ x: 10, y: 80, w: 80, h: 10, mode: 'color', color: '#101010' }] },
+      { startSec: 0, endSec: 2 },
+      { startSec: 0, endSec: 2, covers: [{ x: 0, y: 0, w: 50, h: 50, mode: 'blur', color: '#000000' }] },
+    ],
+    [
+      { file: 'a', durationSec: 5, hasAudio: true, width: 640, height: 360 },
+      { file: 'b', durationSec: 5, hasAudio: true, width: 640, height: 360 },
+      { file: 'c', durationSec: 5, hasAudio: true, width: 360, height: 640 },
+    ],
+    ASSEMBLE_LIMITS,
+  );
+  assert.ok(typeof coveredParts !== 'string');
+  assert.equal(coveredParts[1]!.covers, undefined);
+  const coveredPlan = assembleArgs({
+    parts: coveredParts,
+    music: null,
+    clipVolume: 1,
+    width: 1080,
+    height: 1920,
+    fit: 'cover',
+    background: '#000000',
+    quality: 'standard',
+    out: 'o.mp4',
+  });
+  const cg = coveredPlan.args[coveredPlan.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(cg.includes('[0:v:0]drawbox=x=64:y=288:w=512:h=36:color=0x101010@1:t=fill[p0cv0];[p0cv0]scale=1080:1920'));
+  assert.ok(cg.includes('[1:v:0]scale=1080:1920'));
+  assert.ok(cg.includes('[2:v:0]split[p2cvb0][p2cva0]') && cg.includes('[p2cvb0][p2cvz0]overlay=0:0[p2cv0];[p2cv0]scale='));
 
   // Without music, and with the parts' sound left out, the result still has a (silent) sound track.
   const quiet = assembleArgs({
@@ -2668,6 +2700,21 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
     run({ clips: [{ assetId: W, startSec: 0, endSec: 0.7 }, { assetId: B }], preset: 'original', transition: 'fade' }),
     /Đoạn 1 chỉ dài 0.7 giây, cần ít nhất 1 giây để làm hiệu ứng chuyển cảnh/,
   );
+
+  // Sprint 91: a part hides areas of its own picture; the same video elsewhere is left as it is.
+  const hidden = await run({
+    clips: [
+      { assetId: W, startSec: 0, endSec: 1, covers: [{ x: 40, y: 40, w: 20, h: 20, mode: 'color', color: '#000000' }] },
+      { assetId: W, startSec: 1, endSec: 2 },
+      { assetId: B, startSec: 0, endSec: 1, covers: [{ x: 0, y: 0, w: 50, h: 20 }, { x: 40, y: 40, w: 20, h: 20, mode: 'color', color: '#ffffff' }] },
+    ],
+    preset: 'original',
+    fit: 'contain',
+  });
+  assert.equal(hidden.result.outputs[0]!.durationSec, 3);
+  assert.ok(middle(hidden.out, 0.5) < 50, `the covered middle of the first part is black: ${middle(hidden.out, 0.5)}`);
+  assert.ok(middle(hidden.out, 1.5) > 200, 'the second part, of the same video, is not covered');
+  assert.ok(middle(hidden.out, 2.5) > 200, `the covered middle of the third part is white: ${middle(hidden.out, 2.5)}`);
 
   // A text of the end is printed over the last second only.
   const brightest = (file: string, at: number) =>

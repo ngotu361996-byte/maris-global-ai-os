@@ -584,6 +584,14 @@ export const assembleClipSchema = z
     assetId: z.uuid(),
     startSec: seconds.default(0),
     endSec: seconds.nullable().default(null),
+    /**
+     * Areas of this part's picture to blur or fill before it is fitted to the frame (Sprint 91),
+     * e.g. the old subtitles printed in its video: in percent of the video's own picture.
+     */
+    covers: z
+      .array(videoCoverSchema)
+      .max(VIDEO_COVERS_MAX, `Tối đa ${VIDEO_COVERS_MAX} vùng che cho mỗi đoạn`)
+      .default([]),
   })
   .strict()
   .refine(endAfterStart, {
@@ -897,6 +905,7 @@ export const WORKER_FEATURES = [
   'media.assemble.texts',
   'media.assemble.voice',
   'media.assemble.voice_start',
+  'media.assemble.covers',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -915,6 +924,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.texts': 'in chữ lên video dựng',
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
   'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
+  'media.assemble.covers': 'che chữ cũ trong video dựng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -927,6 +937,13 @@ const usesCovers = (i: Loose) =>
 
 const usesSubtitleOnCover = (i: Loose) =>
   usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'cover';
+
+const clipsHaveCovers = (i: Loose) =>
+  Array.isArray(i.clips) &&
+  i.clips.some((c) => {
+    const covers = (c as Loose | null)?.covers;
+    return Array.isArray(covers) && covers.length > 0;
+  });
 
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
@@ -942,6 +959,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
       if (typeof i.voiceStartSec === 'number' && i.voiceStartSec > 0)
         need.push('media.assemble.voice_start');
     }
+    if (clipsHaveCovers(i)) need.push('media.assemble.covers');
     return need;
   }
   if (kind === 'media.ai.image') {
@@ -988,6 +1006,13 @@ export function jobInputFor(
       delete out.duckMusic;
     }
     if (!capabilities.includes('media.assemble.voice_start')) delete out.voiceStartSec;
+    // An older worker does not know a part's `covers` and would refuse the whole job for it.
+    if (!capabilities.includes('media.assemble.covers') && Array.isArray(out.clips))
+      out.clips = out.clips.map((c) => {
+        if (!c || typeof c !== 'object') return c;
+        const { covers: _covers, ...rest } = c as Loose;
+        return rest;
+      });
     return out;
   }
   if (kind !== 'media.video') return input;

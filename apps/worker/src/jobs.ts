@@ -902,7 +902,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       };
       // A video used for several parts is fetched and read once.
       const probes = new Map<string, Probe>();
-      const files: { file: string; durationSec: number; hasAudio: boolean }[] = [];
+      const files: {
+        file: string;
+        durationSec: number;
+        hasAudio: boolean;
+        width: number;
+        height: number;
+      }[] = [];
       for (const [i, c] of input.clips.entries()) {
         ctx.report(2 + Math.round((i / input.clips.length) * 8), `Tải đoạn ${i + 1}`);
         const file = await fetchTo(c.assetId, `video của đoạn ${i + 1}`);
@@ -918,7 +924,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           }
           probes.set(file, probe);
         }
-        files.push({ file, durationSec: probe.durationSec, hasAudio: probe.hasAudio });
+        files.push({
+          file,
+          durationSec: probe.durationSec,
+          hasAudio: probe.hasAudio,
+          width: probe.width,
+          height: probe.height,
+        });
       }
       const transitionSec = input.transition === 'fade' ? ASSEMBLE_LIMITS.transitionSec : 0;
       const parts = assembleParts(input.clips, files, ASSEMBLE_LIMITS, transitionSec);
@@ -1294,6 +1306,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.texts',
   'media.assemble.voice',
   'media.assemble.voice_start',
+  'media.assemble.covers',
 ];
 
 /**

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ASSEMBLE_LIMITS,
   ASSEMBLE_TEXT_POSITION_LABEL,
@@ -37,6 +37,7 @@ import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
 import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
+import { AssembleCovers, type CoversByAsset } from './AssembleCovers';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
@@ -51,7 +52,11 @@ export interface PartRow {
  * The rows as the parts of a request, or the reason (for the person) they cannot be sent. An empty
  * start is the beginning of the video and an empty end is its end.
  */
-export function partsOf(rows: PartRow[]): AssembleVideo['clips'] | string {
+export function partsOf(
+  rows: PartRow[],
+  /** Hide the old text of each part's video: the areas found in it, by the id of the video. */
+  covers?: CoversByAsset,
+): AssembleVideo['clips'] | string {
   if (rows.length === 0) return 'Thêm ít nhất một đoạn.';
   const clips: AssembleVideo['clips'] = [];
   for (const [i, r] of rows.entries()) {
@@ -63,7 +68,14 @@ export function partsOf(rows: PartRow[]): AssembleVideo['clips'] | string {
       return `Đoạn ${n}: thời điểm viết dạng phút:giây, ví dụ 0:05 hoặc 1:20.`;
     if (endSec !== null && endSec - startSec < ASSEMBLE_LIMITS.clipMinSec)
       return `Đoạn ${n}: điểm kết thúc phải sau điểm bắt đầu ít nhất ${ASSEMBLE_LIMITS.clipMinSec} giây.`;
-    clips.push({ assetId: r.assetId, startSec, endSec });
+    if (covers && !covers[r.assetId])
+      return `Đoạn ${n}: video này chưa được tìm chữ cũ. Bấm “AI tìm chữ cũ…” và chờ tìm xong, hoặc bỏ đánh dấu “Che chữ cũ trong các đoạn”.`;
+    clips.push({
+      assetId: r.assetId,
+      startSec,
+      endSec,
+      ...(covers?.[r.assetId]?.length ? { covers: covers[r.assetId] } : {}),
+    });
   }
   return clips;
 }
@@ -146,6 +158,8 @@ export function AssemblePanel({
   const [title, setTitle] = useState('');
   const [transition, setTransition] = useState<AssembleTransition>('none');
   const [texts, setTexts] = useState<TextRow[]>([]);
+  const [hideText, setHideText] = useState(false);
+  const [coversBy, setCoversBy] = useState<CoversByAsset>({});
   const [busy, setBusy] = useState(false);
   const plan = useToolHint<HTMLDivElement>(hint, ['vid.assemble', 'vid.variants'], (h) => {
     setOpen(true);
@@ -262,9 +276,20 @@ export function AssemblePanel({
       return out;
     });
 
+  // The videos of the parts, each once, for the list of old text to hide.
+  const partIds = [...new Set(rows.map((r) => r.assetId).filter(Boolean))].join(',');
+  const partVideos = useMemo(
+    () =>
+      (partIds ? partIds.split(',') : []).map((id) => ({
+        id,
+        title: videos.find((v) => v.id === id)?.title ?? 'Video',
+      })),
+    [partIds, videos],
+  );
+
   /** The assembly as the form has it now, or null after saying what is wrong with it. */
   function request(): AssembleVideo | null {
-    const clips = partsOf(rows);
+    const clips = partsOf(rows, hideText ? coversBy : undefined);
     if (typeof clips === 'string') {
       setProblem(clips);
       return null;
@@ -744,6 +769,17 @@ export function AssemblePanel({
                 ))}
               </select>
             </label>
+            <AssembleCovers
+              videos={partVideos}
+              on={hideText}
+              onToggle={setHideText}
+              onCovers={(c) => {
+                setCoversBy(c);
+                // What was wrong may have been a search that is done now.
+                setProblem(null);
+              }}
+              onError={onError}
+            />
             <label className="sm:col-span-2">
               Tên video mới (để trống thì đặt theo đoạn đầu tiên)
               <input
