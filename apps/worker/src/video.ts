@@ -220,6 +220,38 @@ export interface CoverSpot {
   midX: number;
   w: number;
   h: number;
+  /** The colour the area is filled with, as #rrggbb; none when it is blurred (Sprint 97). */
+  color?: string;
+}
+
+/**
+ * A plain box behind text laid on a covered area, when the text needs more room than the area
+ * (Sprint 97): as large as the area and the text with a little margin, in the area's colour (a
+ * blurred area: three-quarters black), so the text always sits inside a band. Null when the text
+ * fits inside the area.
+ */
+export function bandBehind(
+  spot: CoverSpot,
+  rows: readonly string[],
+  fs: number,
+  width: number,
+  height: number,
+  when: string,
+  fade = '',
+): string | null {
+  const boxW = (spot.w / 100) * width;
+  const boxH = (spot.h / 100) * height;
+  const textW = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER * fs;
+  const textH = rows.length * fs * 1.2;
+  if (textW <= boxW * 0.98 && textH <= boxH * 0.98) return null;
+  const w = Math.round(Math.min(width, Math.max(boxW, textW + fs * 0.8)));
+  const h = Math.round(Math.min(height, Math.max(boxH, textH + fs * 0.5)));
+  const x = Math.round(Math.min(width - w, Math.max(0, (spot.midX / 100) * width - w / 2)));
+  const y = Math.round(Math.min(height - h, Math.max(0, (spot.mid / 100) * height - h / 2)));
+  const hex = spot.color ?? '#000000';
+  const colour = `&H${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}&`.toUpperCase();
+  const alpha = spot.color ? '' : '\\1a&H40&';
+  return `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${x},${y})\\p1\\bord0\\shad0\\1c${colour}${alpha}${fade}}m 0 0 l ${w} 0 ${w} ${h} 0 ${h}{\\p0}`;
 }
 
 /** File name of the subtitles laid on a covered area, one line at a time (ASS). */
@@ -301,7 +333,10 @@ export function subtitlesOnCover(
     const laid = fitToBand(rows, boxW, boxH, normal, width);
     const size = laid.fs;
     const border = Math.max(1, Math.round(size * 0.09 * 10) / 10);
-    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
+    const when = `${assTime(c.start)},${assTime(c.end)}`;
+    // A line larger than the area gets a box of the area's colour behind it (Sprint 97).
+    const box = bandBehind(spot, laid.rows, size, width, height, when);
+    return `${box ? `${box}\n` : ''}Dialogue: 0,${when},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
   });
   return [...head, ...lines, ''].join('\n');
 }
@@ -356,7 +391,9 @@ export function coverSpot(
   // or a word in the middle of the picture is not.
   const c = covers.reduce((a, b) => (b.w > a.w || (b.w === a.w && b.y > a.y) ? b : a));
   const mid = (c.y + c.h / 2) / 100;
-  if (preset === 'original') return { mid: mid * 100, midX: c.x + c.w / 2, w: c.w, h: c.h };
+  const tint = c.mode === 'color' ? { color: c.color } : {};
+  if (preset === 'original')
+    return { mid: mid * 100, midX: c.x + c.w / 2, w: c.w, h: c.h, ...tint };
   const sx = W / probe.width;
   const sy = H / probe.height;
   const s = input.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
@@ -372,6 +409,7 @@ export function coverSpot(
     midX: ((from + w / 2) / W) * 100,
     w: (w / W) * 100,
     h: (((c.h / 100) * probe.height * s) / H) * 100,
+    ...tint,
   };
 }
 
@@ -1640,7 +1678,9 @@ export function assembleTexts(
         const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
         const x = Math.round((s.spot.midX / 100) * width);
         const y = Math.round((s.spot.mid / 100) * height);
-        return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${rows.join('\\N')}`;
+        const when = `${assTime(s.from)},${assTime(s.to)}`;
+        const box = bandBehind(s.spot, rows, fs, width, height, when, ends);
+        return `${box ? `${box}\n` : ''}Dialogue: 0,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${rows.join('\\N')}`;
       })
       .join('\n');
   });
@@ -1666,6 +1706,8 @@ export function assembleTexts(
     const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
     const x = Math.round((c.spot.midX / 100) * width);
     const y = Math.round((c.spot.mid / 100) * height);
+    const box = bandBehind(c.spot, rows, fs, width, height, when);
+    if (box) lines.push(box);
     lines.push(
       `Dialogue: 0,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}}${rows.join('\\N')}`,
     );
