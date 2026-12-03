@@ -82,7 +82,7 @@ export function VideoProcessor({
   const [voiceId, setVoiceId] = useState('');
   const [musics, setMusics] = useState<AssetResponse[]>([]);
   const [musicId, setMusicId] = useState('');
-  const [musicPct, setMusicPct] = useState(20);
+  const [musicPct, setMusicPct] = useState(35);
   const [duck, setDuck] = useState(true);
   const [cover, setCover] = useState(true);
   const [subtitles, setSubtitles] = useState<SubtitlesResponse['subtitles']>([]);
@@ -524,8 +524,8 @@ export function VideoProcessor({
               {musicFiles.length === 0
                 ? 'Kho chưa có tệp nhạc nào: tải một tệp nhạc (mp3, wav, m4a) lên kho này, nó sẽ tự hiện ở đây. '
                 : ''}
-              Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
-              dùng.
+              Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Bài nhạc to hay nhỏ đều được đưa
+              về cùng một độ to trước khi trộn. Chỉ dùng nhạc anh/chị có quyền dùng.
             </span>
           </label>
           {musicId && (

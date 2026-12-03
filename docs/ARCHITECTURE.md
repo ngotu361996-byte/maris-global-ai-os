@@ -478,6 +478,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `mstts:express-as` khi có phong cách (`azureStyleOf`), `voiceStyleProblem` từ chối phong cách không thuộc giọng đó
 - Nhạc nền trong Xử lý video (Sprint 87): `musicAssetId`, `musicVolume`, `duckMusic` của việc `media.video`; tính năng Worker
   `media.video.music`. `videoArgs` lồng nhạc sau khi đã cắt khoảng lặng, cho nhạc nhỏ lại theo giọng đọc lồng vào
+- Độ to của nhạc (Sprint 88): `musicSound` trong Worker đưa nhạc về −16 LUFS (`MUSIC_LEVEL`) rồi mới nhân âm lượng, cho cả
+  `media.video` và `media.assemble`
 - AI so với ảnh gốc (Sprint 76, `qa.visual`): `POST content/items/:id/visual-check` (`ContentVisualCheckService`) gửi ảnh nguồn
   và ảnh thành phẩm cho AI qua bộ định tuyến, đọc câu trả lời bằng `parseVisualCheck` rồi lưu vào `content.visual_checks`
   theo phiên bản cùng audit. Khác biệt chỉ là cảnh báo `VISUAL_*` trong Kiểm định tự động (`withVisualFindings`), không chặn duyệt.

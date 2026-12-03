@@ -2442,7 +2442,7 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(graph.includes('anullsrc=r=48000:cl=stereo,atrim=0:2[a1]'));
   assert.ok(graph.includes('volume=0.5,apad,atrim=0:10,asetpts=PTS-STARTPTS[a2]'));
   assert.ok(graph.includes('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[v][sound]'));
-  assert.ok(graph.includes('[3:a:0]') && graph.includes('volume=0.2,atrim=0:14,afade=t=out:st=13:d=1[music]'));
+  assert.ok(graph.includes('[3:a:0]') && graph.includes('atrim=0:14,loudnorm=I=-16:TP=-1.5:LRA=7,') && graph.includes('volume=0.2,afade=t=out:st=13:d=1[music]'));
   assert.ok(graph.includes('[sound][music]amix=inputs=2:duration=first:normalize=0[a]'));
   assert.ok(args.includes('-map [v] -map [a]') && args.includes('-t 14'));
 
@@ -3159,13 +3159,13 @@ test('a video job with music: the music runs under the sound, lowered while the 
   // Under the video's own sound: repeated, at its volume, cut to the length, faded out at the end.
   const own = plan({});
   assert.deepEqual(own.args.slice(own.args.indexOf('music.mp3') - 3, own.args.indexOf('music.mp3') + 1), ['-stream_loop', '-1', '-i', 'music.mp3']);
-  assert.ok(own.graph.includes('[1:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.2,atrim=0:10,afade=t=out:st=9:d=1[music]'), own.graph);
+  assert.ok(own.graph.includes('[1:a:0]atrim=0:10,loudnorm=I=-16:TP=-1.5:LRA=7,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.35,afade=t=out:st=9:d=1[music]'), own.graph);
   assert.ok(own.graph.includes('[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[spoke];[spoke][music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a]'), own.graph);
   assert.ok(!own.graph.includes('sidechaincompress'));
   assert.equal(own.args[own.args.lastIndexOf('-map') + 1], '[a]');
   // A video without sound: the music is its sound.
   const mute = plan({ musicVolume: 0.5 }, { hasAudio: false });
-  assert.ok(mute.graph.endsWith('volume=0.5,atrim=0:10,afade=t=out:st=9:d=1[a]'), mute.graph);
+  assert.ok(mute.graph.endsWith('volume=0.5,afade=t=out:st=9:d=1[a]'), mute.graph);
   assert.ok(!mute.graph.includes('amix') && !mute.args.includes('-an'));
   // With a voice-over: the voice is also the key that presses the music down.
   const read = plan({ voiceItemId: music, voiceVersion: 1 }, { voice: true });
@@ -3173,7 +3173,7 @@ test('a video job with music: the music runs under the sound, lowered while the 
   assert.ok(read.graph.includes('[0:a]volume=0.25[orig];[spoken]apad[voice];[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:10[said]'), read.graph);
   assert.ok(read.graph.includes(',apad,atrim=0:10[key]'), read.graph);
   assert.ok(read.graph.includes('[loud];[loud][key]sidechaincompress=threshold=0.01:ratio=20:attack=30:release=500:makeup=1:mix=0.6[music]'), read.graph);
-  assert.ok(read.graph.includes('[2:a:0]aresample=48000'), read.graph);
+  assert.ok(read.graph.includes('[2:a:0]atrim=0:10,loudnorm'), read.graph);
   // Not lowered when asked not to; the voice is then read straight from its file.
   const even = plan({ voiceItemId: music, voiceVersion: 1, duckMusic: false, voiceMix: 'replace' }, { voice: true });
   assert.ok(!even.graph.includes('sidechaincompress') && !even.graph.includes('asplit'));
@@ -3181,7 +3181,7 @@ test('a video job with music: the music runs under the sound, lowered while the 
   // With silences taken out, the music is laid after: it does not jump where the video is cut.
   const cut = plan({ cutSilence: true }, { parts: [{ start: 0, end: 4 }, { start: 6, end: 10 }] });
   assert.ok(cut.graph.includes("asetpts=N/SR/TB[said]"), cut.graph);
-  assert.ok(cut.graph.includes('atrim=0:8,afade=t=out:st=7:d=1[music]'), cut.graph);
+  assert.ok(cut.graph.includes('[1:a:0]atrim=0:8,loudnorm') && cut.graph.includes(',afade=t=out:st=7:d=1[music]'), cut.graph);
   // Volume 0, or no music file: the plan is what it was before.
   const before = plan({ musicAssetId: null }, { music: false });
   assert.ok(!before.graph.includes('[a]') && before.args[before.args.lastIndexOf('-map') + 1] === '0:a:0');
@@ -3267,4 +3267,9 @@ test('music is heard under a video, to its end, and gives way to the voice (FFmp
   // Asked not to lower it: the music stays where it was.
   const even = await make(src, 'even.mp4', { voiceItemId: id, voiceVersion: 1, duckMusic: false, voiceMix: 'replace' }, true);
   assert.ok(Math.abs(musicDb(even, 2.5, 3.9) - steady) < 3);
+  // Music that starts very quietly (Sprint 88), 27 dB under the other file: it is levelled first,
+  // so it is heard about as loud as the other one instead of not at all.
+  lavfi('-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=44100:duration=3,volume=0.045', music);
+  const soft = await make(src, 'soft.mp4', {}, false);
+  assert.ok(Math.abs(musicDb(soft, 0.5, 2.5) - steady) < 4, `quiet music at ${musicDb(soft, 0.5, 2.5)} dB, the other at ${steady} dB`);
 });

@@ -123,9 +123,9 @@ describe('Sprint 87 (e2e): music under a processed video', () => {
     await db.end();
   });
 
-  it('has no music unless asked, at a fifth of the volume, and is its own Worker feature', () => {
+  it('has no music unless asked, at about a third of the volume, and is its own Worker feature', () => {
     const plain = processVideoSchema.parse({ presets: ['story'] });
-    expect(plain).toMatchObject({ musicAssetId: null, musicVolume: 0.2, duckMusic: true });
+    expect(plain).toMatchObject({ musicAssetId: null, musicVolume: 0.35, duckMusic: true });
     expect(jobFeatures('media.video', plain)).toEqual([]);
     const asked = { ...plain, musicAssetId: '00000000-0000-4000-8000-000000000001' };
     expect(jobFeatures('media.video', asked)).toEqual(['media.video.music']);
@@ -133,7 +133,7 @@ describe('Sprint 87 (e2e): music under a processed video', () => {
     for (const f of ['musicAssetId', 'musicVolume', 'duckMusic']) expect(old).not.toHaveProperty(f);
     expect(jobInputFor('media.video', asked, NEW)).toMatchObject({
       musicAssetId: asked.musicAssetId,
-      musicVolume: 0.2,
+      musicVolume: 0.35,
       duckMusic: true,
     });
   });

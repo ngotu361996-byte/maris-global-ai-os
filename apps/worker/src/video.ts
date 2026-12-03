@@ -1289,7 +1289,7 @@ export function videoArgs(o: {
   if (music) {
     // The music runs under the whole output, so it is laid after the silences are taken out.
     const fade = Math.min(1, length / 2);
-    const laid = `[${musicIdx}:a:0]${ASSEMBLE_SOUND},volume=${input.musicVolume},atrim=0:${length},afade=t=out:st=${Math.round((length - fade) * 1000) / 1000}:d=${fade}`;
+    const laid = `[${musicIdx}:a:0]${musicSound(input.musicVolume, length)},afade=t=out:st=${Math.round((length - fade) * 1000) / 1000}:d=${fade}`;
     const under = audio ? '[music]' : '[a]';
     if (duck) graph.push(`${laid}[loud]`, `[loud][key]sidechaincompress=${ASSEMBLE_DUCK}${under}`);
     else graph.push(`${laid}${under}`);
@@ -1433,6 +1433,16 @@ export const ASSEMBLE_FPS = 30;
  */
 const ASSEMBLE_DUCK = 'threshold=0.01:ratio=20:attack=30:release=500:makeup=1:mix=0.6';
 const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
+/**
+ * Music files differ a lot in loudness, and a piece may start very quietly: at a fifth of its
+ * volume such music was not heard under a voice at all (Sprint 88). So the music is first brought
+ * to one loudness (EBU R 128, −16 LUFS, with its quiet and loud passages closer together), and
+ * the volume asked for then means the same for every file.
+ */
+export const MUSIC_LEVEL = 'loudnorm=I=-16:TP=-1.5:LRA=7';
+/** The music cut to `length`, levelled, in the sound format of the mix, at its volume. */
+const musicSound = (volume: number, length: number) =>
+  `atrim=0:${length},${MUSIC_LEVEL},${ASSEMBLE_SOUND},volume=${volume}`;
 
 /**
  * FFmpeg arguments that lay the parts end to end in one frame size and rate, each part's sound
@@ -1514,7 +1524,7 @@ export function assembleArgs(o: {
   if (o.music) {
     const fade = Math.min(1, total / 2);
     graph.push(
-      `[${o.parts.length}:a:0]${ASSEMBLE_SOUND},volume=${o.music.volume},atrim=0:${total},afade=t=out:st=${Math.round((total - fade) * 1000) / 1000}:d=${fade}${duck ? '[loud]' : '[music]'}`,
+      `[${o.parts.length}:a:0]${musicSound(o.music.volume, total)},afade=t=out:st=${Math.round((total - fade) * 1000) / 1000}:d=${fade}${duck ? '[loud]' : '[music]'}`,
     );
     // While the voice speaks the music is pressed down, and comes back half a second after.
     if (duck) graph.push(`[loud][key]sidechaincompress=${ASSEMBLE_DUCK}[music]`);

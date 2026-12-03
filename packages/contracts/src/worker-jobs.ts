@@ -553,7 +553,8 @@ export const mediaVideoObject = z
      * It is repeated when shorter than the output and faded out over the last second.
      */
     musicAssetId: z.uuid().nullable().default(null),
-    musicVolume: z.number().min(0).max(1).default(0.2),
+    /** Of the levelled music (Sprint 88: the worker brings every file to one loudness first). */
+    musicVolume: z.number().min(0).max(1).default(0.35),
     /** Lower the music while the voice-over speaks. */
     duckMusic: z.boolean().default(true),
   })
