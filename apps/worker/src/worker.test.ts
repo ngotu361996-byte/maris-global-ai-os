@@ -2372,7 +2372,7 @@ test('a video is split where its picture changes and one sheet shows every scene
 });
 
 test('assembling: clips end with their video, and the parts share one frame, rate and sound', async () => {
-  const { assembleParts, assembleArgs, assembleTexts, assembledLength, ASSEMBLE_FPS } = await import('./video');
+  const { assembleParts, assembleArgs, assembleSpots, assembleTexts, assembledLength, ASSEMBLE_FPS } = await import('./video');
   const { ASSEMBLE_LIMITS, workerJobInputSchemas: schemas } = await import('@maris/contracts');
   const id = '00000000-0000-4000-8000-000000000001';
   // What may be asked.
@@ -2487,6 +2487,45 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(ass.includes('Dialogue: 0,0:00:00.00,0:00:14.00,Default,,0,0,0,,{\\an2\\fad(250,250)}Mua ngay'));
   assert.ok(ass.includes('{\\an5\\fad(250,250)}MARIS'));
   assert.equal(assembledLength([{ length: 4 }, { length: 6 }], 0.5), 9.5);
+
+  // Sprint 92: a text on the covered area follows the area of the part that shows.
+  const band = { x: 10, y: 80, w: 80, h: 10, mode: 'color', color: '#101010' } as const;
+  const spots = assembleSpots(
+    [
+      { file: 'a', start: 0, length: 4, hasAudio: true, covers: [band], width: 1080, height: 1920 },
+      { file: 'b', start: 0, length: 6, hasAudio: true },
+      // A wide video cropped to fill an upright frame: the sides of its band are cut away.
+      { file: 'c', start: 0, length: 4, hasAudio: true, covers: [band], width: 1920, height: 1080 },
+    ],
+    'cover',
+    1080,
+    1920,
+    1,
+  );
+  assert.deepEqual(spots.map((x) => [x.from, x.to]), [[0, 3.5], [3.5, 8.5], [8.5, 12]]);
+  assert.deepEqual(spots[0]!.spot, { mid: 85, midX: 50, w: 80, h: 10 });
+  assert.equal(spots[1]!.spot, null);
+  assert.deepEqual(spots[2]!.spot, { mid: 85, midX: 50, w: 100, h: 10 });
+  const onCover = assembleTexts(
+    [
+      { text: 'Mua ngay', when: 'whole', position: 'cover', seconds: 3 },
+      { text: 'Một dòng chữ rất dài để phải thu nhỏ lại cho vừa vùng che', when: 'start', position: 'cover', seconds: 2 },
+    ],
+    1080,
+    1920,
+    12,
+    spots,
+  ).split('\n').filter((l) => l.startsWith('Dialogue'));
+  assert.equal(onCover.length, 4);
+  // In the band of the first part at the full size, at the bottom over the part without a band.
+  assert.ok(onCover[0]!.startsWith('Dialogue: 0,0:00:00.00,0:00:03.50,Default,,0,0,0,,{\\an5\\q2\\pos(540,1632)\\fs86\\bord6.9\\fad(250,0)}Mua ngay'), onCover[0]);
+  assert.equal(onCover[1], 'Dialogue: 0,0:00:03.50,0:00:08.50,Default,,0,0,0,,{\\an2\\fad(0,0)}Mua ngay');
+  assert.ok(onCover[2]!.includes('0:00:08.50,0:00:12.00') && onCover[2]!.includes('\\fad(0,250)}Mua ngay'));
+  // A long line is made smaller so that it stays inside the band (864 px wide).
+  const small = Number(/\\fs(\d+)/.exec(onCover[3]!)![1]);
+  assert.ok(small < 50 && small > 20, `long line at ${small}`);
+  // Without parts to go by, such a text is at the bottom.
+  assert.ok(assembleTexts([{ text: 'A', when: 'whole', position: 'cover', seconds: 3 }], 1080, 1920, 5).includes('{\\an2\\fad(250,250)}A'));
 
   // Sprint 63: the voice is the last input; with music it also presses the music down.
   const voicePlan = (duck: boolean, music: boolean, startSec?: number) => {
@@ -2732,6 +2771,31 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   });
   assert.ok(brightest(titled.out, 0.5) < 60, `no text at the start: ${brightest(titled.out, 0.5)}`);
   assert.ok(brightest(titled.out, 2.5) > 180, `text in the last second: ${brightest(titled.out, 2.5)}`);
+
+  // Sprint 92: a text "on the covered area" is printed inside the part's band, not at the bottom.
+  /** The brightest pixel of a band of the frame (from `y` down `h`, in percent) at a time. */
+  const brightestIn = (file: string, at: number, y: number, h: number) =>
+    Math.max(
+      ...execFileSync(
+        ff.ffmpeg,
+        ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', `crop=iw:ih*${h / 100}:0:ih*${y / 100}`, '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+        { encoding: 'buffer', maxBuffer: 1 << 24 },
+      ),
+    );
+  const onBand = await run({
+    clips: [
+      { assetId: B, startSec: 0, endSec: 1.5, covers: [{ x: 10, y: 20, w: 80, h: 12, mode: 'color', color: '#000000' }] },
+      { assetId: B, startSec: 1.5, endSec: 3 },
+    ],
+    preset: 'original',
+    texts: [{ text: 'MUA NGAY HÔM NAY', when: 'whole', position: 'cover', seconds: 3 }],
+  });
+  assert.ok(brightestIn(onBand.out, 0.7, 20, 12) > 180, `text in the band of the first part: ${brightestIn(onBand.out, 0.7, 20, 12)}`);
+  assert.ok(brightestIn(onBand.out, 0.7, 34, 66) < 60, `nothing below the band: ${brightestIn(onBand.out, 0.7, 34, 66)}`);
+  assert.ok(brightestIn(onBand.out, 0.7, 0, 18) < 60, 'nothing above the band');
+  // The second part covers nothing: there the text is at the bottom.
+  assert.ok(brightestIn(onBand.out, 2.3, 20, 12) < 60, 'no text where the band was');
+  assert.ok(brightestIn(onBand.out, 2.3, 70, 30) > 180, `text at the bottom of the second part: ${brightestIn(onBand.out, 2.3, 70, 30)}`);
 
   // Sprint 63: a voice-over is laid over the video, and the music gives way while it speaks.
   const V = '00000000-0000-4000-8000-000000000004';

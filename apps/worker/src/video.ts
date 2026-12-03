@@ -1392,6 +1392,48 @@ export function assembledLength(parts: readonly { length: number }[], transition
   return Math.round((sum - Math.max(0, parts.length - 1) * transitionSec) * 1000) / 1000;
 }
 
+/** When a part of an assembled video shows, and where its largest covered area lands (if any). */
+export interface PartSpot {
+  from: number;
+  to: number;
+  spot: CoverSpot | null;
+}
+/** Bold Arial runs a little wider than the regular letters `lineWidth` counts. */
+const BOLD_WIDER = 1.1;
+
+/**
+ * The time each part of an assembled video shows (a fade is shared half and half between its two
+ * parts), with the place of the part's largest covered area in the result's frame.
+ */
+export function assembleSpots(
+  parts: readonly AssemblePart[],
+  fit: AssembleInput['fit'],
+  width: number,
+  height: number,
+  transitionSec = 0,
+): PartSpot[] {
+  const T = parts.length > 1 ? transitionSec : 0;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  let start = 0;
+  return parts.map((p, i) => {
+    const from = r3(start + (i > 0 ? T / 2 : 0));
+    const to = r3(start + p.length - (i < parts.length - 1 ? T / 2 : 0));
+    start = start + p.length - T;
+    // Any frame but `original` asks for the picture to be fitted, which is what every part gets.
+    const spot =
+      p.covers?.length && p.width && p.height
+        ? coverSpot(
+            { covers: [...p.covers], fit },
+            'story',
+            { width: p.width, height: p.height },
+            width,
+            height,
+          )
+        : null;
+    return { from, to, spot };
+  });
+}
+
 /** File name of the texts printed on an assembled video (ASS), next to FFmpeg's working folder. */
 export const ASSEMBLE_TEXT_FILE = 'texts.ass';
 const ASSEMBLE_TEXT_ALIGNMENT = { bottom: 2, middle: 5, top: 8 } as const;
@@ -1406,6 +1448,8 @@ export function assembleTexts(
   width: number,
   height: number,
   total: number,
+  /** For texts placed on the covered area: when each part shows, and where its area lands. */
+  spots: readonly PartSpot[] = [],
 ): string {
   const size = Math.round(Math.min(width, height) * 0.08);
   const side = Math.round(width * 0.06);
@@ -1439,7 +1483,32 @@ export function assembleTexts(
       .filter(Boolean)
       .join('\\N');
     const fade = to - from >= 1 ? '\\fad(250,250)' : '';
-    return `Dialogue: 0,${assTime(from)},${assTime(to)},Default,,0,0,0,,{\\an${ASSEMBLE_TEXT_ALIGNMENT[t.position]}${fade}}${text}`;
+    if (t.position !== 'cover')
+      return `Dialogue: 0,${assTime(from)},${assTime(to)},Default,,0,0,0,,{\\an${ASSEMBLE_TEXT_ALIGNMENT[t.position]}${fade}}${text}`;
+    // On the covered area (Sprint 92): one line for each part the text shows over, centred on that
+    // part's area and as large as fits inside it; a part that covers nothing has it at the bottom.
+    const rows = text.split('\\N');
+    const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
+    const shown = spots
+      .map((s) => ({ ...s, from: Math.max(from, s.from), to: Math.min(to, s.to) }))
+      .filter((s) => s.to - s.from > 0.01);
+    if (shown.length === 0) shown.push({ from, to, spot: null });
+    return shown
+      .map((s, i) => {
+        // The text fades in and out at its own ends only, not where one part gives way to the next.
+        const ends =
+          to - from >= 1 ? `\\fad(${i === 0 ? 250 : 0},${i === shown.length - 1 ? 250 : 0})` : '';
+        if (!s.spot)
+          return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an2${ends}}${text}`;
+        const boxW = (s.spot.w / 100) * width;
+        const boxH = (s.spot.h / 100) * height;
+        const fit = Math.min((boxH * 0.8) / rows.length, (boxW * 0.94) / widest);
+        const fs = Math.max(8, Math.round(Math.min(size, fit)));
+        const x = Math.round((s.spot.midX / 100) * width);
+        const y = Math.round((s.spot.mid / 100) * height);
+        return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${text}`;
+      })
+      .join('\n');
   });
   return [...head, ...lines, ''].join('\n');
 }

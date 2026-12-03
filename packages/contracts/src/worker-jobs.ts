@@ -229,12 +229,14 @@ export const ASSEMBLE_TEXT_WHEN_LABEL: Record<AssembleTextWhen, string> = {
   end: 'Cuối video (lời kêu gọi)',
   whole: 'Suốt video',
 };
-export const ASSEMBLE_TEXT_POSITIONS = ['top', 'middle', 'bottom'] as const;
+/** `cover` (Sprint 92): on the covered area of the part showing; at the bottom where a part covers nothing. */
+export const ASSEMBLE_TEXT_POSITIONS = ['top', 'middle', 'bottom', 'cover'] as const;
 export type AssembleTextPosition = (typeof ASSEMBLE_TEXT_POSITIONS)[number];
 export const ASSEMBLE_TEXT_POSITION_LABEL: Record<AssembleTextPosition, string> = {
   top: 'Phía trên',
   middle: 'Giữa hình',
   bottom: 'Phía dưới',
+  cover: 'Trên vùng che chữ cũ',
 };
 /** The output name of an analysis job's one picture: the sheet of its scenes. */
 export const VIDEO_SCENES = 'scenes' as const;
@@ -906,6 +908,7 @@ export const WORKER_FEATURES = [
   'media.assemble.voice',
   'media.assemble.voice_start',
   'media.assemble.covers',
+  'media.assemble.text_on_cover',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -925,6 +928,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.voice': 'lồng giọng đọc vào video dựng',
   'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
   'media.assemble.covers': 'che chữ cũ trong video dựng',
+  'media.assemble.text_on_cover': 'đặt chữ lên vùng che của video dựng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -945,6 +949,9 @@ const clipsHaveCovers = (i: Loose) =>
     return Array.isArray(covers) && covers.length > 0;
   });
 
+const textsOnCover = (i: Loose) =>
+  Array.isArray(i.texts) && i.texts.some((t) => (t as Loose | null)?.position === 'cover');
+
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (!input || typeof input !== 'object') return [];
@@ -960,6 +967,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
         need.push('media.assemble.voice_start');
     }
     if (clipsHaveCovers(i)) need.push('media.assemble.covers');
+    if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     return need;
   }
   if (kind === 'media.ai.image') {

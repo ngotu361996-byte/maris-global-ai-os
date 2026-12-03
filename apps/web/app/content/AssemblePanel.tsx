@@ -913,6 +913,13 @@ export function AssemblePanel({
                 + Thêm chữ
               </button>
             </div>
+            {texts.some((t) => t.position === 'cover') && (
+              <p className={`mt-1 text-xs ${hideText ? 'text-muted' : 'text-amber-700'}`}>
+                {hideText
+                  ? 'Chữ “Trên vùng che chữ cũ” nằm gọn trong vùng che của đoạn đang chiếu và tự thu nhỏ cho vừa. Đoạn nào không có vùng che thì chữ nằm phía dưới.'
+                  : 'Muốn chữ nằm trên vùng che thì đánh dấu “Che chữ cũ trong các đoạn” ở trên. Chưa đánh dấu thì chữ này nằm phía dưới.'}
+              </p>
+            )}
           </fieldset>
           {music && (
             <p className="text-xs text-muted">
