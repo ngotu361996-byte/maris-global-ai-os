@@ -209,11 +209,13 @@ def text_session(model=None):
     return ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
 
 
-def text_areas(heat, share):
+def text_areas(heat, share, shots=None):
     """Boxes around the places of a heat map (share of frames with text there), in percent.
 
     Places with text in at least `share` of the frames are joined when they are close (the letters
     and words of a line, lines of one block); the strongest TEXT_AREAS_MAX boxes are returned.
+    With `shots` (frames x height x width, true where a frame has text), each box also says in
+    which frames its text shows: the first and the last of them, counted from 0.
     """
     h, w = heat.shape
     c = TEXT_CELL
@@ -275,6 +277,13 @@ def text_areas(heat, share):
                 else:
                     gap += 1
                 at += step
+        # When the text shows: the frames with text on a tenth at least of the box's own place.
+        span = None
+        if shots is not None:
+            place = shots[:, py1:py2, px1:px2][:, part[rows[0] : rows[-1] + 1, cols[0] : cols[-1] + 1]]
+            shown = np.nonzero(place.mean(axis=1) >= 0.1)[0]
+            if len(shown):
+                span = (int(shown[0]), int(shown[-1]))
         px1, px2 = min(px1, first * c), max(px2, (last + 1) * c)
         # The detector marks the core of a line, thinner than its letters: the letters reach about
         # 0.8 of the core's height further on each side (for a block of lines, 2% of the frame).
@@ -292,6 +301,8 @@ def text_areas(heat, share):
                 "share": round(float(cells[top:bottom, left:right].max()), 2),
             }
         )
+        if span:
+            out[-1]["first"], out[-1]["last"] = span
     return out
 
 
@@ -306,18 +317,18 @@ def find_text(raw, width, height, model=None):
     frames = np.frombuffer(raw, dtype=np.uint8).reshape(count, height, width, 3)
     s = text_session(model)
     name = s.get_inputs()[0].name
-    heat = np.zeros((height, width), dtype=np.float32)
+    shots = np.zeros((count, height, width), dtype=bool)
     for i, frame in enumerate(frames):
         # The detector was trained on BGR pictures scaled to -1..1.
         x = ((frame[:, :, ::-1].astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)[None]
         prob = s.run(None, {name: x})[0][0, 0]
-        heat += prob[:height, :width] > 0.3
+        shots[i] = prob[:height, :width] > 0.3
         print(f"progress {i + 1}", file=sys.stderr, flush=True)
-    heat /= count
+    heat = shots.mean(axis=0, dtype=np.float32)
     # Printed text stays in place: in two frames at least, and in a seventh of them (a picture that
     # moves gives the detector a false word here and there, in a frame or two).
     share = max(min(2, count) / count, 1 / 7)
-    return {"frames": count, "areas": text_areas(heat, share - 1e-6)}
+    return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
 
 
 def selftest():
@@ -417,6 +428,13 @@ def selftest():
     frames[:2, 40:56, 16:80] = 255
     found = find_text(frames.tobytes(), 96, 64, det)
     assert found["frames"] == 3 and len(found["areas"]) == 1, f"find_text {found}"
+    assert (found["areas"][0]["first"], found["areas"][0]["last"]) == (0, 1), f"find_text frames {found}"
+    # Text in two places at different times: each area says when its own text shows.
+    frames = np.zeros((8, 160, 96, 3), dtype=np.uint8)
+    frames[1:3, 8:24, 16:80] = 255
+    frames[4:8, 128:144, 16:80] = 255
+    timed = sorted(find_text(frames.tobytes(), 96, 160, det)["areas"], key=lambda a: a["y"])
+    assert [(a["first"], a["last"]) for a in timed] == [(1, 2), (4, 7)], f"find_text times {timed}"
     for bad in ((b"", 96, 64), (frames.tobytes(), 100, 64), (frames.tobytes()[:-1], 96, 64)):
         try:
             find_text(*bad, det)

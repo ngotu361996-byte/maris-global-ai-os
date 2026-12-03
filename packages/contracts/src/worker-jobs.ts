@@ -481,10 +481,19 @@ export const videoCoverSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB')
       .default('#000000'),
+    /**
+     * When the old text shows (Sprint 96), in seconds of the source video: the area is covered
+     * from `fromSec` (the start when left out) to `toSec` (the end when left out) only.
+     */
+    fromSec: seconds.optional(),
+    toSec: seconds.optional(),
   })
   .strict()
   .refine((c) => c.x + c.w <= 100.001 && c.y + c.h <= 100.001, {
     message: 'Vùng che phải nằm trong khung hình',
+  })
+  .refine((c) => c.fromSec === undefined || c.toSec === undefined || c.fromSec < c.toSec, {
+    message: 'Vùng che phải bắt đầu trước khi kết thúc',
   });
 export type VideoCover = z.output<typeof videoCoverSchema>;
 
@@ -926,6 +935,7 @@ export const WORKER_FEATURES = [
   'media.assemble.text_on_cover',
   'media.assemble.subtitles',
   'media.assemble.text_color',
+  'media.cover_times',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -948,6 +958,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.text_on_cover': 'đặt chữ lên vùng che của video dựng',
   'media.assemble.subtitles': 'in phụ đề lên video dựng',
   'media.assemble.text_color': 'đổi màu chữ trên video dựng',
+  'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -960,6 +971,14 @@ const usesCovers = (i: Loose) =>
 
 const usesSubtitleOnCover = (i: Loose) =>
   usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'cover';
+
+/** Some area is covered only while its text shows (Sprint 96). */
+const timed = (covers: unknown) =>
+  Array.isArray(covers) &&
+  covers.some((c) => {
+    const k = c as Loose | null;
+    return typeof k?.fromSec === 'number' || typeof k?.toSec === 'number';
+  });
 
 const clipsHaveCovers = (i: Loose) =>
   Array.isArray(i.clips) &&
@@ -997,6 +1016,8 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
     if (textColoured(i)) need.push('media.assemble.text_color');
+    if (Array.isArray(i.clips) && i.clips.some((c) => timed((c as Loose | null)?.covers)))
+      need.push('media.cover_times');
     return need;
   }
   if (kind === 'media.ai.image') {
@@ -1019,6 +1040,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (typeof i.color === 'string' && i.color !== 'none') need.push('media.video.color');
   if (i.reframe === true) need.push('media.video.reframe');
   if (typeof i.musicAssetId === 'string') need.push('media.video.music');
+  if (timed(i.covers)) need.push('media.cover_times');
   return need;
 }
 
@@ -1106,6 +1128,12 @@ export const textAreasResultSchema = z.object({
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
           .optional(),
+        /** The first and the last frame looked at with this text, counted from 0 (Sprint 96). */
+        first: z.number().int().min(0).optional(),
+        last: z.number().int().min(0).optional(),
+        /** When the text shows, in seconds of the video, as the worker worked it out from those. */
+        fromSec: z.number().finite().min(0).optional(),
+        toSec: z.number().finite().min(0).optional(),
       }),
     )
     .max(16),
@@ -1117,6 +1145,27 @@ export type TextAreasResult = z.infer<typeof textAreasResultSchema>;
  * surrounding colour is known is filled with it, a plain band the new subtitles read well on; the
  * others are blurred.
  */
+/**
+ * When a text seen in frames `first` to `last` of `count` frames taken evenly from a video of
+ * `durationSec` shows, in seconds (Sprint 96): half way to the frames without it on either side.
+ * A text seen from the first frame starts with the video, one seen to the last ends with it.
+ */
+export function textAreaSeconds(
+  first: number,
+  last: number,
+  count: number,
+  durationSec: number,
+): { fromSec?: number; toSec?: number } {
+  const step = durationSec / Math.max(1, count);
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  const out: { fromSec?: number; toSec?: number } = {};
+  if (first > 0) out.fromSec = r1(Math.max(0, (first - 0.5) * step));
+  if (last < count - 1) out.toSec = r1(Math.min(durationSec, (last + 0.5) * step));
+  if (out.fromSec !== undefined && out.toSec !== undefined && out.toSec <= out.fromSec)
+    out.toSec = r1(out.fromSec + step);
+  return out;
+}
+
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
   const r1 = (n: number) => Math.round(n * 10) / 10;
   const out: VideoCover[] = [];
@@ -1126,10 +1175,14 @@ export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
     const w = r1(Math.min(a.w, 100 - x));
     const h = r1(Math.min(a.h, 100 - y));
     if (w < 1 || h < 1) continue;
+    const when = {
+      ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}),
+      ...(a.toSec !== undefined ? { toSec: a.toSec } : {}),
+    };
     out.push(
       a.color
-        ? { x, y, w, h, mode: 'color', color: a.color.toLowerCase() }
-        : { x, y, w, h, mode: 'blur', color: '#000000' },
+        ? { x, y, w, h, mode: 'color', color: a.color.toLowerCase(), ...when }
+        : { x, y, w, h, mode: 'blur', color: '#000000', ...when },
     );
     if (out.length === FIND_TEXT.areasMax) break;
   }

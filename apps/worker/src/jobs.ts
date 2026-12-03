@@ -15,6 +15,7 @@ import {
   shiftCues,
   SUBTITLE_LIMITS,
   textAreasResultSchema,
+  textAreaSeconds,
   toSrt,
   transcriptResultSchema,
   VIDEO_COVER,
@@ -1174,7 +1175,12 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           ...found,
           areas: found.areas.map((a) => {
             const color = surroundColor(frames, size, count, a);
-            return color ? { ...a, color } : a;
+            // When the text shows, in seconds (Sprint 96): Media AI says in which frames.
+            const when =
+              a.first !== undefined && a.last !== undefined
+                ? textAreaSeconds(a.first, a.last, count, probe.durationSec)
+                : {};
+            return { ...a, ...(color ? { color } : {}), ...when };
           }),
         };
         ctx.report(100, `Tìm thấy ${result.areas.length} vùng có chữ`);
@@ -1329,6 +1335,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.color',
   'media.video.reframe',
   'media.video.music',
+  'media.cover_times',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [
