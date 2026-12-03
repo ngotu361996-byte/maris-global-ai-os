@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { localizeBaseSchema } from './subtitles';
 import type { VisualCheckResponse } from './media-ai';
 import {
   ASSEMBLE_LIMITS,
@@ -1154,6 +1155,13 @@ const styleChecked = (v: { voice: Voice | 'auto'; style: string | null }, ctx: z
   const problem = voiceStyleProblem(v.voice, v.style);
   if (problem) ctx.addIssue({ code: 'custom', path: ['style'], message: problem });
 };
+/**
+ * A one-run localization (Sprint 60). Its style is checked against its voice as for dubbing
+ * (Sprint 89); the schema is here because the voices are.
+ */
+export const localizeSchema = localizeBaseSchema.superRefine((v, ctx) => {
+  if (v.dub) styleChecked(v, ctx);
+});
 /** Takes turns between female and male voices. */
 export const VOICE_AUTO = 'auto';
 /** The order auto takes voices in: female and male in turn. */

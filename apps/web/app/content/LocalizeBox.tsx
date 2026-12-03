@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  AZURE_VOICE_STYLE_LABEL,
   LOCALIZATION_STATUS_LABEL,
+  LOCALIZATION_VOICES,
+  VOICE_INFO,
+  VOICE_STYLE_PRESETS,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LANGUAGES,
   type AssetResponse,
@@ -63,6 +67,14 @@ export function LocalizeBox({
   const [run, setRun] = useState<LocalizationResponse | null>(null);
   const [language, setLanguage] = useState<SubtitleLanguage>('vi');
   const [dub, setDub] = useState(true);
+  const [voice, setVoice] = useState<(typeof LOCALIZATION_VOICES)[number]>('auto');
+  const [style, setStyle] = useState('');
+  // The Azure voices read Vietnamese only.
+  const voices = LOCALIZATION_VOICES.filter(
+    (v) => v === 'auto' || language === 'vi' || !VOICE_INFO[v].azure,
+  );
+  const info = voice === 'auto' ? null : VOICE_INFO[voice];
+  const fixedStyle = !!info?.azure && !info.styles;
   const [busy, setBusy] = useState(false);
   const path = `/content/assets/${asset.id}/localize`;
   const moving = !!run && MOVING.includes(run.status);
@@ -110,7 +122,12 @@ export function LocalizeBox({
     try {
       const made = await api<LocalizationResponse>(path, {
         method: 'POST',
-        body: JSON.stringify({ language, dub }),
+        body: JSON.stringify({
+          language,
+          dub,
+          voice: dub ? voice : 'auto',
+          style: dub && !fixedStyle && style ? style : null,
+        }),
       });
       watched.current = made.id;
       setRun(made);
@@ -130,7 +147,14 @@ export function LocalizeBox({
           className={`${inputCls} !w-auto`}
           value={language}
           disabled={moving}
-          onChange={(e) => setLanguage(e.target.value as SubtitleLanguage)}
+          onChange={(e) => {
+            const next = e.target.value as SubtitleLanguage;
+            setLanguage(next);
+            if (next !== 'vi' && info?.azure) {
+              setVoice('auto');
+              setStyle('');
+            }
+          }}
         >
           {SUBTITLE_LANGUAGES.map((l) => (
             <option key={l} value={l}>
@@ -147,6 +171,62 @@ export function LocalizeBox({
           />
           Lồng tiếng
         </label>
+        {dub && (
+          <>
+            <select
+              aria-label="Giọng đọc của bản mới"
+              className={`${inputCls} !w-auto`}
+              value={voice}
+              disabled={moving}
+              title="Giọng đọc lồng tiếng. Các giọng của Azure chỉ đọc tiếng Việt."
+              onChange={(e) => {
+                setVoice(e.target.value as (typeof LOCALIZATION_VOICES)[number]);
+                // The styles of one voice are not those of another.
+                setStyle('');
+              }}
+            >
+              {voices.map((v) => (
+                <option key={v} value={v}>
+                  {v === 'auto' ? 'Giọng tự chọn' : VOICE_INFO[v].label}
+                </option>
+              ))}
+            </select>
+            {fixedStyle ? (
+              <select
+                aria-label="Phong cách đọc của bản mới"
+                className={`${inputCls} !w-auto`}
+                disabled
+                title="Giọng này của Azure không đổi được phong cách. Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
+              >
+                <option>Giọng này không đổi phong cách</option>
+              </select>
+            ) : (
+              <select
+                aria-label="Phong cách đọc của bản mới"
+                className={`${inputCls} !w-auto`}
+                value={style}
+                disabled={moving}
+                title="Cách giọng đọc thể hiện. Giọng OpenAI đọc theo lời dặn; giọng Grant và Harper của Azure có vài phong cách riêng."
+                onChange={(e) => setStyle(e.target.value)}
+              >
+                <option value="">Phong cách mặc định</option>
+                {info?.styles
+                  ? info.styles
+                      .filter((st) => st !== 'neutral')
+                      .map((st) => (
+                        <option key={st} value={st}>
+                          {AZURE_VOICE_STYLE_LABEL[st]}
+                        </option>
+                      ))
+                  : VOICE_STYLE_PRESETS.map((p) => (
+                      <option key={p.key} value={p.text}>
+                        {p.label}
+                      </option>
+                    ))}
+              </select>
+            )}
+          </>
+        )}
         <button type="button" className={btnGhostCls} onClick={start} disabled={busy || moving}>
           {moving ? 'Đang làm…' : run ? 'Làm lại' : 'Làm bản tự động'}
         </button>
@@ -154,13 +234,17 @@ export function LocalizeBox({
       <p className="mt-2 text-xs text-muted">
         Một lần bấm: máy Worker nghe lời nói thành phụ đề, AI dịch sang ngôn ngữ đã chọn, rồi giọng
         đọc AI đọc theo đúng thời điểm từng dòng. Phụ đề đã có được dùng lại. Dịch và lồng tiếng là
-        các lần gọi AI có tính phí. Xong thì phụ đề và giọng đọc được chọn sẵn bên dưới; anh/chị xem
-        lại rồi mới bấm xử lý video.
+        các lần gọi AI có tính phí. Xong thì phụ đề và giọng đọc được chọn sẵn bên dưới; anh/chị
+        chọn thêm nhạc nền ở ô “Nhạc nền” nếu muốn, xem lại rồi mới bấm xử lý video.
       </p>
       {run ? (
         <div className="mt-2 text-xs">
           <p>
-            Bản {SUBTITLE_LANGUAGE_LABEL[run.language]}: {LOCALIZATION_STATUS_LABEL[run.status]}
+            Bản {SUBTITLE_LANGUAGE_LABEL[run.language]}
+            {run.dub && run.voice && run.voice !== 'auto'
+              ? `, giọng ${VOICE_INFO[run.voice].label.split(' ')[0]}`
+              : ''}
+            : {LOCALIZATION_STATUS_LABEL[run.status]}
             {run.note ? ` · ${run.note}` : ''}
           </p>
           {run.status !== 'failed' ? (

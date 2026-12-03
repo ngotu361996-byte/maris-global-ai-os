@@ -128,6 +128,7 @@ export class ContentLocalizeService {
           language: body.language,
           dub: body.dub,
           voice: body.voice,
+          style: body.dub ? body.style || null : null,
           budgetUsd: String(body.budgetUsd),
           status: 'transcribing',
           speechSubtitleId: source?.id ?? null,
@@ -145,6 +146,7 @@ export class ContentLocalizeService {
           language: body.language,
           dub: body.dub,
           voice: body.voice,
+          style: body.dub ? body.style || null : null,
           budgetUsd: body.budgetUsd,
           speechSubtitleId: source?.id ?? null,
         },
@@ -280,17 +282,24 @@ export class ContentLocalizeService {
       if (!(await this.move(tenantId, id, row.status, { status: next, subtitleId: sub.id })))
         return;
       if (next === 'ready') return this.finished(tenantId, id);
-      void this.dubbed(ctx, id, sub.id, row.voice);
+      void this.dubbed(ctx, id, sub.id, row.voice, row.style);
     } catch (e) {
       this.logger.error(`localization ${id}: ${(e as Error).message}`);
     }
   }
 
   /** The voice reads the subtitle; runs after the request that started it has answered. */
-  private async dubbed(ctx: Ctx, id: string, subtitleId: string, voice: string): Promise<void> {
+  private async dubbed(
+    ctx: Ctx,
+    id: string,
+    subtitleId: string,
+    voice: string,
+    style: string | null,
+  ): Promise<void> {
     try {
       const made = await this.voice.dub(ctx, subtitleId, {
         voice: voice as NonNullable<Parameters<ContentVoiceService['dub']>[2]['voice']>,
+        style,
       });
       if (
         await this.move(ctx.tenantId, id, 'dubbing', { status: 'ready', voiceItemId: made.itemId })
@@ -430,6 +439,8 @@ export class ContentLocalizeService {
       assetId: row.assetId,
       language: row.language as SubtitleLanguage,
       dub: row.dub,
+      voice: row.voice as LocalizationResponse['voice'],
+      style: row.style,
       status,
       note,
       speechSubtitleId: row.speechSubtitleId,
