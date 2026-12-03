@@ -306,8 +306,11 @@ export async function fetchJobSubtitle(
   token: string,
   jobId: string,
   signal: AbortSignal,
+  /** For an assembly: the subtitle of one of its parts. */
+  subtitleId?: string,
 ): Promise<Cue[]> {
-  const res = await fetch(`${server}/agent/jobs/${jobId}/subtitle`, {
+  const which = subtitleId ? `?subtitleId=${encodeURIComponent(subtitleId)}` : '';
+  const res = await fetch(`${server}/agent/jobs/${jobId}/subtitle${which}`, {
     headers: { 'X-Maris-Device': token },
     signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
   });

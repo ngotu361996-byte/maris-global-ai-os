@@ -2372,12 +2372,12 @@ test('a video is split where its picture changes and one sheet shows every scene
 });
 
 test('assembling: clips end with their video, and the parts share one frame, rate and sound', async () => {
-  const { assembleParts, assembleArgs, assembleSpots, assembleTexts, assembledLength, ASSEMBLE_FPS } = await import('./video');
+  const { assembleParts, assembleArgs, assembleCues, assembleSpots, assembleTexts, assembledLength, ASSEMBLE_FPS } = await import('./video');
   const { ASSEMBLE_LIMITS, workerJobInputSchemas: schemas } = await import('@maris/contracts');
   const id = '00000000-0000-4000-8000-000000000001';
   // What may be asked.
   const ok = schemas['media.assemble'].parse({ clips: [{ assetId: id }] });
-  assert.deepEqual(ok.clips, [{ assetId: id, startSec: 0, endSec: null, covers: [] }]);
+  assert.deepEqual(ok.clips, [{ assetId: id, startSec: 0, endSec: null, covers: [], subtitleId: null }]);
   assert.equal(ok.preset, 'story');
   assert.equal(ok.musicVolume, 0.2);
   assert.equal(schemas['media.assemble'].safeParse({ clips: [] }).success, false);
@@ -2524,6 +2524,36 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   // A long line is made smaller so that it stays inside the band (864 px wide).
   const small = Number(/\\fs(\d+)/.exec(onCover[3]!)![1]);
   assert.ok(small < 50 && small > 20, `long line at ${small}`);
+  // Sprint 93: the lines of each part's subtitles, at the part's time in the result.
+  const three = [
+    { file: 'a', start: 2, length: 4, hasAudio: true, covers: [band], width: 1080, height: 1920 },
+    { file: 'b', start: 0, length: 6, hasAudio: true },
+    { file: 'c', start: 0, length: 4, hasAudio: true, covers: [band], width: 1920, height: 1080 },
+  ];
+  const placed = assembleCues(
+    three,
+    [
+      [
+        { start: 0, end: 1.5, text: 'trước đoạn' },
+        { start: 1.5, end: 3, text: 'vào giữa chừng' },
+        { start: 5, end: 7, text: 'tới hết đoạn' },
+      ],
+      [{ start: 1, end: 2, text: 'đoạn hai' }],
+      null,
+    ],
+    spots,
+    1,
+  );
+  assert.deepEqual(placed.map((x) => [x.from, x.to, x.text, x.spot?.mid ?? null]), [
+    [0, 1, 'vào giữa chừng', 85],
+    // The first part gives way half way through the fade, at 3.5 s.
+    [3, 3.5, 'tới hết đoạn', 85],
+    [4, 5, 'đoạn hai', null],
+  ]);
+  const subs = assembleTexts([], 1080, 1920, 12, spots, placed).split('\n').filter((l) => l.startsWith('Dialogue'));
+  assert.equal(subs.length, 3);
+  assert.ok(subs[0]!.startsWith('Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\\an5\\q2\\pos(540,1632)\\fs') && subs[0]!.endsWith('}vào giữa chừng'), subs[0]);
+  assert.equal(subs[2], 'Dialogue: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,{\\an2}đoạn hai');
   // Without parts to go by, such a text is at the bottom.
   assert.ok(assembleTexts([{ text: 'A', when: 'whole', position: 'cover', seconds: 3 }], 1080, 1920, 5).includes('{\\an2\\fad(250,250)}A'));
 
@@ -2633,6 +2663,8 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   const B = '00000000-0000-4000-8000-000000000002';
   const M = '00000000-0000-4000-8000-000000000003';
   const files: Record<string, string> = { [W]: white, [B]: black, [M]: music };
+  /** Subtitles by id, as the server would give them for a part (Sprint 93). */
+  const said: Record<string, { start: number; end: number; text: string }[]> = {};
   const run = async (input: Record<string, unknown>) => {
     const out = join(dir, `out-${Math.random().toString(36).slice(2)}.mp4`);
     const fetched: string[] = [];
@@ -2651,6 +2683,10 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
         sent.push(`${preset}:${name}`);
         copyFileSync(file, out);
         return { itemId: '00000000-0000-4000-8000-000000000009' };
+      },
+      subtitle: async (id?: string) => {
+        fetched.push(`subtitle:${id}`);
+        return said[id!]!;
       },
     } as never)) as { outputs: { width: number; height: number; durationSec: number }[] };
     return { out, fetched, sent, result };
@@ -2796,6 +2832,30 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   // The second part covers nothing: there the text is at the bottom.
   assert.ok(brightestIn(onBand.out, 2.3, 20, 12) < 60, 'no text where the band was');
   assert.ok(brightestIn(onBand.out, 2.3, 70, 30) > 180, `text at the bottom of the second part: ${brightestIn(onBand.out, 2.3, 70, 30)}`);
+
+  // Sprint 93: the subtitles of a part's video are printed over that part, on its band.
+  const SUB = '00000000-0000-4000-8000-000000000005';
+  said[SUB] = [
+    { start: 0.2, end: 0.9, text: 'KHÔNG THẤY' },
+    { start: 1.6, end: 2.9, text: 'PHAO RẤT NHẠY' },
+  ];
+  const subbed = await run({
+    clips: [
+      // From second 1.5 of its video: only the second line is said in this part.
+      { assetId: B, startSec: 1.5, endSec: 3, subtitleId: SUB, covers: [{ x: 10, y: 20, w: 80, h: 12, mode: 'color', color: '#000000' }] },
+      { assetId: B, startSec: 0, endSec: 1, subtitleId: SUB },
+      { assetId: B, startSec: 0, endSec: 1 },
+    ],
+    preset: 'original',
+  });
+  assert.deepEqual(subbed.fetched, [B, `subtitle:${SUB}`]);
+  assert.ok(brightestIn(subbed.out, 0.7, 20, 12) > 180, `line in the band of the first part: ${brightestIn(subbed.out, 0.7, 20, 12)}`);
+  assert.ok(brightestIn(subbed.out, 0.7, 34, 66) < 60, 'nothing below the band');
+  // The second part has no band: its line (0.2–0.9 of the video) is at the bottom.
+  assert.ok(brightestIn(subbed.out, 2.0, 70, 30) > 180, `line at the bottom of the second part: ${brightestIn(subbed.out, 2.0, 70, 30)}`);
+  assert.ok(brightestIn(subbed.out, 2.0, 0, 60) < 60, 'and not in the band');
+  // The third part asked for no subtitles.
+  assert.ok(brightestIn(subbed.out, 3.5, 0, 100) < 60, 'no line over a part without subtitles');
 
   // Sprint 63: a voice-over is laid over the video, and the music gives way while it speaks.
   const V = '00000000-0000-4000-8000-000000000004';

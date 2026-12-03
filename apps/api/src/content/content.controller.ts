@@ -1311,13 +1311,14 @@ export class ContentAgentController {
     return this.subtitles.agentTranscript(key, id, body);
   }
 
-  /** The subtitle a video job prints on its picture. */
+  /** The subtitle a video job prints on its picture; for an assembly, the one named of a part. */
   @Get(':id/subtitle')
   @RateLimit({ name: 'agent-file', limit: 120, windowSec: 60, by: 'ip' })
   subtitle(
     @Headers('x-maris-device') key: string | undefined,
     @Param('id', new ParseUUIDPipe()) id: string,
+    @Query('subtitleId', new ParseUUIDPipe({ optional: true })) subtitleId?: string,
   ): Promise<{ cues: Cue[] }> {
-    return this.subtitles.agentCues(key, id);
+    return this.subtitles.agentCues(key, id, subtitleId);
   }
 }

@@ -56,6 +56,7 @@ import {
   findFfmpeg,
   canStabilize,
   assembleArgs,
+  assembleCues,
   assembleSpots,
   assembleParts,
   assembledLength,
@@ -141,8 +142,8 @@ export interface JobContext {
   uploadPreview(index: number, data: Buffer): Promise<void>;
   /** Sends the timed text of this transcription job. */
   sendTranscript(result: TranscriptResult): Promise<{ cues: number }>;
-  /** The subtitle this video job prints on its picture. */
-  subtitle(): Promise<Cue[]>;
+  /** The subtitle this video job prints on its picture; for an assembly, the one named of a part. */
+  subtitle(subtitleId?: string): Promise<Cue[]>;
 }
 
 export class JobError extends Error {
@@ -982,6 +983,31 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       }
       // The result's frame: the chosen one, or the first part's own.
       const size = outputSize(input.preset, probes.get(files[0]!.file)!);
+      // The subtitles of the parts (Sprint 93): each fetched once, cut to its part.
+      const spots = assembleSpots(parts, input.fit, size.width, size.height, transitionSec);
+      const fetchedCues = new Map<string, Cue[]>();
+      const partCues: (Cue[] | null)[] = [];
+      for (const [i, c] of input.clips.entries()) {
+        if (!c.subtitleId) {
+          partCues.push(null);
+          continue;
+        }
+        let cues = fetchedCues.get(c.subtitleId);
+        if (!cues) {
+          try {
+            cues = await ctx.subtitle(c.subtitleId);
+          } catch (e) {
+            if (ctx.signal.aborted) throw cancelled();
+            throw new JobError(
+              'MEDIA_DOWNLOAD_FAILED',
+              `Không tải được phụ đề của đoạn ${i + 1}: ${(e as Error).message}`,
+            );
+          }
+          fetchedCues.set(c.subtitleId, cues);
+        }
+        partCues.push(cues);
+      }
+      const lines = assembleCues(parts, partCues, spots, transitionSec);
       const out = join(dir, 'assembled.mp4');
       const plan = assembleArgs({
         parts,
@@ -994,19 +1020,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         background: input.background,
         quality: input.quality,
         transitionSec,
-        texts: input.texts.length > 0,
+        texts: input.texts.length > 0 || lines.length > 0,
         out,
       });
-      if (input.texts.length > 0)
+      if (input.texts.length > 0 || lines.length > 0)
         await writeFile(
           join(dir, ASSEMBLE_TEXT_FILE),
-          assembleTexts(
-            input.texts,
-            size.width,
-            size.height,
-            plan.durationSec,
-            assembleSpots(parts, input.fit, size.width, size.height, transitionSec),
-          ),
+          assembleTexts(input.texts, size.width, size.height, plan.durationSec, spots, lines),
           'utf8',
         );
       ctx.report(
@@ -1315,6 +1335,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.voice_start',
   'media.assemble.covers',
   'media.assemble.text_on_cover',
+  'media.assemble.subtitles',
 ];
 
 /**
@@ -1464,7 +1485,8 @@ export class JobRunner {
           ),
         sendTranscript: (result) =>
           sendTranscript(this.server, this.token, job.id, result, controller.signal),
-        subtitle: () => fetchJobSubtitle(this.server, this.token, job.id, controller.signal),
+        subtitle: (subtitleId?: string) =>
+          fetchJobSubtitle(this.server, this.token, job.id, controller.signal, subtitleId),
         upload: (preset, fileName, data) =>
           uploadJobOutput(
             this.server,

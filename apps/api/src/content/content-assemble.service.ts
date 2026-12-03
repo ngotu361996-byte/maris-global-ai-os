@@ -122,6 +122,9 @@ export class ContentAssembleService {
       usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
       titles.set(c.assetId, asset.title);
     }
+    // A part's subtitles are those of its own video, ready and with lines.
+    for (const c of input.clips)
+      if (c.subtitleId) await this.media.subtitle(tx, ctx, c.subtitleId, c.assetId);
     if (input.musicAssetId) {
       // Music is often kept as an .mp4: a video of the library may be the music, for its sound.
       const music = await this.content.assetIn(tx, ctx, input.musicAssetId);

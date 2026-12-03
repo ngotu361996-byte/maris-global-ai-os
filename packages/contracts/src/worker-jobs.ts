@@ -594,6 +594,11 @@ export const assembleClipSchema = z
       .array(videoCoverSchema)
       .max(VIDEO_COVERS_MAX, `Tối đa ${VIDEO_COVERS_MAX} vùng che cho mỗi đoạn`)
       .default([]),
+    /**
+     * Subtitles of this part's video to print over the part (Sprint 93): on its covered area when
+     * it has one, at the bottom otherwise.
+     */
+    subtitleId: z.uuid().nullable().default(null),
   })
   .strict()
   .refine(endAfterStart, {
@@ -909,6 +914,7 @@ export const WORKER_FEATURES = [
   'media.assemble.voice_start',
   'media.assemble.covers',
   'media.assemble.text_on_cover',
+  'media.assemble.subtitles',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -929,6 +935,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.voice_start': 'cho giọng đọc bắt đầu giữa video dựng',
   'media.assemble.covers': 'che chữ cũ trong video dựng',
   'media.assemble.text_on_cover': 'đặt chữ lên vùng che của video dựng',
+  'media.assemble.subtitles': 'in phụ đề lên video dựng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -949,6 +956,9 @@ const clipsHaveCovers = (i: Loose) =>
     return Array.isArray(covers) && covers.length > 0;
   });
 
+const clipsHaveSubtitles = (i: Loose) =>
+  Array.isArray(i.clips) &&
+  i.clips.some((c) => typeof (c as Loose | null)?.subtitleId === 'string');
 const textsOnCover = (i: Loose) =>
   Array.isArray(i.texts) && i.texts.some((t) => (t as Loose | null)?.position === 'cover');
 
@@ -968,6 +978,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     }
     if (clipsHaveCovers(i)) need.push('media.assemble.covers');
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
+    if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
     return need;
   }
   if (kind === 'media.ai.image') {
@@ -1014,11 +1025,16 @@ export function jobInputFor(
       delete out.duckMusic;
     }
     if (!capabilities.includes('media.assemble.voice_start')) delete out.voiceStartSec;
-    // An older worker does not know a part's `covers` and would refuse the whole job for it.
-    if (!capabilities.includes('media.assemble.covers') && Array.isArray(out.clips))
+    // An older worker does not know a part's `covers` or `subtitleId` and would refuse the whole
+    // job for either.
+    const noCovers = !capabilities.includes('media.assemble.covers');
+    const noSubtitles = !capabilities.includes('media.assemble.subtitles');
+    if ((noCovers || noSubtitles) && Array.isArray(out.clips))
       out.clips = out.clips.map((c) => {
         if (!c || typeof c !== 'object') return c;
-        const { covers: _covers, ...rest } = c as Loose;
+        const rest = { ...(c as Loose) };
+        if (noCovers) delete rest.covers;
+        if (noSubtitles) delete rest.subtitleId;
         return rest;
       });
     return out;

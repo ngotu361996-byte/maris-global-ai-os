@@ -1398,6 +1398,42 @@ export interface PartSpot {
   to: number;
   spot: CoverSpot | null;
 }
+/** A line of a part's subtitles at its time in the assembled video, with the part's area. */
+export interface PlacedCue {
+  from: number;
+  to: number;
+  text: string;
+  spot: CoverSpot | null;
+}
+
+/**
+ * The subtitles of the parts as lines of the assembled video (Sprint 93): of each part's video
+ * only what is said in the part, moved to where the part shows and kept inside that time (a fade
+ * is shared half and half, as in `spots`).
+ */
+export function assembleCues(
+  parts: readonly AssemblePart[],
+  cues: readonly (readonly { start: number; end: number; text: string }[] | null)[],
+  spots: readonly PartSpot[],
+  transitionSec = 0,
+): PlacedCue[] {
+  const T = parts.length > 1 ? transitionSec : 0;
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const out: PlacedCue[] = [];
+  let start = 0;
+  for (const [i, p] of parts.entries()) {
+    const shown = spots[i];
+    for (const c of shown ? (cues[i] ?? []) : []) {
+      // The cue in the video's own time, then in the part's, then in the result's.
+      const from = r3(Math.max(shown!.from, start + Math.max(0, c.start - p.start)));
+      const to = r3(Math.min(shown!.to, start + Math.min(p.length, c.end - p.start)));
+      if (to - from > 0.05) out.push({ from, to, text: c.text, spot: shown!.spot });
+    }
+    start = start + p.length - T;
+  }
+  return out;
+}
+
 /** Bold Arial runs a little wider than the regular letters `lineWidth` counts. */
 const BOLD_WIDER = 1.1;
 
@@ -1450,6 +1486,8 @@ export function assembleTexts(
   total: number,
   /** For texts placed on the covered area: when each part shows, and where its area lands. */
   spots: readonly PartSpot[] = [],
+  /** The subtitles of the parts, already at their times in the result (Sprint 93). */
+  cues: readonly PlacedCue[] = [],
 ): string {
   const size = Math.round(Math.min(width, height) * 0.08);
   const side = Math.round(width * 0.06);
@@ -1510,6 +1548,36 @@ export function assembleTexts(
       })
       .join('\n');
   });
+  // The subtitles of the parts: each line on its part's covered area and as large as fits inside
+  // it, or at the bottom over a part that covers nothing.
+  for (const c of cues) {
+    const rows = c.text
+      .replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi, '')
+      .replace(/[{]/g, '(')
+      .replace(/[}]/g, ')')
+      .replace(/\\/g, '/')
+      .split(/\r?\n/)
+      .map((r) => r.trim())
+      .filter(Boolean);
+    if (rows.length === 0) continue;
+    const when = `${assTime(c.from)},${assTime(c.to)}`;
+    if (!c.spot) {
+      lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${rows.join('\\N')}`);
+      continue;
+    }
+    const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
+    const boxW = (c.spot.w / 100) * width;
+    const boxH = (c.spot.h / 100) * height;
+    const fs = Math.max(
+      8,
+      Math.round(Math.min(size, (boxH * 0.8) / rows.length, (boxW * 0.94) / widest)),
+    );
+    const x = Math.round((c.spot.midX / 100) * width);
+    const y = Math.round((c.spot.mid / 100) * height);
+    lines.push(
+      `Dialogue: 0,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}}${rows.join('\\N')}`,
+    );
+  }
   return [...head, ...lines, ''].join('\n');
 }
 
