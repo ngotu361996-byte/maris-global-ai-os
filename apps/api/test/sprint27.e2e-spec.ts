@@ -394,7 +394,8 @@ describe('Sprint 27 (e2e): TikTok Center and posting', () => {
       body: 'Không phải video.',
     });
     for (const id of Object.values(item)) await approve(id);
-  });
+    // Seven items are made and approved here: too much for a hook's 5 seconds on a slow machine.
+  }, 30_000);
 
   afterAll(async () => {
     await app.close();
