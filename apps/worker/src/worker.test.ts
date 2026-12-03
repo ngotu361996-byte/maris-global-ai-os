@@ -1499,18 +1499,18 @@ test('a found area is filled with the colour around it and each subtitle line is
     said[0],
     'Dialogue: 0,0:00:00.30,0:00:03.80,Default,,0,0,0,,{\\pos(768,810)\\fs68\\bord6.1}Xin chào',
   );
-  // The line is too long for the area in one row: in two rows its letters are larger (Sprint 96).
-  // Braces and backslashes cannot act as codes.
+  // The line is too long for the area in one row: in two rows its letters are larger (Sprint 96),
+  // and fully inside the area (Sprint 97). Braces and backslashes cannot act as codes.
   assert.equal(
     said[1],
-    'Dialogue: 0,0:00:04.00,1:01:01.25,Default,,0,0,0,,{\\pos(768,810)\\fs43\\bord3.9}Dòng này dài hơn hẳn dòng\\Nchữ cũ ở trong video (/an8)',
+    'Dialogue: 0,0:00:04.00,1:01:01.25,Default,,0,0,0,,{\\pos(768,810)\\fs38\\bord3.4}Dòng này dài hơn hẳn dòng\\Nchữ cũ ở trong video (/an8)',
   );
   // Two short lines would share the area's height (108 px) at 46 px: in one row, which fits the
   // area's width, they are as large as usual (Sprint 96). SRT markup is dropped.
   assert.match(said[2]!, /\\fs68\\bord6\.1\}Hai dòng ở đây$/);
-  // A line far too long for the area is wrapped: in two rows it is larger than half the usual
-  // size it used to be held at in one row (34 px), so the text stays readable (Sprint 96).
-  assert.match(said[3]!, /\\fs42\\bord3\.8\}Một dòng dài tới mức không thể nào nằm\\Ngọn trong vùng che/);
+  // A line far too long for the area is wrapped in two rows, broken before a word that starts a
+  // phrase ("trong") rather than inside "nằm gọn" (Sprint 97).
+  assert.match(said[3]!, /\\fs38\\bord3\.4\}Một dòng dài tới mức không thể nào nằm gọn\\Ntrong vùng che/);
 
   // The area in each output: a 1080 x 1920 picture cropped to a square keeps the area's width and
   // makes it taller in percent of the frame.
@@ -3493,29 +3493,38 @@ test('assembling: texts and subtitles are printed in the colours asked for (FFmp
   assert.equal(white, 0);
 });
 
-test('assembling: text on a covered area stays readable and goes on the widest area', async () => {
+test('assembling: text on a covered area fits inside it and goes on the widest area', async () => {
   const { assembleSpots, assembleTexts, fitToBand, lineWidth } = await import('./video');
   const size = 86; // the usual size on a 1080 x 1920 frame
+  const inside = (t: { rows: string[]; fs: number }, w: number, h: number) => {
+    for (const r of t.rows) assert.ok(lineWidth(r) * 1.1 * t.fs <= w * 0.92, `${r} at ${t.fs}`);
+    assert.ok(t.rows.length * t.fs * 1.2 <= h * 0.85, `${t.rows.length} rows at ${t.fs}`);
+  };
   // What fits is left as written, at the usual size.
-  assert.deepEqual(fitToBand(['Mua ngay'], 864, 192, size, 1080), { rows: ['Mua ngay'], fs: 86 });
+  assert.deepEqual(fitToBand(['Mua ngay'], 864, 192, size), { rows: ['Mua ngay'], fs: 86 });
   // Rows the writer chose are kept when they fit.
-  assert.deepEqual(fitToBand(['Mua ngay', 'hôm nay'], 864, 250, size, 1080).rows, ['Mua ngay', 'hôm nay']);
-  // A sentence in an area like the one of the report (60% of the frame wide, 7.6% high): one row
-  // would be 16 px high; in three rows it is more than twice that, and still inside the area.
+  assert.deepEqual(fitToBand(['Mua ngay', 'hôm nay'], 864, 250, size).rows, ['Mua ngay', 'hôm nay']);
+  // A sentence in an area like the one of the report (60% of the frame wide, 7.6% high) is
+  // wrapped into the rows that give the largest letters, all inside the area.
   const line = 'Chú ý nhìn, chiếc phao này hiện đang điều chỉnh ở trạng thái toàn gỗ';
-  const inMid = fitToBand([line], 650, 146, size, 1080);
-  assert.equal(inMid.rows.length, 3);
+  const inMid = fitToBand([line], 650, 146, size);
   assert.equal(inMid.rows.join(' '), line);
-  assert.ok(inMid.fs >= 36, `in three rows at ${inMid.fs}`);
-  for (const r of inMid.rows) assert.ok(lineWidth(r) * 1.1 * inMid.fs <= 650, r);
-  // A thin area (3.2% high) cannot hold readable letters: they stay at the smallest readable size
-  // and overrun the area's height, in rows no wider than the area.
-  const thin = fitToBand([line], 810, 62, size, 1080);
-  assert.equal(thin.fs, 39);
-  assert.equal(thin.rows.length, 2);
-  for (const r of thin.rows) assert.ok(lineWidth(r) * 1.1 * thin.fs <= 810 * 0.94, r);
-  // One long word is not broken.
-  assert.deepEqual(fitToBand(['Supercalifragilistic'], 200, 40, size, 1080).rows, ['Supercalifragilistic']);
+  assert.ok(inMid.rows.length >= 2 && inMid.fs >= 25, `${inMid.rows.length} rows at ${inMid.fs}`);
+  inside(inMid, 650, 146);
+  // A thin area (3.2% high) is not grown and not overrun: the letters shrink until they fit.
+  const thin = fitToBand([line], 810, 62, size);
+  inside(thin, 810, 62);
+  assert.ok(thin.fs < 39, `${thin.fs}`);
+  // Rows are broken where a phrase ends or starts, not inside a word of two syllables.
+  assert.deepEqual(fitToBand(['Hôm nay mình sẽ hướng dẫn các bạn cách câu cá, rất đơn giản thôi'], 900, 250, size).rows, [
+    'Hôm nay mình sẽ hướng dẫn',
+    'các bạn cách câu cá,',
+    'rất đơn giản thôi',
+  ]);
+  // One long word is not broken, and shrinks to the area's width.
+  const word = fitToBand(['Supercalifragilistic'], 200, 40, size);
+  assert.deepEqual(word.rows, ['Supercalifragilistic']);
+  inside(word, 200, 40);
 
   // Of two areas, the text goes on the wider one, not on the one with more surface.
   const block = { x: 20, y: 35, w: 60, h: 8, mode: 'color' as const, color: '#888888' };
@@ -3535,11 +3544,11 @@ test('assembling: text on a covered area stays readable and goes on the widest a
     1920,
   );
   assert.equal(low!.spot!.mid, 75.6);
-  // The subtitle of the part is printed there, wrapped, at a readable size.
+  // The subtitle of the part is printed there, in one row small enough to stay inside the thin area.
   const [sub] = assembleTexts([], 1080, 1920, 5, [spot!], [{ from: 0, to: 4, text: line, spot: spot!.spot }])
     .split('\n')
     .filter((l) => l.startsWith('Dialogue'));
-  assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs39\\bord3\.1\}[^\\]+\\N[^\\]+$/);
+  assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs23\\bord1\.8\}[^\\]+$/);
 });
 
 test('old text is covered only while it shows (FFmpeg)', async (t) => {

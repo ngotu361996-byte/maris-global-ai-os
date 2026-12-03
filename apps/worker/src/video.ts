@@ -297,8 +297,8 @@ export function subtitlesOnCover(
       .split(/\r?\n/)
       .map((r) => r.trim())
       .filter(Boolean);
-    // Wrapped to fit the area when a line is too long for it, at a readable size (Sprint 96).
-    const laid = fitToBand(rows, boxW, boxH, normal, width);
+    // Wrapped and shrunk to sit fully inside the area, which is never grown (Sprint 97).
+    const laid = fitToBand(rows, boxW, boxH, normal);
     const size = laid.fs;
     const border = Math.max(1, Math.round(size * 0.09 * 10) / 10);
     return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
@@ -1470,20 +1470,81 @@ export function assembleCues(
 
 /** Bold Arial runs a little wider than the regular letters `lineWidth` counts. */
 const BOLD_WIDER = 1.1;
-/** Text on a covered area is never smaller than this share of the usual size: it must be readable. */
-const BAND_TEXT_FLOOR = 0.45;
+/**
+ * Room the letters of a covered area may take (Sprint 97): rows are about 1.2 times the letter
+ * size high with their outline, and a margin is left all round, so the text sits fully inside.
+ */
+const BAND_FILL_H = 0.7;
+const BAND_FILL_W = 0.9;
+/** Below this size letters cannot be drawn at all; a text that does not fit even so overruns. */
+const BAND_TEXT_MIN = 8;
 
-/** `words` in `n` rows of about the same width, in order. */
+/** A row ending in one of these ends a phrase: a good place to break. */
+const PHRASE_END = /[,.;:!?…)»"”]$/;
+/**
+ * Vietnamese (and English) words that start a new part of a sentence: breaking before one reads
+ * almost as well as at a comma, while breaking elsewhere may split a word of two syllables
+ * ("hướng dẫn").
+ */
+const PHRASE_START = new Set(
+  (
+    'và với nhưng mà thì là của để cho khi nếu vì nên rồi còn hay hoặc ở tại trong trên dưới từ đến ' +
+    'đang đã sẽ vẫn cũng chỉ rất các những mỗi mọi này đó kia sau trước bằng như theo về ' +
+    'and but or with for to of in on at by from when if because so that which the'
+  ).split(' '),
+);
+
+/**
+ * How well `rows` read (Sprint 97), lower is better: the widest row sets the letter size, so it
+ * counts most; a break that ends a phrase (or comes before a word that starts one) reads better, a row of one short word left alone and
+ * rows of very different widths read worse.
+ */
+function rowsCost(rows: readonly string[]): number {
+  const widths = rows.map(lineWidth);
+  const widest = Math.max(...widths);
+  let cost = widest;
+  rows.forEach((r, i) => {
+    const next = rows[i + 1]?.split(' ')[0]?.toLowerCase();
+    if (next !== undefined && !PHRASE_END.test(r)) cost += widest * (PHRASE_START.has(next) ? 0.04 : 0.2);
+    if (rows.length > 1 && !/\s/.test(r)) cost += widest * 0.15;
+  });
+  const narrowest = Math.min(...widths);
+  return cost + (widest - narrowest) * 0.05;
+}
+
+/**
+ * `words` in `n` rows, in order, broken where they read best (`rowsCost`): every way to break is
+ * tried, which is quick for a subtitle line; a very long text is broken into rows of about the
+ * same width instead.
+ */
 function wrapRows(words: readonly string[], n: number): string[] {
   if (n <= 1 || words.length <= 1) return [words.join(' ')];
+  const k = Math.min(n, words.length);
+  if (words.length > 40) return evenRows(words, k);
+  let best: string[] = [];
+  let bestCost = Infinity;
+  const pick = (from: number, left: number, rows: string[]) => {
+    if (left === 1) {
+      const all = [...rows, words.slice(from).join(' ')];
+      const c = rowsCost(all);
+      if (c < bestCost) [best, bestCost] = [all, c];
+      return;
+    }
+    for (let to = from + 1; to <= words.length - left + 1; to++)
+      pick(to, left - 1, [...rows, words.slice(from, to).join(' ')]);
+  };
+  pick(0, k, []);
+  return best;
+}
+
+/** `words` in `n` rows of about the same width, in order. */
+function evenRows(words: readonly string[], n: number): string[] {
   const target = lineWidth(words.join(' ')) / n;
   const rows: string[] = [];
   let row: string[] = [];
   words.forEach((w, i) => {
     const left = words.length - i;
     const need = n - rows.length - 1;
-    // Start a new row when this one is full, or when the words left are just enough for the
-    // rows still to come.
     if (
       row.length > 0 &&
       rows.length < n - 1 &&
@@ -1499,33 +1560,30 @@ function wrapRows(words: readonly string[], n: number): string[] {
 }
 
 /**
- * A text laid out for a covered area `boxW` x `boxH` pixels (Sprint 95): in the rows it was
- * written in when that fits at the usual size, else wrapped into up to 4 rows, whichever gives
- * the largest letters. Letters never go below a readable size: a small area is then overrun
- * (the text stays centred on it) rather than filled with letters nobody can read.
+ * A text laid out for a covered area `boxW` x `boxH` pixels: in the rows it was written in, or
+ * wrapped into up to 4 rows, whichever gives the largest letters that stay fully inside the area
+ * with a margin, never larger than the usual size. The area is never grown (Sprint 97): letters
+ * shrink as much as it takes to fit.
  */
 export function fitToBand(
   written: readonly string[],
   boxW: number,
   boxH: number,
   size: number,
-  frameW: number,
 ): { rows: string[]; fs: number } {
   const at = (rows: readonly string[]) => {
     const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
-    return { widest, fs: Math.min(size, (boxH * 0.8) / rows.length, (boxW * 0.94) / widest) };
+    return Math.min(size, (boxH * BAND_FILL_H) / rows.length, (boxW * BAND_FILL_W) / widest);
   };
-  let best = { rows: [...written], ...at(written) };
+  let best = { rows: [...written], fs: at(written) };
   const words = written.join(' ').split(/\s+/).filter(Boolean);
-  const tries = [1, 2, 3, 4].map((n) => wrapRows(words, n)).map((rows) => ({ rows, ...at(rows) }));
-  if (best.fs < size) for (const t of tries) if (t.fs > best.fs + 0.5) best = t;
-  const floor = Math.max(8, size * BAND_TEXT_FLOOR);
-  if (best.fs >= floor) return { rows: best.rows, fs: Math.round(best.fs) };
-  // Too small to read: the fewest rows that stay inside the area's width (or most of the
-  // frame's, when the area is narrow) at the smallest readable size.
-  const room = Math.max(boxW * 0.94, frameW * 0.6);
-  const fits = tries.find((t) => t.widest * floor <= room) ?? tries[tries.length - 1]!;
-  return { rows: fits.rows, fs: Math.round(floor) };
+  for (const n of [1, 2, 3, 4]) {
+    const rows = wrapRows(words, n);
+    const fs = at(rows);
+    // Fewer rows win a tie: a reader takes in one row more easily than two.
+    if (fs > best.fs + 0.5) best = { rows, fs };
+  }
+  return { rows: best.rows, fs: Math.max(BAND_TEXT_MIN, Math.round(best.fs)) };
 }
 
 /**
@@ -1637,7 +1695,7 @@ export function assembleTexts(
           return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an2${ends}}${text}`;
         const boxW = (s.spot.w / 100) * width;
         const boxH = (s.spot.h / 100) * height;
-        const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
+        const { rows, fs } = fitToBand(written, boxW, boxH, size);
         const x = Math.round((s.spot.midX / 100) * width);
         const y = Math.round((s.spot.mid / 100) * height);
         return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${rows.join('\\N')}`;
@@ -1663,7 +1721,7 @@ export function assembleTexts(
     }
     const boxW = (c.spot.w / 100) * width;
     const boxH = (c.spot.h / 100) * height;
-    const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
+    const { rows, fs } = fitToBand(written, boxW, boxH, size);
     const x = Math.round((c.spot.midX / 100) * width);
     const y = Math.round((c.spot.mid / 100) * height);
     lines.push(
