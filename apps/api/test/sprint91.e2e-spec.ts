@@ -73,6 +73,7 @@ describe('Sprint 91: areas to hide in the parts of an assembly', () => {
         ...S64,
         'media.assemble.covers',
         'media.assemble.subtitles',
+        'media.assemble.text_color',
       ]),
     ).toEqual(hiding);
   });
