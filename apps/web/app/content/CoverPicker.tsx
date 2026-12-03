@@ -12,6 +12,7 @@ import {
 } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
 import { api, fileUrl } from '@/lib/api';
+import { clock } from './ScenePicker';
 
 /** inputCls is full width; a class added beside `w-full` does not reliably win, so replace it. */
 const narrowCls = inputCls.replace('w-full', 'w-auto');
@@ -25,6 +26,16 @@ const clamp = (n: number) => Math.min(100, Math.max(0, n));
  * new subtitles and the logo are added. A Worker can find the printed text itself (Sprint 55): its
  * areas are drawn here for the person to check, change or drop.
  */
+/**
+ * When an area is covered, in the words of the list (Sprint 96): only while the old text shows,
+ * as the AI search found; nothing when the area is covered for the whole video.
+ */
+export function coverWhen(c: Pick<VideoCover, 'fromSec' | 'toSec'>): string {
+  if (c.fromSec === undefined && c.toSec === undefined) return '';
+  if (c.toSec === undefined) return `, che từ ${clock(c.fromSec ?? 0)} tới hết`;
+  return `, che lúc ${clock(c.fromSec ?? 0)}–${clock(c.toSec)}`;
+}
+
 export function CoverPicker({
   asset,
   covers,
@@ -263,6 +274,7 @@ export function CoverPicker({
             <li key={i} className="flex flex-wrap items-center gap-2">
               <span className="text-muted">
                 Vùng {i + 1}: ngang {c.x}–{round(c.x + c.w)}%, dọc {c.y}–{round(c.y + c.h)}%
+                {coverWhen(c)}
               </span>
               <select
                 aria-label={`Cách che vùng ${i + 1}`}
@@ -283,6 +295,16 @@ export function CoverPicker({
                   value={c.color}
                   onChange={(e) => set(i, { color: e.target.value })}
                 />
+              )}
+              {coverWhen(c) && (
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  title="Khi AI đoán sai lúc chữ hiện: che vùng này từ đầu tới cuối video."
+                  onClick={() => set(i, { fromSec: undefined, toSec: undefined })}
+                >
+                  Che suốt video
+                </button>
               )}
               <button
                 type="button"

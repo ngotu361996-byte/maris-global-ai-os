@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { TextSearchResponse, TextSearchesResponse, VideoCover } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
+import { coverWhen } from './CoverPicker';
 
 /** The areas to cover in each video of an assembly, by the id of the video. */
 export type CoversByAsset = Record<string, VideoCover[]>;
@@ -29,7 +30,7 @@ export function bandCovers(covers: CoversByAsset, band: string | null): CoversBy
 export function bandPlace(c: VideoCover): string {
   const mid = c.y + c.h / 2;
   const where = mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
-  return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình)`;
+  return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình${coverWhen(c)})`;
 }
 
 /** The found areas without those the user turned off, by their place in the list. */
