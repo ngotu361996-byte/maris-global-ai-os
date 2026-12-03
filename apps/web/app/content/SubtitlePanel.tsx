@@ -206,7 +206,7 @@ export function SubtitlePanel({
   /** A step of the AI plan to do here (Sprint 83). */
   hint?: ToolHint | null;
 }) {
-  const plan = useToolHint<HTMLElement>(hint, ['vid.subtitle', 'vid.localize']);
+  const plan = useToolHint<HTMLElement>(hint, ['vid.subtitle']);
   const [data, setData] = useState<SubtitlesResponse | null>(null);
   const [language, setLanguage] = useState<TranscribeLanguage>('auto');
   const [importLang, setImportLang] = useState<SubtitleLanguage>('vi');
