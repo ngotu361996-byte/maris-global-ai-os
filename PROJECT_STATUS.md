@@ -268,6 +268,7 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Nhật ký: `content.creative_brief.drafted` nay trỏ tới kế hoạch đã lưu; thêm `content.creative_plan.step_done`, `content.creative_plan.step_undone` (chỉ ghi khi có thay đổi) và `content.creative_plan.deleted`, cùng transaction
 - Web (khung "AI Đạo diễn sáng tạo"): danh sách "Kế hoạch đã lưu" (yêu cầu, giờ lập, đã xong mấy bước, nút Xóa), mở trang thì hiện lại kế hoạch mới nhất; mỗi bước có ô "Tôi đã làm xong bước này", bước đã xong hiện mờ đi
 - Kiểm thử: `apps/api/test/sprint84.e2e-spec.ts` (4 bài: lưu và liệt kê, đánh dấu, RLS, xóa và giới hạn 20)
+- Thử trên trình duyệt với AI giả lập: lập hai kế hoạch, đánh dấu bước 1 và 3, tải lại trang thì kế hoạch mới nhất và hai dấu vẫn còn; mở lại kế hoạch cũ, nút "Mở công cụ này" vẫn mở đúng khung; bỏ dấu, xóa kế hoạch, tải lại trang còn một kế hoạch
 - Giới hạn: các bước lưu đúng như lúc lập (tên tệp, giá ước tính không tự cập nhật về sau); ô đánh dấu do người bấm, MARIS chưa tự biết một bước đã chạy xong; chưa nối kết quả của bước trước sang bước sau; một bước "× 3" vẫn cần bấm chạy ba lần; kế hoạch cũ hơn 20 kế hoạch mới nhất không hiện ra và chưa có việc dọn tự động; chưa chạy trên máy chủ hệ thống
 
 ## Sprint 83 – Mở công cụ từ kế hoạch của AI Đạo diễn sáng tạo (Giai đoạn 15)
