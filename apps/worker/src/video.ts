@@ -487,10 +487,15 @@ export interface VoiceOver {
 }
 
 /** The sound of an output with a voice laid over input 0, before anything is cut from it. */
-function voiceSound(voiceIdx: number, originalVolume: number | null): { graph: string[]; last: string } {
-  if (originalVolume === null) return { graph: [], last: `[${voiceIdx}:a]apad` };
+function voiceSound(
+  voiceIdx: number,
+  originalVolume: number | null,
+  /** The voice under another label than its input (when it is also the key that lowers the music). */
+  from = `${voiceIdx}:a`,
+): { graph: string[]; last: string } {
+  if (originalVolume === null) return { graph: [], last: `[${from}]apad` };
   return {
-    graph: [`[0:a]volume=${originalVolume}[orig]`, `[${voiceIdx}:a]apad[voice]`],
+    graph: [`[0:a]volume=${originalVolume}[orig]`, `[${from}]apad[voice]`],
     last: '[orig][voice]amix=inputs=2:duration=first:dropout_transition=0:normalize=0',
   };
 }
@@ -1143,6 +1148,8 @@ export function videoArgs(o: {
   source: string;
   logo: string | null;
   voice: string | null;
+  /** Music under the whole output (Sprint 87), repeated when shorter and faded out at the end. */
+  music?: string | null;
   /** Print SUBTITLE_FILE (in FFmpeg's working folder) on the picture. */
   subtitles?: boolean;
   /** The subtitles are in SUBTITLE_COVER_FILE, already placed and sized on the covered area. */
@@ -1171,6 +1178,10 @@ export function videoArgs(o: {
   if (o.logo) args.push('-i', o.logo);
   const voiceIdx = o.voice ? next++ : -1;
   if (o.voice) args.push('-i', o.voice);
+  // Jobs queued before Sprint 87 have no music.
+  const music = o.music && (input.musicVolume ?? 0) > 0 ? o.music : null;
+  const musicIdx = music ? next++ : -1;
+  if (music) args.push('-stream_loop', '-1', '-i', music);
 
   const bg = `0x${input.background.slice(1)}`;
   const chain: string[] = [];
@@ -1249,20 +1260,47 @@ export function videoArgs(o: {
   } else graph.push(`[${src}]${chain.join(',')},${subs}format=yuv420p[v]`);
 
   let audio: string | null = null;
+  // With music, the sound made so far is `said`, and the music is mixed under it.
+  const said = music ? '[said]' : '[a]';
+  const duck = !!(music && o.voice && (input.duckMusic ?? true));
   if (o.voice) {
-    const sound = voiceSound(voiceIdx, input.voiceMix === 'mix' && probe.hasAudio ? input.originalVolume : null);
+    // The voice is heard, and is also the key that lowers the music while it speaks.
+    if (duck) graph.push(`[${voiceIdx}:a]asplit=2[spoken][cue]`);
+    const sound = voiceSound(
+      voiceIdx,
+      input.voiceMix === 'mix' && probe.hasAudio ? input.originalVolume : null,
+      duck ? 'spoken' : undefined,
+    );
     graph.push(...sound.graph);
     // The voice is padded without end, so it is cut to the length before the parts are chosen.
+    const chosen = parts ? `,aselect='${keep}',asetpts=N/SR/TB` : '';
     graph.push(
-      parts
-        ? `${sound.last},atrim=0:${o.cut.length},aselect='${keep}',asetpts=N/SR/TB[a]`
+      parts || music
+        ? `${sound.last},atrim=0:${o.cut.length}${chosen}${said}`
         : `${sound.last}[a]`,
     );
-    audio = '[a]';
+    if (duck)
+      graph.push(`[cue]${ASSEMBLE_SOUND},apad,atrim=0:${o.cut.length}${chosen}[key]`);
+    audio = said;
   } else if (probe.hasAudio && parts) {
-    graph.push(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB[a]`);
+    graph.push(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB${said}`);
+    audio = said;
+  } else if (probe.hasAudio) audio = music ? '[0:a:0]' : '0:a:0';
+  if (music) {
+    // The music runs under the whole output, so it is laid after the silences are taken out.
+    const fade = Math.min(1, length / 2);
+    const laid = `[${musicIdx}:a:0]${ASSEMBLE_SOUND},volume=${input.musicVolume},atrim=0:${length},afade=t=out:st=${Math.round((length - fade) * 1000) / 1000}:d=${fade}`;
+    const under = audio ? '[music]' : '[a]';
+    if (duck) graph.push(`${laid}[loud]`, `[loud][key]sidechaincompress=${ASSEMBLE_DUCK}${under}`);
+    else graph.push(`${laid}${under}`);
+    // A video whose own sound ends early keeps its music to the end.
+    if (audio)
+      graph.push(
+        `${audio}${ASSEMBLE_SOUND}[spoke]`,
+        `[spoke][music]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0[a]`,
+      );
     audio = '[a]';
-  } else if (probe.hasAudio) audio = '0:a:0';
+  }
 
   args.push('-filter_complex', graph.join(';'), '-map', '[v]');
   if (audio) args.push('-map', audio, '-c:a', 'aac', '-b:a', '128k', '-ac', '2');

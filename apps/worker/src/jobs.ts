@@ -520,6 +520,19 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const voice = input.voiceItemId
         ? await fetchTo({ itemId: input.voiceItemId }, 'voice', 'giọng đọc', maxBytes)
         : null;
+      // Jobs queued before Sprint 87 have no music.
+      let music: string | null = null;
+      if (input.musicAssetId && (input.musicVolume ?? 0) > 0) {
+        music = await fetchTo({ assetId: input.musicAssetId }, 'music', 'nhạc nền', maxBytes);
+        try {
+          if (!(await probeSound(ff.ffprobe, music)).hasAudio) throw new Error('Tệp không có tiếng');
+        } catch (e) {
+          throw new JobError(
+            'MEDIA_AUDIO_INVALID',
+            `Không đọc được nhạc nền: ${(e as Error).message}`,
+          );
+        }
+      }
       let cues: Cue[] | null = null;
       if (input.subtitleId) {
         try {
@@ -636,7 +649,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
               ? `; cắt khoảng lặng, bớt ${Math.round((cut.length - partsLength(parts)) * 10) / 10} giây, còn ${parts.length} đoạn nối liền`
               : '; không có khoảng lặng nào đủ dài để cắt'
             : ''
-        }${input.stabilize ? '; chống rung' : ''}${scan ? '; khung hình bám theo chủ thể' : ''}`,
+        }${input.stabilize ? '; chống rung' : ''}${scan ? '; khung hình bám theo chủ thể' : ''}${music ? '; có nhạc nền' : ''}`,
       );
 
       const outputs: MediaOutput[] = [];
@@ -664,6 +677,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           source,
           logo,
           voice,
+          music,
           subtitles: shown.length > 0,
           subtitlesOnCover: onCover !== null,
           parts,
@@ -1272,6 +1286,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.silence_cut_voice',
   'media.video.color',
   'media.video.reframe',
+  'media.video.music',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [

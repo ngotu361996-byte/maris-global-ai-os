@@ -476,6 +476,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   không có dòng `ai.provider_calls`, chi phí chỉ nằm trong audit. Chỉ đọc tiếng Việt.
 - Phong cách đọc (Sprint 86): hai giọng MAI-Voice `azure-mai-*` có `styles` trong `VOICE_INFO`; `azureSsml` bọc lời đọc bằng
   `mstts:express-as` khi có phong cách (`azureStyleOf`), `voiceStyleProblem` từ chối phong cách không thuộc giọng đó
+- Nhạc nền trong Xử lý video (Sprint 87): `musicAssetId`, `musicVolume`, `duckMusic` của việc `media.video`; tính năng Worker
+  `media.video.music`. `videoArgs` lồng nhạc sau khi đã cắt khoảng lặng, cho nhạc nhỏ lại theo giọng đọc lồng vào
 - AI so với ảnh gốc (Sprint 76, `qa.visual`): `POST content/items/:id/visual-check` (`ContentVisualCheckService`) gửi ảnh nguồn
   và ảnh thành phẩm cho AI qua bộ định tuyến, đọc câu trả lời bằng `parseVisualCheck` rồi lưu vào `content.visual_checks`
   theo phiên bản cùng audit. Khác biệt chỉ là cảnh báo `VISUAL_*` trong Kiểm định tự động (`withVisualFindings`), không chặn duyệt.

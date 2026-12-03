@@ -63,6 +63,7 @@ const USES_SUBTITLE_ON_COVER = sql`((${schema.workerJobs.input}->>'subtitleId') 
   AND ${schema.workerJobs.input} #>> '{subtitleStyle,position}' = 'cover')`;
 const USES_STABILIZE = sql`(${schema.workerJobs.input}->>'stabilize') = 'true'`;
 const USES_REFRAME = sql`(${schema.workerJobs.input}->>'reframe') = 'true'`;
+const USES_MUSIC = sql`(${schema.workerJobs.input}->>'musicAssetId') IS NOT NULL`;
 const USES_COLOR = sql`COALESCE(${schema.workerJobs.input}->>'color', 'none') <> 'none'`;
 const USES_SCENE = sql`(COALESCE(${schema.workerJobs.input}->'steps', '[]'::jsonb) @> '[{"skill":"img.scene"}]'::jsonb)`;
 const USES_LAYOUT = sql`(COALESCE(${schema.workerJobs.input}->'steps', '[]'::jsonb) @> '[{"skill":"img.layout"}]'::jsonb)`;
@@ -407,6 +408,9 @@ export class WorkerJobsService {
             caps.includes('media.video.reframe')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_REFRAME})`,
+            caps.includes('media.video.music')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.video' AND ${USES_MUSIC})`,
             caps.includes('media.ai.image.scene')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.ai.image' AND ${USES_SCENE})`,

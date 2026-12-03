@@ -198,6 +198,13 @@ export class ContentMediaService {
       }
       if (rest.logoAssetId)
         usableImage(await this.content.assetIn(tx, ctx, rest.logoAssetId), 'Logo');
+      if (rest.musicAssetId) {
+        // Music is often kept as an .mp4: a video of the library may be the music, for its sound.
+        if (rest.musicAssetId === assetId)
+          throw bad('MEDIA_MUSIC_INVALID', 'Nhạc nền phải là tệp khác với video đang xử lý');
+        const music = await this.content.assetIn(tx, ctx, rest.musicAssetId);
+        usableFile(music, music.kind === 'video' ? 'video' : 'audio', 'Nhạc nền');
+      }
       let voiceVersion: number | null = null;
       if (rest.voiceItemId) voiceVersion = (await this.voice(tx, ctx, rest.voiceItemId)).version;
       if (rest.subtitleId) await this.subtitle(tx, ctx, rest.subtitleId, assetId);
@@ -248,6 +255,7 @@ export class ContentMediaService {
           stabilize: rest.stabilize,
           color: rest.color,
           reframe: rest.reframe,
+          musicAssetId: rest.musicAssetId,
         },
         ip: ctx.ip,
       });
@@ -455,7 +463,10 @@ export class ContentMediaService {
     }
     if (!KINDS.includes(job.kind)) throw notFound();
     const input = job.input as MediaInput | VideoInput;
-    if (assetId !== input.assetId && assetId !== input.logoAssetId) throw notFound();
+    // A video job may also read its music (Sprint 87).
+    const music = job.kind === VIDEO ? (input as VideoInput).musicAssetId : null;
+    if (assetId !== input.assetId && assetId !== input.logoAssetId && assetId !== music)
+      throw notFound();
     return this.content.assetFile(jobCtx(job), assetId);
   }
 
@@ -550,6 +561,8 @@ export class ContentMediaService {
             ...new Set([
               input.assetId,
               ...(input.logoAssetId ? [input.logoAssetId] : []),
+              // Jobs queued before Sprint 87 have no music.
+              ...(v?.musicAssetId ? [v.musicAssetId] : []),
               ...(voice?.sources ?? []),
             ]),
           ],
@@ -953,6 +966,8 @@ function outputNote(
     if (video.stabilize) parts.push('chống rung');
     // Jobs queued before Sprint 68 have no reframe.
     if (video.reframe) parts.push('khung hình bám theo chủ thể');
+    // Jobs queued before Sprint 87 have no music.
+    if (video.musicAssetId) parts.push('có nhạc nền');
     if (video.color && video.color !== 'none')
       parts.push(`màu ${VIDEO_COLOR_LABEL[video.color].split(' (')[0]!.toLowerCase()}`);
   }
