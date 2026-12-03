@@ -261,6 +261,16 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sau Sprint 91 – Vùng che trùm hết dòng chữ dài (Giai đoạn 15)
+
+- Từ phản hồi của chủ hệ thống ngày 2026-12-03 sau khi dùng Sprint 91 trên máy mình (có ảnh chụp): vùng che nằm giữa dòng phụ đề cũ, còn sót vài chữ ở hai đầu
+- Nguyên nhân theo mã (**chưa xác nhận lại trên video của chủ hệ thống**): việc tìm chữ chỉ tính những chỗ có chữ trong ít nhất một phần bảy số khung hình. Phụ đề đổi theo từng câu và nằm giữa khung, nên hai đầu của câu dài chỉ xuất hiện trong một hai khung hình và bị bỏ ra ngoài vùng
+- Sửa trong `apps/worker/media-ai/run.py` (`text_areas`): sau khi khoanh chỗ có chữ thường xuyên, vùng được nới sang hai bên tới hết chỗ từng thấy chữ trong cùng các hàng đó (cách nhau không quá 3 ô). Chữ hiếm ở chỗ khác trong hình vẫn bị bỏ qua như trước
+- Web (ô "Che chữ cũ trong các đoạn"): thêm nút "Tìm lại chữ cũ" cho các video đã tìm, vì kết quả tìm cũ vẫn là vùng hẹp
+- `run.py` đổi nên ảnh Media AI đổi mã: **trên máy Worker phải chạy lại `pnpm worker media-ai setup`**, rồi chạy lại Worker và tìm lại chữ cũ cho video
+- Kiểm thử: phần tự kiểm của `run.py` thêm trường hợp câu dài chỉ thấy trong một khung hình (chạy trong job CI `media-ai`); ở môi trường phát triển chỉ chạy được riêng hàm `text_areas` bằng Python, không có Docker
+- Giới hạn: câu dài hơn mọi câu trong 24 khung hình được lấy mẫu vẫn có thể sót; khi đó khoanh tay trong "Xử lý video"
+
 ## Sprint 91 – Che chữ cũ trong video dựng từ nhiều đoạn (Giai đoạn 15)
 
 - Từ phản hồi của chủ hệ thống ngày 2026-12-03: phần che chữ chỉ có ở khung "Xử lý video" của từng video, còn video dựng từ các cảnh thì không che được chữ cũ

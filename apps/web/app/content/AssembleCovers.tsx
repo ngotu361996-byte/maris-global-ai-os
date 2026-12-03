@@ -85,10 +85,11 @@ export function AssembleCovers({
     const s = searches[v.id];
     return v.id in searches && !moving(s) && !(s?.status === 'completed' && s.covers);
   });
-  const find = async () => {
+  /** Searches the videos not searched yet, or (asked again) every video anew. */
+  const find = async (which = todo) => {
     setBusy(true);
     try {
-      for (const v of todo) {
+      for (const v of which) {
         const made = await api<TextSearchResponse>(`/content/assets/${v.id}/find-text`, {
           method: 'POST',
           body: '{}',
@@ -127,7 +128,7 @@ export function AssembleCovers({
           )}
           {todo.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" className={btnGhostCls} disabled={busy} onClick={find}>
+              <button type="button" className={btnGhostCls} disabled={busy} onClick={() => find()}>
                 AI tìm chữ cũ cho {todo.length} video chưa tìm
               </button>
               {workers === 0 && (
@@ -136,6 +137,17 @@ export function AssembleCovers({
                 </span>
               )}
             </div>
+          )}
+          {todo.length === 0 && videos.length > 0 && !waiting && (
+            <button
+              type="button"
+              className={`${btnGhostCls} mt-2`}
+              disabled={busy}
+              title="Tìm lại khi vùng che chưa trùm hết chữ, hoặc sau khi cập nhật Media AI."
+              onClick={() => find(videos)}
+            >
+              Tìm lại chữ cũ cho {videos.length} video
+            </button>
           )}
         </div>
       )}
