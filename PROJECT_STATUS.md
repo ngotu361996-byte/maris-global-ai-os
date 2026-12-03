@@ -271,6 +271,7 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Không migration, không thêm đường dẫn API. **Worker phải cập nhật và chạy lại** mới nhận việc có nhạc
 - Kiểm thử: `apps/api/test/sprint87.e2e-spec.ts` (6 bài); Worker thêm 2 bài, trong đó một bài chạy FFmpeg thật và đo độ to của nhạc trong video kết quả (nhạc lặp lại, nhỏ dần ở cuối, nhỏ đi dưới giọng đọc rồi trở lại)
 - Thử trên trình duyệt với một Worker thật chạy cùng máy (FFmpeg thật): chọn một video 6 giây và một tệp nhạc 2 giây trong khung "Xử lý video", bấm xử lý; Worker nhận việc và trả về video 6 giây, đo lại thấy nhạc có ở đầu video, vẫn có sau giây thứ 2 (đã lặp lại) và nhỏ dần ở cuối
+- Sửa sau khi chủ hệ thống thử trên máy mình ngày 2026-12-03 (tải 3 tệp mp3 lên rồi mà ô "Nhạc nền" vẫn trống): danh sách nhạc trước đây chỉ đọc một lần khi mở video; nay tự đọc lại mỗi 10 giây và khi bấm vào ô, và có thêm nhóm "Lấy tiếng của một video" (nhạc lưu dạng .mp4)
 - Giới hạn: MARIS không có kho nhạc sẵn, người dùng tự tải lên nhạc mình có quyền dùng; nhạc chỉ nhỏ lại theo giọng đọc lồng vào, không theo lời nói có sẵn trong tiếng gốc của video; "Làm bản theo ngôn ngữ (tự động)" chưa chọn được nhạc; chưa chạy trên máy chủ hệ thống
 
 ## Sprint 86 – Phong cách đọc khi lồng tiếng (Giai đoạn 15)

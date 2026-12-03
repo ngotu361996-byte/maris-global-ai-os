@@ -122,10 +122,24 @@ export function VideoProcessor({
     api<AssetResponse[]>('/content/assets?kind=image&limit=200')
       .then(setLogos)
       .catch(() => {});
-    api<AssetResponse[]>('/content/assets?kind=audio&limit=200')
-      .then(setMusics)
-      .catch(() => {});
   }, [load]);
+  // Music uploaded while this frame is open appears without a reload. A video of the library
+  // may be the music too, for its sound (music is often kept as an .mp4).
+  const loadMusics = useCallback(
+    () =>
+      Promise.all([
+        api<AssetResponse[]>('/content/assets?kind=audio&limit=200'),
+        api<AssetResponse[]>('/content/assets?kind=video&limit=200'),
+      ])
+        .then(([a, v]) => setMusics([...a, ...v]))
+        .catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    void loadMusics();
+    const t = setInterval(() => void loadMusics(), 10_000);
+    return () => clearInterval(t);
+  }, [loadMusics]);
   // A voice track made from a subtitle below (“Lồng tiếng”) appears here without a reload.
   const loadVoices = useCallback(
     () =>
@@ -175,8 +189,10 @@ export function VideoProcessor({
     (l) => l.kind === 'image' && l.file && !l.archivedAt && l.rightsStatus !== 'restricted',
   );
   const usableMusics = musics.filter(
-    (m) => m.file && !m.archivedAt && m.rightsStatus !== 'restricted',
+    (m) => m.id !== asset.id && m.file && !m.archivedAt && m.rightsStatus !== 'restricted',
   );
+  const musicFiles = usableMusics.filter((m) => m.kind === 'audio');
+  const musicVideos = usableMusics.filter((m) => m.kind === 'video');
   const usableVoices = voices.filter(
     (v) => v.currentVersion > 0 && v.status !== 'rejected' && v.status !== 'archived',
   );
@@ -481,22 +497,32 @@ export function VideoProcessor({
             </div>
           )}
           <label className="block">
-            Nhạc nền (tệp âm thanh trong kho này)
+            Nhạc nền (tệp âm thanh hoặc video trong kho này)
             <select
               className={inputCls}
               value={musicId}
+              onFocus={() => void loadMusics()}
               onChange={(e) => setMusicId(e.target.value)}
             >
               <option value="">Không dùng nhạc nền</option>
-              {usableMusics.map((m) => (
+              {musicFiles.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.title}
                 </option>
               ))}
+              {musicVideos.length > 0 && (
+                <optgroup label="Lấy tiếng của một video">
+                  {musicVideos.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
             <span className="text-xs text-muted">
-              {usableMusics.length === 0
-                ? 'Kho chưa có tệp nhạc nào: tải một tệp nhạc (mp3, wav, m4a) lên kho này trước, rồi mở lại video. '
+              {musicFiles.length === 0
+                ? 'Kho chưa có tệp nhạc nào: tải một tệp nhạc (mp3, wav, m4a) lên kho này, nó sẽ tự hiện ở đây. '
                 : ''}
               Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
               dùng.
