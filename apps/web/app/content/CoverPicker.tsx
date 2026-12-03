@@ -32,6 +32,7 @@ export function CoverPicker({
   canManage = true,
   onError,
   onFound,
+  openAt = 0,
 }: {
   asset: AssetResponse;
   covers: VideoCover[];
@@ -40,9 +41,14 @@ export function CoverPicker({
   onError?: (e: unknown) => void;
   /** The AI search found areas and they were put in `covers`. */
   onFound?: () => void;
+  /** Changes when the picker should open by itself (a step of the AI plan, Sprint 83). */
+  openAt?: number;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openAt) setOpen(true);
+  }, [openAt]);
   const [drawing, setDrawing] = useState(true);
   const [draft, setDraft] = useState<{ x0: number; y0: number; x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);

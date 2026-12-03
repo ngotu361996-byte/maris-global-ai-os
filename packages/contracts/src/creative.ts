@@ -64,9 +64,9 @@ export const CREATIVE_TOOLS = {
     minutes: 2,
     where: 'Sửa ảnh bằng AI',
   },
-  'img.upscale': {
-    label: 'Phóng to ảnh',
-    does: 'phóng to ảnh nhỏ hoặc mờ cho nét hơn',
+  'img.marketplace': {
+    label: 'Ảnh sàn thương mại chuẩn',
+    does: 'tách nền, đặt nền trắng, phóng to nếu ảnh nhỏ và cắt vuông 1:1 cho sàn thương mại',
     on: 'image',
     usd: 0,
     minutes: 3,
@@ -74,19 +74,19 @@ export const CREATIVE_TOOLS = {
   },
   'img.layout': {
     label: 'Bố cục ảnh quảng cáo',
-    does: 'đặt tiêu đề, giá, nút kêu gọi và logo lên ảnh theo mẫu; chữ do người nhập',
+    does: 'đặt tiêu đề, giá, nút kêu gọi và logo lên ảnh theo mẫu, làm được nhiều cỡ nền tảng một lần; chữ do người nhập',
     on: 'image',
     usd: 0,
     minutes: 2,
     where: 'Sửa ảnh bằng AI',
   },
-  'img.market_variants': {
+  'img.resize_platform': {
     label: 'Ảnh theo cỡ từng nền tảng',
-    does: 'làm một ảnh thành nhiều cỡ cho Facebook, Instagram, TikTok, YouTube',
+    does: 'đổi một ảnh sang cỡ của Facebook, Instagram, TikTok, YouTube (không thêm chữ)',
     on: 'image',
     usd: 0,
-    minutes: 2,
-    where: 'Sửa ảnh bằng AI',
+    minutes: 1,
+    where: 'Xử lý ảnh',
   },
   'img.replace_bg': {
     label: 'AI vẽ nền mới quanh sản phẩm',

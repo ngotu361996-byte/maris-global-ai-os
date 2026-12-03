@@ -21,6 +21,7 @@ import {
   type Voice,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls } from '@/components/ui';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 import { api, apiDownload } from '@/lib/api';
 import { parseClock } from './VideoProcessor';
 
@@ -195,13 +196,17 @@ export function SubtitlePanel({
   canManage = true,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   /** Hides the buttons that change subtitles (the API checks the rights in any case). */
   canManage?: boolean;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
+  const plan = useToolHint<HTMLElement>(hint, ['vid.subtitle', 'vid.localize']);
   const [data, setData] = useState<SubtitlesResponse | null>(null);
   const [language, setLanguage] = useState<TranscribeLanguage>('auto');
   const [importLang, setImportLang] = useState<SubtitleLanguage>('vi');
@@ -296,8 +301,12 @@ export function SubtitlePanel({
   const online = data?.workers.filter((w) => w.online) ?? [];
 
   return (
-    <section className="mb-4 rounded-md border border-line p-3 text-sm">
+    <section
+      ref={plan.ref}
+      className={`mb-4 rounded-md border border-line p-3 text-sm ${plan.mine ? hintRing : ''}`}
+    >
       <h3 className="mb-2 font-semibold">Phụ đề</h3>
+      {plan.mine && <HintNote hint={plan.mine} />}
       {blocked ? (
         <p className="text-muted">{blocked}</p>
       ) : (

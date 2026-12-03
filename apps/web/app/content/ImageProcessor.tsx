@@ -17,6 +17,7 @@ import {
   type MediaJobsResponse,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { MediaJobList } from './MediaJobList';
 
@@ -28,11 +29,15 @@ export function ImageProcessor({
   asset,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
+  const plan = useToolHint<HTMLElement>(hint, ['img.resize_platform']);
   const [data, setData] = useState<MediaJobsResponse | null>(null);
   const [folders, setFolders] = useState<FolderResponse[]>([]);
   const [logos, setLogos] = useState<AssetResponse[]>([]);
@@ -131,8 +136,12 @@ export function ImageProcessor({
 
   const online = data?.workers.filter((w) => w.online) ?? [];
   return (
-    <section className="mb-4 rounded-md border border-line p-3">
+    <section
+      ref={plan.ref}
+      className={`mb-4 rounded-md border border-line p-3 ${plan.mine ? hintRing : ''}`}
+    >
       <h3 className="mb-2 font-semibold">Xử lý ảnh</h3>
+      {plan.mine && <HintNote hint={plan.mine} />}
       {blocked ? (
         <p className="text-sm text-muted">{blocked}</p>
       ) : (

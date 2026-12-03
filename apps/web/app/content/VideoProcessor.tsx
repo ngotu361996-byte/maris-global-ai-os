@@ -33,6 +33,7 @@ import {
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { CoverPicker } from './CoverPicker';
 import { LocalizeBox } from './LocalizeBox';
@@ -56,10 +57,13 @@ export function VideoProcessor({
   asset,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
   const [data, setData] = useState<MediaJobsResponse | null>(null);
   const [folders, setFolders] = useState<FolderResponse[]>([]);
@@ -76,6 +80,17 @@ export function VideoProcessor({
   const [cutFrom, setCutFrom] = useState('');
   const [cutTo, setCutTo] = useState('');
   const [busy, setBusy] = useState(false);
+  // The plan's step ticks its box in the form, or opens the picker of areas to cover.
+  const [openCovers, setOpenCovers] = useState(0);
+  const [ticked, setTicked] = useState<'stabilize' | 'reframe' | null>(null);
+  const plan = useToolHint<HTMLElement>(
+    hint,
+    ['vid.cover_text', 'vid.reframe', 'vid.stabilize_color'],
+    (h) => {
+      if (h.tool === 'vid.cover_text') setOpenCovers(h.at);
+      else setTicked(h.tool === 'vid.reframe' ? 'reframe' : 'stabilize');
+    },
+  );
 
   const load = useCallback(
     () =>
@@ -215,8 +230,21 @@ export function VideoProcessor({
   const online = data?.workers.filter((w) => w.online) ?? [];
   const voice = usableVoices.find((v) => v.id === voiceId);
   return (
-    <section className="mb-4 rounded-md border border-line p-3">
+    <section
+      ref={plan.ref}
+      className={`mb-4 rounded-md border border-line p-3 ${plan.mine ? hintRing : ''}`}
+    >
       <h3 className="mb-2 font-semibold">Xử lý video</h3>
+      {plan.mine && (
+        <HintNote
+          hint={plan.mine}
+          filled={
+            plan.mine.tool === 'vid.cover_text'
+              ? 'Đã mở phần “Che chữ cũ trên video”: bấm “AI tự tìm chữ cũ” hoặc tự khoanh vùng.'
+              : 'Đã đánh dấu sẵn ô tương ứng ở dưới.'
+          }
+        />
+      )}
       {blocked ? (
         <p className="text-sm text-muted">{blocked}</p>
       ) : (
@@ -427,6 +455,7 @@ export function VideoProcessor({
             covers={covers}
             onChange={setCovers}
             onError={onError}
+            openAt={openCovers}
             // Old text the AI found is covered, so the new subtitles take its place.
             onFound={() => setSubPos('cover')}
           />
@@ -490,13 +519,25 @@ export function VideoProcessor({
               className="flex items-center gap-2"
               title="Làm hình bớt rung cho video quay cầm tay. Hình được phóng to một chút để giấu mép, và việc chạy lâu hơn vì video được xem hai lượt"
             >
-              <input type="checkbox" name="stabilize" /> Chống rung
+              <input
+                type="checkbox"
+                name="stabilize"
+                key={`stabilize-${ticked}`}
+                defaultChecked={ticked === 'stabilize'}
+              />{' '}
+              Chống rung
             </label>
             <label
               className="flex items-center gap-2"
               title="Khi đổi khung (ví dụ video ngang sang dọc) và cắt cho vừa khung: phần hình được giữ lại đi theo nơi có chuyển động thay vì luôn ở giữa. Không dùng AI nhận dạng người nên có thể chưa đúng với mọi video"
             >
-              <input type="checkbox" name="reframe" /> Khung hình bám theo chủ thể
+              <input
+                type="checkbox"
+                name="reframe"
+                key={`reframe-${ticked}`}
+                defaultChecked={ticked === 'reframe'}
+              />{' '}
+              Khung hình bám theo chủ thể
             </label>
             <label className="flex items-center gap-2">
               Màu sắc
