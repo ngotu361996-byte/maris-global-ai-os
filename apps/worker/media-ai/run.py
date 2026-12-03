@@ -258,6 +258,24 @@ def text_areas(heat, share):
         cols = np.nonzero(part.any(axis=0))[0]
         py1, py2 = top * c + int(rows[0]), top * c + int(rows[-1]) + 1
         px1, px2 = left * c + int(cols[0]), left * c + int(cols[-1]) + 1
+        # A line of subtitles changes from frame to frame, and a longer line shows its ends in a
+        # frame or two only: the box reaches as far as any text was seen in its rows, across gaps
+        # of up to 3 cells, so the ends of the longest line are covered too.
+        faint = (heat[py1:py2, : gw * c] > 0).any(axis=0).reshape(gw, c).any(axis=1)
+        first, last = px1 // c, (px2 - 1) // c
+        for step in (-1, 1):
+            at, gap = (first if step < 0 else last) + step, 0
+            while 0 <= at < gw and gap <= 3:
+                if faint[at]:
+                    gap = 0
+                    if step < 0:
+                        first = at
+                    else:
+                        last = at
+                else:
+                    gap += 1
+                at += step
+        px1, px2 = min(px1, first * c), max(px2, (last + 1) * c)
         # The detector marks the core of a line, thinner than its letters: the letters reach about
         # 0.8 of the core's height further on each side (for a block of lines, 2% of the frame).
         grow = min(0.8 * (py2 - py1), 0.02 * max(h, w)) + 1
@@ -374,6 +392,15 @@ def selftest():
     line = areas[0]
     assert line["x"] < 25 and line["x"] + line["w"] > 72 and 70 < line["y"] < 75 and line["h"] < 14, f"line {line}"
     assert areas[1]["x"] < 5 and areas[1]["y"] < 5 and areas[1]["share"] == 0.9, f"mark {areas[1]}"
+    # A longer line seen in one frame only: the box of its place reaches to the ends of that line,
+    # but not to rare text elsewhere in the picture.
+    heat[240:256, 40:72] = 0.05
+    heat[240:256, 240:280] = 0.05
+    heat[60:76, 16:80] = 0.05
+    longer = text_areas(heat, 0.2)
+    assert len(longer) == 2, f"text areas {longer}"
+    assert longer[0]["x"] < 12.5 and longer[0]["x"] + longer[0]["w"] > 87.5, f"longer line {longer[0]}"
+    assert longer[0]["h"] == line["h"] and longer[1] == areas[1], f"longer {longer}"
     # The detector's stand-in: bright pixels are text.
     g = helper.make_graph(
         [
