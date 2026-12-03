@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 457 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 460 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -252,6 +252,9 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assets/:id/verify` | content.approve |  |
 | POST | `/content/assets/upload` | content.manage |  |
 | POST | `/content/creative-brief` | content.generate | `request`: string, `folderId?`: uuid hoặc null |
+| GET | `/content/creative-plans` | content.read |  |
+| DELETE | `/content/creative-plans/:id` | content.generate |  |
+| PATCH | `/content/creative-plans/:id` | content.generate | `step`: integer, `done`: boolean |
 | GET | `/content/edit-plans/:id` | content.read |  |
 | POST | `/content/edit-plans/:id/approve` | content.approve | `note?`: string |
 | GET | `/content/edit-plans/:id/preview` | content.read |  |

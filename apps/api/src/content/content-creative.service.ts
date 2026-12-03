@@ -1,18 +1,27 @@
-import { ConflictException, HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   CREATIVE_BRIEF,
   CREATIVE_BRIEF_RULES,
+  CREATIVE_PLANS_MAX,
   CREATIVE_TOOLS,
   creativeBriefPrompt,
   creativeBriefSchema,
+  creativePlanStepSchema,
   creativeStepCostUsd,
   parseCreativePlan,
   type CreativeAsset,
   type CreativeBriefInput,
   type CreativeBriefResponse,
   type CreativePlan,
+  type CreativePlanStepInput,
 } from '@maris/contracts';
 import type { ChatTurn } from '../ai/adapters';
 import { AiProvidersService } from '../ai/ai-providers.service';
@@ -22,11 +31,12 @@ import { ControlService, estopKey } from '../ai/control.service';
 import { CostGovernorService } from '../ai/cost-governor.service';
 import { applyRegistry, ModelsService } from '../ai/models.service';
 import { AuditService } from '../audit/audit.service';
-import { DbService } from '../db/db.service';
+import { DbService, type Tx } from '../db/db.service';
 import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentService } from './content.service';
 
-const { aiProviderCalls, contentAssets } = schema;
+const { aiProviderCalls, contentAssets, contentCreativePlans } = schema;
+type PlanRow = typeof contentCreativePlans.$inferSelect;
 /** How long the AI may take to plan. */
 const PLAN_TIMEOUT_MS = 120_000;
 
@@ -35,7 +45,8 @@ const PLAN_TIMEOUT_MS = 120_000;
  * videos of the source library, an AI proposes which of MARIS's tools to use on which file. Only
  * the titles and descriptions of the files are sent, never the files. The call goes through the
  * Emergency Stop, the Cost Governor and the AI Router like any other AI call. The plan is a
- * proposal: nothing is queued, made or saved besides the audit record.
+ * proposal: nothing is queued or made. The plan itself is kept (Sprint 84), so a person can come
+ * back to it and tick the steps they have done.
  */
 @Injectable()
 export class ContentCreativeService {
@@ -165,11 +176,14 @@ export class ContentCreativeService {
         seconds: s.seconds,
         costUsd: creativeStepCostUsd(s),
         minutes: tool.minutes * s.count,
+        done: false,
       };
     });
     const totalUsd = Math.round(steps.reduce((n, s) => n + (s.costUsd ?? 0), 0) * 1000) / 1000;
 
-    await this.db.withContext(ctx, async (tx) => {
+    const unpriced = steps.filter((s) => s.costUsd === null).length;
+    const totalMinutes = steps.reduce((n, s) => n + s.minutes, 0);
+    const saved = await this.db.withContext(ctx, async (tx) => {
       if (routed.calls.length) {
         await tx.insert(aiProviderCalls).values(
           routed.calls.map((c) => ({
@@ -187,13 +201,33 @@ export class ContentCreativeService {
         );
         await this.governor.afterSpend(tx, ctx.tenantId);
       }
-      if (!plan) return;
+      if (!plan) return null;
+      const now = new Date();
+      const values = {
+        id: uuidv7(),
+        tenantId: ctx.tenantId,
+        request: input.request,
+        folderId: input.folderId,
+        summary: plan.summary,
+        steps,
+        totalUsd: String(totalUsd),
+        unpriced,
+        totalMinutes,
+        dropped: plan.dropped,
+        assets: prepared.assets.length,
+        model: (routed.model ?? '').slice(0, 200),
+        createdBy: ctx.userId,
+        createdAt: now,
+        updatedAt: now,
+      };
+      // A plan without steps has nothing to come back to: it is answered, not kept.
+      if (steps.length) await tx.insert(contentCreativePlans).values(values);
       await this.audit.append(tx, {
         tenantId: ctx.tenantId,
         actorUserId: ctx.userId,
         action: 'content.creative_brief.drafted',
-        targetType: 'tenant',
-        targetId: ctx.tenantId,
+        targetType: steps.length ? 'creative_plan' : 'tenant',
+        targetId: steps.length ? values.id : ctx.tenantId,
         metadata: {
           request: input.request,
           folderId: input.folderId,
@@ -207,9 +241,10 @@ export class ContentCreativeService {
         },
         ip: ctx.ip,
       });
+      return { row: values, kept: steps.length > 0 };
     });
 
-    if (!plan) {
+    if (!plan || !saved) {
       this.logger.warn(`creative brief failed: ${routed.errorCode ?? 'UNREADABLE'}`);
       throw new HttpException(
         {
@@ -219,15 +254,110 @@ export class ContentCreativeService {
         502,
       );
     }
+    return { ...this.view(saved.row), id: saved.kept ? saved.row.id : null };
+  }
+
+  /** The kept plans of the company, the newest first. */
+  list(ctx: Ctx): Promise<CreativeBriefResponse[]> {
+    return this.db.withContext(ctx, async (tx) =>
+      (
+        await tx
+          .select()
+          .from(contentCreativePlans)
+          .where(eq(contentCreativePlans.tenantId, ctx.tenantId))
+          .orderBy(desc(contentCreativePlans.createdAt), desc(contentCreativePlans.id))
+          .limit(CREATIVE_PLANS_MAX)
+      ).map((r) => this.view(r)),
+    );
+  }
+
+  /** Ticks, or unticks, one step of a kept plan as done. Nothing is run. */
+  markStep(ctx: Ctx, id: string, raw: CreativePlanStepInput): Promise<CreativeBriefResponse> {
+    const input = creativePlanStepSchema.parse(raw);
+    return this.db.withContext(ctx, async (tx) => {
+      const row = await this.plan(tx, ctx, id);
+      const step = row.steps[input.step];
+      if (!step)
+        throw new NotFoundException({
+          code: 'CREATIVE_STEP_NOT_FOUND',
+          message: 'Kế hoạch không có bước này',
+        });
+      if (step.done === input.done) return this.view(row);
+      const steps = row.steps.map((s, i) => (i === input.step ? { ...s, done: input.done } : s));
+      const [next] = await tx
+        .update(contentCreativePlans)
+        .set({ steps, updatedAt: new Date() })
+        .where(
+          and(eq(contentCreativePlans.tenantId, ctx.tenantId), eq(contentCreativePlans.id, id)),
+        )
+        .returning();
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: input.done
+          ? 'content.creative_plan.step_done'
+          : 'content.creative_plan.step_undone',
+        targetType: 'creative_plan',
+        targetId: id,
+        metadata: { step: input.step, tool: step.tool, assetId: step.assetId },
+        ip: ctx.ip,
+      });
+      return this.view(next!);
+    });
+  }
+
+  /** Removes a kept plan. What was made by running its steps stays. */
+  remove(ctx: Ctx, id: string): Promise<void> {
+    return this.db.withContext(ctx, async (tx) => {
+      const row = await this.plan(tx, ctx, id);
+      await tx
+        .delete(contentCreativePlans)
+        .where(
+          and(eq(contentCreativePlans.tenantId, ctx.tenantId), eq(contentCreativePlans.id, id)),
+        );
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.creative_plan.deleted',
+        targetType: 'creative_plan',
+        targetId: id,
+        metadata: {
+          request: row.request,
+          steps: row.steps.length,
+          done: row.steps.filter((s) => s.done).length,
+        },
+        ip: ctx.ip,
+      });
+    });
+  }
+
+  private async plan(tx: Tx, ctx: Ctx, id: string): Promise<PlanRow> {
+    const [row] = await tx
+      .select()
+      .from(contentCreativePlans)
+      .where(and(eq(contentCreativePlans.tenantId, ctx.tenantId), eq(contentCreativePlans.id, id)))
+      .for('update');
+    if (!row)
+      throw new NotFoundException({
+        code: 'CREATIVE_PLAN_NOT_FOUND',
+        message: 'Không tìm thấy kế hoạch này',
+      });
+    return row;
+  }
+
+  private view(r: Omit<PlanRow, 'folderId' | 'createdBy' | 'updatedAt' | 'tenantId'>) {
     return {
-      summary: plan.summary,
-      steps,
-      totalUsd,
-      unpriced: steps.filter((s) => s.costUsd === null).length,
-      totalMinutes: steps.reduce((n, s) => n + s.minutes, 0),
-      dropped: plan.dropped,
-      assets: prepared.assets.length,
-      model: routed.model ?? '',
-    };
+      id: r.id as string | null,
+      request: r.request,
+      createdAt: r.createdAt.toISOString(),
+      summary: r.summary,
+      steps: r.steps as CreativeBriefResponse['steps'],
+      totalUsd: Number(r.totalUsd),
+      unpriced: r.unpriced,
+      totalMinutes: r.totalMinutes,
+      dropped: r.dropped,
+      assets: r.assets,
+      model: r.model,
+    } satisfies CreativeBriefResponse;
   }
 }

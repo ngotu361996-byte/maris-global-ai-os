@@ -299,6 +299,7 @@ describe('Sprint 82 (e2e): the AI Creative Director proposes a plan', () => {
       seconds: null,
       costUsd: 0,
       minutes: CREATIVE_TOOLS['img.remove_bg'].minutes,
+      done: false,
     });
     expect(r.steps[1]).toMatchObject({ assetId: ids.photo, count: 2, seconds: 5, costUsd: 0.94 });
     expect(r.steps[2]).toMatchObject({ assetId: ids.video, tool: 'vid.reframe', costUsd: 0 });

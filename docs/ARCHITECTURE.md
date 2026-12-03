@@ -488,7 +488,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   Sprint 81: `endAssetId` (chỉ `kling-4.0`) gửi thêm một ảnh của kho làm `last_frame`; dòng chạy giữ `end_asset_id` và thành phẩm truy về cả hai ảnh
 - AI Đạo diễn sáng tạo (Sprint 82): `ContentCreativeService.brief` gửi yêu cầu của người dùng, tên và mô tả các ảnh, video dùng được của kho
   và danh mục công cụ `CREATIVE_TOOLS` tới bộ định tuyến AI; câu trả lời được lọc (`parseCreativePlan`) và tính giá. Chỉ là đề xuất:
-  không tạo việc, không lưu gì ngoài audit
+  không tạo việc. Từ Sprint 84 kế hoạch có bước được lưu ở `content.creative_plans` (`list`, `markStep`, `remove`); đánh dấu bước
+  đã làm chỉ đổi cờ `done` và ghi audit, không chạy gì
 - Worker: `apps/worker/src/edit.ts` chạy từng bước (AI trong container, còn lại bằng sharp); `media-ai.ts` dựng ảnh, tải gói mô
   hình (`MODEL_PACK_INFO`: URL, SHA-256, kích thước, giấy phép) và chạy container `--network none --read-only --cap-drop ALL
   --user 65534` với gói gắn chỉ đọc, ảnh vào stdin, PNG ra stdout. `media-ai/run.py` chỉ có `remove_bg`, `upscale`, `transcribe` (Sprint 53), `selftest`.

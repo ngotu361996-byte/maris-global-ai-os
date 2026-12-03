@@ -1134,6 +1134,41 @@ export const contentVideoGenerations = content.table('video_generations', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
+/** One step of a kept plan of the AI Creative Director, as it was shown to the person. */
+export interface CreativePlanStepRow {
+  tool: string;
+  label: string;
+  where: string;
+  assetId: string;
+  assetTitle: string;
+  assetKind: 'image' | 'video';
+  note: string;
+  count: number;
+  seconds: number | null;
+  costUsd: number | null;
+  minutes: number;
+  done: boolean;
+}
+
+/** A plan the AI Creative Director proposed, kept with the steps a person ticked (Sprint 84). */
+export const contentCreativePlans = content.table('creative_plans', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  request: text('request').notNull(),
+  folderId: uuid('folder_id'),
+  summary: text('summary').notNull(),
+  steps: jsonb('steps').$type<CreativePlanStepRow[]>().notNull(),
+  totalUsd: numeric('total_usd', { precision: 10, scale: 3 }).notNull(),
+  unpriced: integer('unpriced').notNull(),
+  totalMinutes: integer('total_minutes').notNull(),
+  dropped: integer('dropped').notNull(),
+  assets: integer('assets').notNull(),
+  model: text('model').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
 export type ContentGenerationStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
 export const contentGenerations = content.table('generations', {
