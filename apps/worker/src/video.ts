@@ -1440,6 +1440,63 @@ export function assembleCues(
 
 /** Bold Arial runs a little wider than the regular letters `lineWidth` counts. */
 const BOLD_WIDER = 1.1;
+/** Text on a covered area is never smaller than this share of the usual size: it must be readable. */
+const BAND_TEXT_FLOOR = 0.45;
+
+/** `words` in `n` rows of about the same width, in order. */
+function wrapRows(words: readonly string[], n: number): string[] {
+  if (n <= 1 || words.length <= 1) return [words.join(' ')];
+  const target = lineWidth(words.join(' ')) / n;
+  const rows: string[] = [];
+  let row: string[] = [];
+  words.forEach((w, i) => {
+    const left = words.length - i;
+    const need = n - rows.length - 1;
+    // Start a new row when this one is full, or when the words left are just enough for the
+    // rows still to come.
+    if (
+      row.length > 0 &&
+      rows.length < n - 1 &&
+      (left <= need || lineWidth([...row, w].join(' ')) > target + lineWidth(w) / 2)
+    ) {
+      rows.push(row.join(' '));
+      row = [];
+    }
+    row.push(w);
+  });
+  rows.push(row.join(' '));
+  return rows;
+}
+
+/**
+ * A text laid out for a covered area `boxW` x `boxH` pixels (Sprint 95): in the rows it was
+ * written in when that fits at the usual size, else wrapped into up to 4 rows, whichever gives
+ * the largest letters. Letters never go below a readable size: a small area is then overrun
+ * (the text stays centred on it) rather than filled with letters nobody can read.
+ */
+export function fitToBand(
+  written: readonly string[],
+  boxW: number,
+  boxH: number,
+  size: number,
+  frameW: number,
+): { rows: string[]; fs: number } {
+  const at = (rows: readonly string[]) => {
+    const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
+    return { widest, fs: Math.min(size, (boxH * 0.8) / rows.length, (boxW * 0.94) / widest) };
+  };
+  let best = { rows: [...written], ...at(written) };
+  const words = written.join(' ').split(/\s+/).filter(Boolean);
+  const tries = [1, 2, 3, 4].map((n) => wrapRows(words, n)).map((rows) => ({ rows, ...at(rows) }));
+  if (best.fs < size) for (const t of tries) if (t.fs > best.fs + 0.5) best = t;
+  const floor = Math.max(8, size * BAND_TEXT_FLOOR);
+  if (best.fs >= floor) return { rows: best.rows, fs: Math.round(best.fs) };
+  // Too small to read: the fewest rows that stay inside the area's width (or most of the
+  // frame's, when the area is narrow) at the smallest readable size.
+  const room = Math.max(boxW * 0.94, frameW * 0.6);
+  const fits = tries.find((t) => t.widest * floor <= room) ?? tries[tries.length - 1]!;
+  return { rows: fits.rows, fs: Math.round(floor) };
+}
 
 /**
  * The time each part of an assembled video shows (a fade is shared half and half between its two
@@ -1460,10 +1517,15 @@ export function assembleSpots(
     const to = r3(start + p.length - (i < parts.length - 1 ? T / 2 : 0));
     start = start + p.length - T;
     // Any frame but `original` asks for the picture to be fitted, which is what every part gets.
+    // Of several areas, the text goes on the widest (a line of subtitles is wide; a logo or a
+    // price tag is not), and on the lower one of two as wide (Sprint 95).
+    const band = p.covers?.length
+      ? p.covers.reduce((a, b) => (b.w > a.w || (b.w === a.w && b.y > a.y) ? b : a))
+      : null;
     const spot =
-      p.covers?.length && p.width && p.height
+      band && p.width && p.height
         ? coverSpot(
-            { covers: [...p.covers], fit },
+            { covers: [band], fit },
             'story',
             { width: p.width, height: p.height },
             width,
@@ -1531,8 +1593,7 @@ export function assembleTexts(
       return `Dialogue: 0,${assTime(from)},${assTime(to)},Default,,0,0,0,,{\\an${ASSEMBLE_TEXT_ALIGNMENT[t.position]}${fade}}${text}`;
     // On the covered area (Sprint 92): one line for each part the text shows over, centred on that
     // part's area and as large as fits inside it; a part that covers nothing has it at the bottom.
-    const rows = text.split('\\N');
-    const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
+    const written = text.split('\\N');
     const shown = spots
       .map((s) => ({ ...s, from: Math.max(from, s.from), to: Math.min(to, s.to) }))
       .filter((s) => s.to - s.from > 0.01);
@@ -1546,18 +1607,17 @@ export function assembleTexts(
           return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an2${ends}}${text}`;
         const boxW = (s.spot.w / 100) * width;
         const boxH = (s.spot.h / 100) * height;
-        const fit = Math.min((boxH * 0.8) / rows.length, (boxW * 0.94) / widest);
-        const fs = Math.max(8, Math.round(Math.min(size, fit)));
+        const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
         const x = Math.round((s.spot.midX / 100) * width);
         const y = Math.round((s.spot.mid / 100) * height);
-        return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${text}`;
+        return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${rows.join('\\N')}`;
       })
       .join('\n');
   });
   // The subtitles of the parts: each line on its part's covered area and as large as fits inside
   // it, or at the bottom over a part that covers nothing.
   for (const c of cues) {
-    const rows = c.text
+    const written = c.text
       .replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi, '')
       .replace(/[{]/g, '(')
       .replace(/[}]/g, ')')
@@ -1565,19 +1625,15 @@ export function assembleTexts(
       .split(/\r?\n/)
       .map((r) => r.trim())
       .filter(Boolean);
-    if (rows.length === 0) continue;
+    if (written.length === 0) continue;
     const when = `${assTime(c.from)},${assTime(c.to)}`;
     if (!c.spot) {
-      lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${rows.join('\\N')}`);
+      lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${written.join('\\N')}`);
       continue;
     }
-    const widest = Math.max(0.5, ...rows.map(lineWidth)) * BOLD_WIDER;
     const boxW = (c.spot.w / 100) * width;
     const boxH = (c.spot.h / 100) * height;
-    const fs = Math.max(
-      8,
-      Math.round(Math.min(size, (boxH * 0.8) / rows.length, (boxW * 0.94) / widest)),
-    );
+    const { rows, fs } = fitToBand(written, boxW, boxH, size, width);
     const x = Math.round((c.spot.midX / 100) * width);
     const y = Math.round((c.spot.mid / 100) * height);
     lines.push(

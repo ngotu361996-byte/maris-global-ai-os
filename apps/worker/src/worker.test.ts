@@ -2521,9 +2521,11 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(onCover[0]!.startsWith('Dialogue: 0,0:00:00.00,0:00:03.50,Default,,0,0,0,,{\\an5\\q2\\pos(540,1632)\\fs86\\bord6.9\\fad(250,0)}Mua ngay'), onCover[0]);
   assert.equal(onCover[1], 'Dialogue: 0,0:00:03.50,0:00:08.50,Default,,0,0,0,,{\\an2\\fad(0,0)}Mua ngay');
   assert.ok(onCover[2]!.includes('0:00:08.50,0:00:12.00') && onCover[2]!.includes('\\fad(0,250)}Mua ngay'));
-  // A long line is made smaller so that it stays inside the band (864 px wide).
+  // A long line is wrapped into two rows inside the band (864 x 192 px), which leaves its
+  // letters larger than one row would (Sprint 95).
   const small = Number(/\\fs(\d+)/.exec(onCover[3]!)![1]);
-  assert.ok(small < 50 && small > 20, `long line at ${small}`);
+  assert.ok(small < 77 && small > 50, `long line at ${small}`);
+  assert.equal(onCover[3]!.split('}')[1], 'Một dòng chữ rất dài để phải\\Nthu nhỏ lại cho vừa vùng che');
   // Sprint 93: the lines of each part's subtitles, at the part's time in the result.
   const three = [
     { file: 'a', start: 2, length: 4, hasAudio: true, covers: [band], width: 1080, height: 1920 },
@@ -3486,4 +3488,53 @@ test('assembling: texts and subtitles are printed in the colours asked for (FFmp
   assert.ok(yellow > 300, `yellow ${yellow}`);
   assert.ok(blue > 300, `blue ${blue}`);
   assert.equal(white, 0);
+});
+
+test('assembling: text on a covered area stays readable and goes on the widest area', async () => {
+  const { assembleSpots, assembleTexts, fitToBand, lineWidth } = await import('./video');
+  const size = 86; // the usual size on a 1080 x 1920 frame
+  // What fits is left as written, at the usual size.
+  assert.deepEqual(fitToBand(['Mua ngay'], 864, 192, size, 1080), { rows: ['Mua ngay'], fs: 86 });
+  // Rows the writer chose are kept when they fit.
+  assert.deepEqual(fitToBand(['Mua ngay', 'hôm nay'], 864, 250, size, 1080).rows, ['Mua ngay', 'hôm nay']);
+  // A sentence in an area like the one of the report (60% of the frame wide, 7.6% high): one row
+  // would be 16 px high; in three rows it is more than twice that, and still inside the area.
+  const line = 'Chú ý nhìn, chiếc phao này hiện đang điều chỉnh ở trạng thái toàn gỗ';
+  const inMid = fitToBand([line], 650, 146, size, 1080);
+  assert.equal(inMid.rows.length, 3);
+  assert.equal(inMid.rows.join(' '), line);
+  assert.ok(inMid.fs >= 36, `in three rows at ${inMid.fs}`);
+  for (const r of inMid.rows) assert.ok(lineWidth(r) * 1.1 * inMid.fs <= 650, r);
+  // A thin area (3.2% high) cannot hold readable letters: they stay at the smallest readable size
+  // and overrun the area's height, in rows no wider than the area.
+  const thin = fitToBand([line], 810, 62, size, 1080);
+  assert.equal(thin.fs, 39);
+  assert.equal(thin.rows.length, 2);
+  for (const r of thin.rows) assert.ok(lineWidth(r) * 1.1 * thin.fs <= 810 * 0.94, r);
+  // One long word is not broken.
+  assert.deepEqual(fitToBand(['Supercalifragilistic'], 200, 40, size, 1080).rows, ['Supercalifragilistic']);
+
+  // Of two areas, the text goes on the wider one, not on the one with more surface.
+  const block = { x: 20, y: 35, w: 60, h: 8, mode: 'color' as const, color: '#888888' };
+  const strip = { x: 12, y: 74, w: 76, h: 3.2, mode: 'color' as const, color: '#888888' };
+  const [spot] = assembleSpots(
+    [{ file: 'a', start: 0, length: 5, hasAudio: true, covers: [block, strip], width: 1080, height: 1920 }],
+    'cover',
+    1080,
+    1920,
+  );
+  assert.deepEqual(spot!.spot, { mid: 75.6, midX: 50, w: 76, h: 3.2 });
+  // As wide: the lower one.
+  const [low] = assembleSpots(
+    [{ file: 'a', start: 0, length: 5, hasAudio: true, covers: [{ ...strip, y: 10 }, strip], width: 1080, height: 1920 }],
+    'cover',
+    1080,
+    1920,
+  );
+  assert.equal(low!.spot!.mid, 75.6);
+  // The subtitle of the part is printed there, wrapped, at a readable size.
+  const [sub] = assembleTexts([], 1080, 1920, 5, [spot!], [{ from: 0, to: 4, text: line, spot: spot!.spot }])
+    .split('\n')
+    .filter((l) => l.startsWith('Dialogue'));
+  assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs39\\bord3\.1\}[^\\]+\\N[^\\]+$/);
 });
