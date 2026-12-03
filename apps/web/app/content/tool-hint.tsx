@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { CreativeToolKey } from '@maris/contracts';
 
 /**
@@ -18,18 +18,21 @@ export interface ToolHint {
 /**
  * For a frame that holds some of the tools: when a hint names one of them, the frame fills in what
  * it can (`apply`) and comes into view. Gives back the hint when it is for this frame, and the ref
- * to put on the frame.
+ * to put on the frame. The tools in `spots` have a `HintSpot` of their own deep in the frame, which
+ * comes into view instead of the frame's top (Sprint 85).
  */
 export function useToolHint<T extends HTMLElement>(
   hint: ToolHint | null | undefined,
   tools: readonly CreativeToolKey[],
   apply?: (hint: ToolHint) => void,
+  spots: readonly CreativeToolKey[] = [],
 ) {
   const ref = useRef<T>(null);
   const mine = hint && tools.includes(hint.tool) ? hint : null;
   useEffect(() => {
     if (!mine) return;
     apply?.(mine);
+    if (spots.includes(mine.tool)) return;
     // After the frame has been drawn with what was filled in.
     const t = setTimeout(
       () => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
@@ -42,6 +45,49 @@ export function useToolHint<T extends HTMLElement>(
 }
 
 export const hintRing = 'ring-2 ring-accent';
+
+/**
+ * The part of a long frame where a step of the plan is done (Sprint 85): when the hint names one of
+ * `tools`, this part comes to the middle of the view, with a ring and a line saying why. A real run
+ * showed the need: the part that covers old text sits far below the top of its frame.
+ */
+export function HintSpot({
+  hint,
+  tools,
+  children,
+}: {
+  hint: ToolHint | null;
+  tools: readonly CreativeToolKey[];
+  /** Left out: the part is what comes right below. */
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const mine = hint && tools.includes(hint.tool) ? hint : null;
+  useEffect(() => {
+    if (!mine) return;
+    // After what the frame opened for this step has been drawn.
+    const t = setTimeout(
+      () => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+      300,
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one run for each click on a step
+  }, [mine?.at]);
+  return (
+    <div
+      ref={ref}
+      className={mine ? `rounded-md p-2 ${hintRing}` : undefined}
+      data-testid={mine ? 'tool-spot' : undefined}
+    >
+      {mine && (
+        <p className="mb-1 font-medium">
+          Bước “{mine.label}” của kế hoạch làm ở {children ? 'đây' : 'ngay dưới đây'}.
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
 
 /** What the plan says, shown at the top of the frame the step was opened in. */
 export function HintNote({ hint, filled }: { hint: ToolHint; filled?: string }) {

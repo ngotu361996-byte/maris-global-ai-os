@@ -33,12 +33,20 @@ import {
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
-import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
+import { HintNote, HintSpot, hintRing, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { CoverPicker } from './CoverPicker';
 import { LocalizeBox } from './LocalizeBox';
 import { clock, ScenePicker } from './ScenePicker';
 import { MediaJobList } from './MediaJobList';
+
+/** The steps of the Creative Director's plan that are done in this frame. */
+const VIDEO_HINT_TOOLS = [
+  'vid.cover_text',
+  'vid.reframe',
+  'vid.stabilize_color',
+  'vid.localize',
+] as const;
 
 /** "1:05", "65" or "1:02:03" in seconds; empty is null; anything else is NaN. */
 export function parseClock(raw: string): number | null {
@@ -85,11 +93,14 @@ export function VideoProcessor({
   const [ticked, setTicked] = useState<'stabilize' | 'reframe' | null>(null);
   const plan = useToolHint<HTMLElement>(
     hint,
-    ['vid.cover_text', 'vid.reframe', 'vid.stabilize_color'],
+    VIDEO_HINT_TOOLS,
     (h) => {
       if (h.tool === 'vid.cover_text') setOpenCovers(h.at);
-      else setTicked(h.tool === 'vid.reframe' ? 'reframe' : 'stabilize');
+      else if (h.tool !== 'vid.localize')
+        setTicked(h.tool === 'vid.reframe' ? 'reframe' : 'stabilize');
     },
+    // Done far below the top of this long frame. Not the reframe: its ratios are at the top.
+    VIDEO_HINT_TOOLS.filter((t) => t !== 'vid.reframe'),
   );
 
   const load = useCallback(
@@ -241,7 +252,11 @@ export function VideoProcessor({
           filled={
             plan.mine.tool === 'vid.cover_text'
               ? 'Đã mở phần “Che chữ cũ trên video”: bấm “AI tự tìm chữ cũ” hoặc tự khoanh vùng.'
-              : 'Đã đánh dấu sẵn ô tương ứng ở dưới.'
+              : plan.mine.tool === 'vid.localize'
+                ? 'Ở phần “Làm bản theo ngôn ngữ (tự động)”: chọn ngôn ngữ rồi bấm nút của phần đó.'
+                : plan.mine.tool === 'vid.reframe'
+                  ? 'Chọn tỉ lệ khung hình ngay dưới đây; ô “Khung hình bám theo chủ thể” ở phía dưới đã được đánh dấu sẵn.'
+                  : 'Đã đánh dấu sẵn ô tương ứng ở dưới.'
           }
         />
       )}
@@ -393,17 +408,19 @@ export function VideoProcessor({
               </label>
             </div>
           )}
-          <LocalizeBox
-            asset={asset}
-            onError={onError}
-            onReady={(made) => {
-              // The lists are read again first, so the new subtitle and voice track are in them.
-              const pick = (now: string, id: string | null) =>
-                id && (made.fresh || !now) ? id : now;
-              void loadSubtitles().then(() => setSubtitleId((now) => pick(now, made.subtitleId)));
-              void loadVoices().then(() => setVoiceId((now) => pick(now, made.voiceItemId)));
-            }}
-          />
+          <HintSpot hint={plan.mine} tools={['vid.localize']}>
+            <LocalizeBox
+              asset={asset}
+              onError={onError}
+              onReady={(made) => {
+                // The lists are read again first, so the new subtitle and voice track are in them.
+                const pick = (now: string, id: string | null) =>
+                  id && (made.fresh || !now) ? id : now;
+                void loadSubtitles().then(() => setSubtitleId((now) => pick(now, made.subtitleId)));
+                void loadVoices().then(() => setVoiceId((now) => pick(now, made.voiceItemId)));
+              }}
+            />
+          </HintSpot>
           <label>
             Giọng đọc lồng vào
             <select
@@ -450,15 +467,17 @@ export function VideoProcessor({
               </label>
             </div>
           )}
-          <CoverPicker
-            asset={asset}
-            covers={covers}
-            onChange={setCovers}
-            onError={onError}
-            openAt={openCovers}
-            // Old text the AI found is covered, so the new subtitles take its place.
-            onFound={() => setSubPos('cover')}
-          />
+          <HintSpot hint={plan.mine} tools={['vid.cover_text']}>
+            <CoverPicker
+              asset={asset}
+              covers={covers}
+              onChange={setCovers}
+              onError={onError}
+              openAt={openCovers}
+              // Old text the AI found is covered, so the new subtitles take its place.
+              onFound={() => setSubPos('cover')}
+            />
+          </HintSpot>
           <div className="grid gap-3 sm:grid-cols-3">
             <label>
               In phụ đề lên video
@@ -508,6 +527,8 @@ export function VideoProcessor({
               </>
             )}
           </div>
+          {/* The box this step ticks is right below. */}
+          <HintSpot hint={plan.mine} tools={['vid.stabilize_color']} />
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2">
               <input type="checkbox" name="denoise" /> Giảm nhiễu

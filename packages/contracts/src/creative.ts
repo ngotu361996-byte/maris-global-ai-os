@@ -142,7 +142,7 @@ export const CREATIVE_TOOLS = {
     on: 'video',
     usd: null,
     minutes: 8,
-    where: 'Phụ đề',
+    where: 'Xử lý video',
   },
   'vid.cover_text': {
     label: 'Che chữ cũ, đặt chữ mới trên video',
