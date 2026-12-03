@@ -1108,6 +1108,8 @@ export function coverFilters(
   srcH: number,
   /** The picture to cover: the video itself, or what an earlier filter made of it. */
   from = '0:v',
+  /** Sets the labels of one picture apart from another's in the same graph. */
+  prefix = '',
 ): { graph: string[]; label: string } | null {
   if (covers.length === 0) return null;
   const even = (n: number) => Math.max(0, Math.floor(n / 2) * 2);
@@ -1118,7 +1120,7 @@ export function coverFilters(
     const y = even((srcH * c.y) / 100);
     const w = Math.max(8, Math.min(srcW - x, even((srcW * c.w) / 100)));
     const h = Math.max(8, Math.min(srcH - y, even((srcH * c.h) / 100)));
-    const out = `cv${i}`;
+    const out = `${prefix}cv${i}`;
     if (c.mode === 'color')
       graph.push(
         `[${label}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x${c.color.slice(1)}@1:t=fill[${out}]`,
@@ -1128,9 +1130,9 @@ export function coverFilters(
       const r = Math.max(1, Math.min(30, Math.floor(Math.min(w, h) / 4) - 1));
       const cr = Math.max(1, Math.floor(r / 2));
       graph.push(
-        `[${label}]split[cvb${i}][cva${i}]`,
-        `[cva${i}]crop=${w}:${h}:${x}:${y},boxblur=${r}:3:${cr}:3[cvz${i}]`,
-        `[cvb${i}][cvz${i}]overlay=${x}:${y}[${out}]`,
+        `[${label}]split[${prefix}cvb${i}][${prefix}cva${i}]`,
+        `[${prefix}cva${i}]crop=${w}:${h}:${x}:${y},boxblur=${r}:3:${cr}:3[${prefix}cvz${i}]`,
+        `[${prefix}cvb${i}][${prefix}cvz${i}]overlay=${x}:${y}[${out}]`,
       );
     }
     label = out;
@@ -1336,6 +1338,10 @@ export interface AssemblePart {
   start: number;
   length: number;
   hasAudio: boolean;
+  /** Areas of this part's picture to hide (Sprint 91), with the size of that picture. */
+  covers?: readonly VideoCover[];
+  width?: number;
+  height?: number;
 }
 
 /**
@@ -1343,8 +1349,14 @@ export interface AssemblePart {
  * that ends past its video ends with the video. Returns a reason when a clip cannot be used.
  */
 export function assembleParts(
-  clips: readonly { startSec: number; endSec: number | null }[],
-  files: readonly { file: string; durationSec: number; hasAudio: boolean }[],
+  clips: readonly { startSec: number; endSec: number | null; covers?: readonly VideoCover[] }[],
+  files: readonly {
+    file: string;
+    durationSec: number;
+    hasAudio: boolean;
+    width?: number;
+    height?: number;
+  }[],
   limits: { clipMinSec: number; totalMaxSec: number },
   /** Seconds each part fades into the next (0: laid end to end). */
   transitionSec = 0,
@@ -1359,7 +1371,14 @@ export function assembleParts(
     // A part fades in and out, so it must be at least as long as both.
     if (transitionSec > 0 && clips.length > 1 && length < transitionSec * 2)
       return `Đoạn ${i + 1} chỉ dài ${Math.round(length * 10) / 10} giây, cần ít nhất ${transitionSec * 2} giây để làm hiệu ứng chuyển cảnh`;
-    parts.push({ file: f.file, start: c.startSec, length, hasAudio: f.hasAudio });
+    const covered = !!c.covers?.length && !!f.width && !!f.height;
+    parts.push({
+      file: f.file,
+      start: c.startSec,
+      length,
+      hasAudio: f.hasAudio,
+      ...(covered ? { covers: c.covers, width: f.width, height: f.height } : {}),
+    });
   }
   const total = assembledLength(parts, transitionSec);
   if (total > limits.totalMaxSec)
@@ -1484,9 +1503,15 @@ export function assembleArgs(o: {
   const T = o.parts.length > 1 ? (o.transitionSec ?? 0) : 0;
   const total = assembledLength(o.parts, T);
   for (const [i, p] of o.parts.entries()) {
+    // Old text is hidden on the part's own picture, before it is cropped or padded to the frame.
+    const covered =
+      p.covers?.length && p.width && p.height
+        ? coverFilters(p.covers, p.width, p.height, `${i}:v:0`, `p${i}`)
+        : null;
+    if (covered) graph.push(...covered.graph);
     // A part whose picture ends early holds its last frame, so picture and sound stay together.
     graph.push(
-      `[${i}:v:0]${frame},setsar=1,fps=${ASSEMBLE_FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=${p.length},trim=0:${p.length},setpts=PTS-STARTPTS,settb=AVTB[v${i}]`,
+      `[${covered ? covered.label : `${i}:v:0`}]${frame},setsar=1,fps=${ASSEMBLE_FPS},format=yuv420p,tpad=stop_mode=clone:stop_duration=${p.length},trim=0:${p.length},setpts=PTS-STARTPTS,settb=AVTB[v${i}]`,
     );
     graph.push(
       p.hasAudio && o.clipVolume > 0

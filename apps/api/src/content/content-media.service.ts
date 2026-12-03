@@ -734,7 +734,7 @@ export class ContentMediaService {
             ]),
           ],
           workerJobId: job.id,
-          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
         });
         await tx.insert(contentMediaOutputs).values({
           id: uuidv7(),

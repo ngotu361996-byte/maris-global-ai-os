@@ -66,7 +66,11 @@ describe('Sprint 62: what an assembly may be asked', () => {
     ]);
     const old = jobInputFor('media.assemble', plain, ['media.assemble']) as object;
     expect('transition' in old || 'texts' in old).toBe(false);
-    expect(old).toMatchObject({ clips: plain.clips, preset: 'story' });
+    // A worker from before Sprint 91 is not shown the parts' areas to hide.
+    expect(old).toMatchObject({
+      clips: plain.clips.map(({ covers: _covers, ...c }) => c),
+      preset: 'story',
+    });
     const half = jobInputFor('media.assemble', plain, [
       'media.assemble',
       'media.assemble.texts',
@@ -79,6 +83,7 @@ describe('Sprint 62: what an assembly may be asked', () => {
         'media.assemble.texts',
         'media.assemble.voice',
         'media.assemble.voice_start',
+        'media.assemble.covers',
       ]),
     ).toEqual(full);
   });

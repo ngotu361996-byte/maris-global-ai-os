@@ -72,6 +72,7 @@ const USES_ASSEMBLE_TEXTS = sql`jsonb_array_length(COALESCE(${schema.workerJobs.
 const USES_ASSEMBLE_VOICE = sql`(${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL`;
 const USES_ASSEMBLE_VOICE_START = sql`((${schema.workerJobs.input}->>'voiceItemId') IS NOT NULL
   AND COALESCE((${schema.workerJobs.input}->>'voiceStartSec')::numeric, 0) > 0)`;
+const USES_ASSEMBLE_COVERS = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*].covers[*]')`;
 
 export interface JobCreateOptions {
   /** May this person queue code.run jobs (the infra.code permission)? */
@@ -429,6 +430,9 @@ export class WorkerJobsService {
             caps.includes('media.assemble.voice_start')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_VOICE_START})`,
+            caps.includes('media.assemble.covers')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_COVERS})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

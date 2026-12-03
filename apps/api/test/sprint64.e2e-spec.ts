@@ -66,9 +66,11 @@ describe('Sprint 64: when the voice of an assembly starts', () => {
     const old = jobInputFor('media.assemble', voiced, S63) as Record<string, unknown>;
     expect('voiceStartSec' in old).toBe(false);
     expect(old.voiceItemId).toBe(NONE);
-    expect(jobInputFor('media.assemble', later, [...S63, 'media.assemble.voice_start'])).toEqual(
-      later,
-    );
+    // A worker of this sprint is from before the parts' areas to hide (Sprint 91).
+    expect(jobInputFor('media.assemble', later, [...S63, 'media.assemble.voice_start'])).toEqual({
+      ...later,
+      clips: later.clips.map(({ covers: _covers, ...c }) => c),
+    });
   });
 });
 
