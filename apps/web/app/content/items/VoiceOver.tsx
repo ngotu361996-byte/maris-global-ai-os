@@ -2,7 +2,10 @@
 
 import { useState, type FormEvent } from 'react';
 import {
+  AZURE_VOICE_STYLE_LABEL,
   VOICE_AUTO,
+  VOICE_STYLE_PRESETS,
+  type Voice,
   VOICE_DEFAULT_STYLE,
   AZURE_SPEECH_SECRET_NAME,
   VOICE_INFO,
@@ -29,6 +32,10 @@ export function VoiceOver({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [voice, setVoice] = useState<Voice | typeof VOICE_AUTO>(VOICE_AUTO);
+  // Words for a voice of OpenAI; a style of its own for an Azure voice that has them (Sprint 86).
+  const [style, setStyle] = useState('');
+  const info = voice === VOICE_AUTO ? null : VOICE_INFO[voice];
   const text = detail.versions.find((v) => v.version === detail.currentVersion)?.body ?? '';
   const lang = detail.language === 'en' ? 'en' : 'vi';
   const tooLong = text.length > VOICEOVER_LIMITS.maxChars;
@@ -41,9 +48,9 @@ export function VoiceOver({
       const r = await api<VoiceoverResponse>(`/content/items/${detail.id}/voiceover`, {
         method: 'POST',
         body: JSON.stringify({
-          voice: f.get('voice'),
+          voice,
           speed: Number(f.get('speed')),
-          style: String(f.get('style') ?? '').trim() || null,
+          style: style.trim() || null,
         }),
       });
       onMade(
@@ -85,12 +92,21 @@ export function VoiceOver({
               ), dùng AI Provider OpenAI đang bật và tính vào ngân sách AI. Kết quả là một mục âm
               thanh mới (bản nháp).
               {lang === 'vi' &&
-                ` Hai giọng có chữ “Azure” là giọng người Việt của Azure Speech: cần secret tên “${AZURE_SPEECH_SECRET_NAME}” trong Secret Vault, không dùng ô Phong cách đọc, và tiền trả cho Azure không tính vào ngân sách AI.`}
+                ` Các giọng có chữ “Azure” là giọng tiếng Việt của Azure Speech: cần secret tên “${AZURE_SPEECH_SECRET_NAME}” trong Secret Vault, và tiền trả cho Azure không tính vào ngân sách AI. Grant và Harper (MAI-Voice, bản thử nghiệm của Azure) đọc biểu cảm hơn và có phong cách riêng; giá của chúng Azure chưa công bố rõ nên số tiền MARIS ghi lại chỉ là ước lượng.`}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 Giọng
-                <select name="voice" className={inputCls} defaultValue={VOICE_AUTO}>
+                <select
+                  name="voice"
+                  className={inputCls}
+                  value={voice}
+                  onChange={(e) => {
+                    setVoice(e.target.value as Voice | typeof VOICE_AUTO);
+                    // The styles of one voice are not those of another.
+                    setStyle('');
+                  }}
+                >
                   <option value={VOICE_AUTO}>Tự động: luân phiên nữ và nam</option>
                   {VOICES.filter((v) => lang === 'vi' || !VOICE_INFO[v].azure).map((v) => (
                     <option key={v} value={v}>
@@ -109,16 +125,55 @@ export function VoiceOver({
                 </select>
               </label>
             </div>
-            <label>
-              Phong cách đọc (để trống dùng mặc định)
-              <textarea
-                name="style"
-                rows={2}
-                maxLength={300}
-                placeholder={VOICE_DEFAULT_STYLE[lang]}
-                className={inputCls}
-              />
-            </label>
+            {info?.azure && !info.styles ? (
+              <p className="text-xs text-muted">
+                Giọng này của Azure không đổi được phong cách đọc. Hãy chọn giọng Grant, Harper hoặc
+                một giọng OpenAI nếu cần phong cách.
+              </p>
+            ) : info?.styles ? (
+              <label>
+                Phong cách đọc của giọng này
+                <select
+                  className={inputCls}
+                  value={style}
+                  onChange={(e) => setStyle(e.target.value)}
+                >
+                  <option value="">Mặc định</option>
+                  {info.styles
+                    .filter((st) => st !== 'neutral')
+                    .map((st) => (
+                      <option key={st} value={st}>
+                        {AZURE_VOICE_STYLE_LABEL[st]}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                Phong cách đọc (để trống dùng mặc định)
+                <select
+                  aria-label="Phong cách có sẵn"
+                  className={`${inputCls} mb-1`}
+                  value={VOICE_STYLE_PRESETS.find((p) => p.text === style)?.text ?? ''}
+                  onChange={(e) => setStyle(e.target.value)}
+                >
+                  <option value="">Chọn một phong cách có sẵn, hoặc tự viết bên dưới</option>
+                  {VOICE_STYLE_PRESETS.map((p) => (
+                    <option key={p.key} value={p.text}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  placeholder={VOICE_DEFAULT_STYLE[lang]}
+                  className={inputCls}
+                  value={style}
+                  onChange={(e) => setStyle(e.target.value)}
+                />
+              </label>
+            )}
             <div>
               <button className={btnCls} disabled={busy}>
                 {busy ? 'Đang tạo giọng đọc…' : 'Tạo giọng đọc'}

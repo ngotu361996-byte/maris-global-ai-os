@@ -6,6 +6,8 @@ import {
   AZURE_SPEECH,
   AZURE_SPEECH_SECRET_NAME,
   azureSsml,
+  azureStyleOf,
+  type AzureVoiceStyle,
   createItemSchema,
   DUB_LIMITS,
   dubSubtitleSchema,
@@ -118,6 +120,7 @@ export class ContentVoiceService {
         input: plan.text,
         speed: body.speed,
         instructions: speedHint(style, body.speed, language),
+        azureStyle: azureStyleOf(plan.voice, body.style),
         response_format: 'mp3',
       });
     } catch (e) {
@@ -143,7 +146,11 @@ export class ContentVoiceService {
       );
     }
     const latencyMs = Date.now() - started;
-    const model = plan.provider ? VOICEOVER_LIMITS.model : AZURE_SPEECH.model;
+    const model = plan.provider
+      ? VOICEOVER_LIMITS.model
+      : VOICE_INFO[plan.voice].styles
+        ? AZURE_SPEECH.maiModel
+        : AZURE_SPEECH.model;
     const costUsd =
       Math.round(
         plan.text.length *
@@ -333,6 +340,7 @@ export class ContentVoiceService {
               voice: plan.voice,
               input: cue.text,
               instructions: quick ? speedHint(style, 1.3, hintLang) : style,
+              azureStyle: azureStyleOf(plan.voice, body.style),
               response_format: 'pcm',
             });
             const head = audio.subarray(0, 4).toString('latin1');
@@ -352,7 +360,11 @@ export class ContentVoiceService {
       await fail(e instanceof VoiceError ? e : new VoiceError('UPSTREAM', String(e)));
     }
     const latencyMs = Date.now() - started;
-    const model = plan.provider ? VOICEOVER_LIMITS.model : AZURE_SPEECH.model;
+    const model = plan.provider
+      ? VOICEOVER_LIMITS.model
+      : VOICE_INFO[plan.voice].styles
+        ? AZURE_SPEECH.maiModel
+        : AZURE_SPEECH.model;
     const costUsd =
       Math.round(
         plan.chars *
@@ -507,6 +519,8 @@ export class ContentVoiceService {
       input: string;
       speed?: number;
       instructions: string;
+      /** The speaking style of an Azure voice that has styles (Sprint 86). */
+      azureStyle?: AzureVoiceStyle | null;
       response_format: 'mp3' | 'pcm';
     },
   ): Promise<Buffer> {
@@ -514,6 +528,7 @@ export class ContentVoiceService {
     return this.speakAzure(apiKey ?? '', payload.voice, payload.input, {
       speed: payload.speed ?? 1,
       format: payload.response_format,
+      style: payload.azureStyle ?? null,
     });
   }
 
@@ -526,7 +541,7 @@ export class ContentVoiceService {
     apiKey: string,
     voice: Voice,
     text: string,
-    opts: { speed: number; format: 'mp3' | 'pcm' },
+    opts: { speed: number; format: 'mp3' | 'pcm'; style: AzureVoiceStyle | null },
   ): Promise<Buffer> {
     const base = this.config.AZURE_SPEECH_URL.replace(/\/+$/, '');
     await assertAllowedProviderUrl(base, {
@@ -538,7 +553,7 @@ export class ContentVoiceService {
         e instanceof Error ? e.message : 'Địa chỉ Azure không hợp lệ',
       );
     });
-    const body = azureSsml(VOICE_INFO[voice].azure!, text, opts.speed);
+    const body = azureSsml(VOICE_INFO[voice].azure!, text, opts.speed, opts.style);
     for (let attempt = 0; ; attempt++) {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), VOICEOVER_LIMITS.timeoutSec * 1000);

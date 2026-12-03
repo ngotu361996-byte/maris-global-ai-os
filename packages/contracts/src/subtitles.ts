@@ -252,6 +252,8 @@ export const LOCALIZATION_VOICES = [
   'echo',
   'azure-hoaimy',
   'azure-namminh',
+  'azure-mai-grant',
+  'azure-mai-harper',
 ] as const;
 
 export const localizeSchema = z

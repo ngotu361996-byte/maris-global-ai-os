@@ -474,6 +474,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Giọng đọc tiếng Việt của Azure (Sprint 80): hai giọng `azure-*` trong `VOICES` được `ContentVoiceService` gửi tới Azure Speech
   (`AZURE_SPEECH_URL`, key trong Secret Vault tên `azure.speech_key`) dưới dạng SSML thay vì tới AI Provider OpenAI;
   không có dòng `ai.provider_calls`, chi phí chỉ nằm trong audit. Chỉ đọc tiếng Việt.
+- Phong cách đọc (Sprint 86): hai giọng MAI-Voice `azure-mai-*` có `styles` trong `VOICE_INFO`; `azureSsml` bọc lời đọc bằng
+  `mstts:express-as` khi có phong cách (`azureStyleOf`), `voiceStyleProblem` từ chối phong cách không thuộc giọng đó
 - AI so với ảnh gốc (Sprint 76, `qa.visual`): `POST content/items/:id/visual-check` (`ContentVisualCheckService`) gửi ảnh nguồn
   và ảnh thành phẩm cho AI qua bộ định tuyến, đọc câu trả lời bằng `parseVisualCheck` rồi lưu vào `content.visual_checks`
   theo phiên bản cùng audit. Khác biệt chỉ là cảnh báo `VISUAL_*` trong Kiểm định tự động (`withVisualFindings`), không chặn duyệt.

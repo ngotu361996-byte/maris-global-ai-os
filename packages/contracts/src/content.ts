@@ -989,6 +989,27 @@ export interface VideoAnalysesResponse {
  * voice-overs alternate between a lively female and a confident young male voice when the voice is
  * left on auto, so a channel does not use one voice for everything.
  */
+/**
+ * The speaking styles Azure lists for its Vietnamese MAI-Voice voices (Microsoft Learn, "MAI-Voice
+ * in Azure Speech", read 2026-12-03; the voices are in public preview there).
+ */
+export const AZURE_VOICE_STYLES = [
+  'narrator',
+  'educational',
+  'agent',
+  'customer_call_center',
+  'audiobook',
+  'neutral',
+] as const;
+export type AzureVoiceStyle = (typeof AZURE_VOICE_STYLES)[number];
+export const AZURE_VOICE_STYLE_LABEL: Record<AzureVoiceStyle, string> = {
+  narrator: 'Người dẫn chuyện',
+  educational: 'Giảng giải, hướng dẫn',
+  agent: 'Trợ lý, tư vấn',
+  customer_call_center: 'Tổng đài chăm sóc khách hàng',
+  audiobook: 'Đọc sách',
+  neutral: 'Trung tính',
+};
 export const VOICES = [
   'nova',
   'coral',
@@ -998,12 +1019,18 @@ export const VOICES = [
   'echo',
   'azure-hoaimy',
   'azure-namminh',
+  'azure-mai-grant',
+  'azure-mai-harper',
 ] as const;
 export type Voice = (typeof VOICES)[number];
 export const VOICE_INFO: Record<
   Voice,
-  /** `azure` is the voice's name at Azure Speech; such a voice reads Vietnamese only. */
-  { label: string; gender: 'female' | 'male'; azure?: string }
+  /**
+   * `azure` is the voice's name at Azure Speech; such a voice reads Vietnamese only. `styles` are
+   * the speaking styles Azure lists for the voice (Sprint 86); a voice without them cannot be told
+   * how to read.
+   */
+  { label: string; gender: 'female' | 'male'; azure?: string; styles?: readonly AzureVoiceStyle[] }
 > = {
   nova: { label: 'Nova (nữ, sôi nổi)', gender: 'female' },
   coral: { label: 'Coral (nữ, ấm áp)', gender: 'female' },
@@ -1021,7 +1048,45 @@ export const VOICE_INFO: Record<
     gender: 'male',
     azure: 'vi-VN-NamMinhNeural',
   },
+  'azure-mai-grant': {
+    label: 'Grant (nam, tiếng Việt biểu cảm, Azure MAI-Voice, bản thử nghiệm)',
+    gender: 'male',
+    azure: 'vi-VN-Grant:MAI-Voice-2.1',
+    styles: ['narrator', 'educational', 'agent', 'customer_call_center', 'neutral'],
+  },
+  'azure-mai-harper': {
+    label: 'Harper (nữ, tiếng Việt biểu cảm, Azure MAI-Voice, bản thử nghiệm)',
+    gender: 'female',
+    azure: 'vi-VN-Harper:MAI-Voice-2.1',
+    styles: ['audiobook', 'neutral'],
+  },
 };
+/**
+ * How an OpenAI voice can be told to read (Sprint 86, after the owner said a dubbed video had no
+ * style): the text is sent as the voice's instructions. A person may also write their own.
+ */
+export const VOICE_STYLE_PRESETS = [
+  {
+    key: 'sales',
+    label: 'Bán hàng sôi nổi',
+    text: 'Đọc bằng tiếng Việt giọng chuẩn, sôi nổi, nhiệt tình và nhanh gọn như người bán hàng livestream đang giới thiệu sản phẩm. Nhấn mạnh ưu điểm, giọng tươi vui, lên giọng ở lời kêu gọi mua.',
+  },
+  {
+    key: 'review',
+    label: 'Review thân thiện',
+    text: 'Đọc bằng tiếng Việt giọng chuẩn, thân thiện và gần gũi như một người bạn đang chia sẻ trải nghiệm dùng sản phẩm. Tự nhiên, chân thật, không đọc như quảng cáo.',
+  },
+  {
+    key: 'story',
+    label: 'Kể chuyện nhẹ nhàng',
+    text: 'Đọc bằng tiếng Việt giọng chuẩn, chậm rãi, ấm áp và truyền cảm như người kể chuyện. Ngắt nghỉ rõ, giọng trầm và êm.',
+  },
+  {
+    key: 'expert',
+    label: 'Chuyên gia tin cậy',
+    text: 'Đọc bằng tiếng Việt giọng chuẩn, điềm tĩnh, chắc chắn và rõ ràng như một chuyên gia đang giải thích. Nhịp vừa phải, nhấn vào con số và lợi ích.',
+  },
+] as const;
 /**
  * Azure Speech reads Vietnamese with native voices (Sprint 80). Its key is a secret of this fixed
  * name; the price is that of standard neural voices, read 2026-12-02.
@@ -1029,6 +1094,11 @@ export const VOICE_INFO: Record<
 export const AZURE_SPEECH_SECRET_NAME = 'azure.speech_key';
 export const AZURE_SPEECH = {
   model: 'azure-neural-tts',
+  /**
+   * The MAI-Voice voices (Sprint 86). Azure's price page showed no figure for them on 2026-12-03,
+   * so what such a reading cost is recorded at the neural price and may be too low.
+   */
+  maiModel: 'azure-mai-voice-2.1',
   usdPerMillionChars: 15,
   /** Lines read at the same time when dubbing (a free resource takes 20 requests a minute). */
   parallel: 2,
@@ -1037,8 +1107,16 @@ export const AZURE_SPEECH = {
   retryFactor: 8,
   format: { mp3: 'audio-24khz-96kbitrate-mono-mp3', pcm: 'raw-24khz-16bit-mono-pcm' },
 } as const;
-/** The request Azure Speech takes: the text in SSML, read by one voice at a pace. */
-export function azureSsml(voiceName: string, text: string, speed = 1): string {
+/**
+ * The request Azure Speech takes: the text in SSML, read by one voice at a pace, and in a speaking
+ * style for the voices that have them.
+ */
+export function azureSsml(
+  voiceName: string,
+  text: string,
+  speed = 1,
+  style: AzureVoiceStyle | null = null,
+): string {
   const esc = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -1046,9 +1124,36 @@ export function azureSsml(voiceName: string, text: string, speed = 1): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
   const pct = Math.round((speed - 1) * 100);
-  const body = pct === 0 ? esc : `<prosody rate="${pct > 0 ? '+' : ''}${pct}%">${esc}</prosody>`;
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="vi-VN"><voice name="${voiceName}">${body}</voice></speak>`;
+  const paced = pct === 0 ? esc : `<prosody rate="${pct > 0 ? '+' : ''}${pct}%">${esc}</prosody>`;
+  if (!style)
+    return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="vi-VN"><voice name="${voiceName}">${paced}</voice></speak>`;
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="http://www.w3.org/2001/mstts" xml:lang="vi-VN"><voice name="${voiceName}"><mstts:express-as style="${style}">${paced}</mstts:express-as></voice></speak>`;
 }
+/**
+ * The speaking style to ask Azure for: the one given when the voice has it, else none. A voice of
+ * OpenAI takes the style as words instead.
+ */
+export function azureStyleOf(voice: Voice, style: string | null): AzureVoiceStyle | null {
+  const styles = VOICE_INFO[voice].styles;
+  return styles && style && (styles as readonly string[]).includes(style)
+    ? (style as AzureVoiceStyle)
+    : null;
+}
+/** What is wrong with a style for a voice, or null: an Azure voice with styles takes only those. */
+export function voiceStyleProblem(voice: Voice | 'auto', style: string | null): string | null {
+  if (voice === 'auto' || !style) return null;
+  const info = VOICE_INFO[voice];
+  if (!info.azure) return null;
+  // The older Azure voices have no styles: what is given is left out, as before Sprint 86.
+  if (!info.styles) return null;
+  if (!(info.styles as readonly string[]).includes(style))
+    return `Giọng ${info.label.split(' ')[0]} chỉ có các phong cách: ${info.styles.join(', ')}`;
+  return null;
+}
+const styleChecked = (v: { voice: Voice | 'auto'; style: string | null }, ctx: z.RefinementCtx) => {
+  const problem = voiceStyleProblem(v.voice, v.style);
+  if (problem) ctx.addIssue({ code: 'custom', path: ['style'], message: problem });
+};
 /** Takes turns between female and male voices. */
 export const VOICE_AUTO = 'auto';
 /** The order auto takes voices in: female and male in turn. */
@@ -1076,7 +1181,8 @@ export const voiceoverSchema = z
     style: z.string().trim().max(300).nullable().default(null),
     title: z.string().trim().min(1).max(200).nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine(styleChecked);
 export type VoiceoverInput = z.input<typeof voiceoverSchema>;
 
 export interface VoiceoverResponse {
@@ -1116,7 +1222,8 @@ export const dubSubtitleSchema = z
     style: z.string().trim().max(300).nullable().default(null),
     title: z.string().trim().min(1).max(200).nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine(styleChecked);
 export type DubSubtitleInput = z.input<typeof dubSubtitleSchema>;
 
 export interface DubResponse {
