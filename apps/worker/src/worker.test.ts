@@ -3444,3 +3444,46 @@ test('music is heard under a video, to its end, and gives way to the voice (FFmp
   const soft = await make(src, 'soft.mp4', {}, false);
   assert.ok(Math.abs(musicDb(soft, 0.5, 2.5) - steady) < 4, `quiet music at ${musicDb(soft, 0.5, 2.5)} dB, the other at ${steady} dB`);
 });
+
+test('assembling: texts and subtitles are printed in the colours asked for (FFmpeg)', async (t) => {
+  const { assColour, assembleTexts, findFfmpeg } = await import('./video');
+  // ASS writes a colour blue first.
+  assert.equal(assColour('#ffd400'), '&H0000D4FF');
+  assert.equal(assColour('#1a2b3c'), '&H003C2B1A');
+  const style = (ass: string) => ass.split('\n').find((l) => l.startsWith('Style: Default'))!;
+  const texts = [{ text: 'MUA NGAY', when: 'whole' as const, position: 'middle' as const, seconds: 3 }];
+  // White with a black outline unless asked otherwise, as before.
+  assert.ok(style(assembleTexts(texts, 640, 360, 2)).includes(',&H00FFFFFF,&H000000FF,&H00000000,&H00000000,'));
+  const ass = assembleTexts(texts, 640, 360, 2, [], [], { color: '#ffd400', outline: '#0000ff' });
+  assert.ok(style(ass).includes(',&H0000D4FF,&H000000FF,&H00FF0000,&H00000000,'), style(ass));
+
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { loadSharp } = await import('./image');
+  const sharp = (await loadSharp())!;
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-text-colour-test-'));
+  writeFileSync(join(dir, 'texts.ass'), ass);
+  const png = execFileSync(
+    ff.ffmpeg,
+    ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x808080:size=640x360:rate=25:duration=2', '-vf', 'subtitles=texts.ass:charenc=UTF-8', '-ss', '1', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'],
+    { cwd: dir, maxBuffer: 16 * 1024 * 1024 },
+  );
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let yellow = 0;
+  let blue = 0;
+  let white = 0;
+  for (let i = 0; i < data.length; i += info.channels) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    if (r > 200 && g > 160 && b < 80) yellow++;
+    else if (b > 180 && r < 80 && g < 80) blue++;
+    else if (r > 230 && g > 230 && b > 230) white++;
+  }
+  // The letters are yellow, their outline blue, and nothing is left white.
+  assert.ok(yellow > 300, `yellow ${yellow}`);
+  assert.ok(blue > 300, `blue ${blue}`);
+  assert.equal(white, 0);
+});

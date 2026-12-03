@@ -64,9 +64,13 @@ describe('Sprint 93: the subtitles of the parts of an assembly', () => {
     // A worker from before is not shown the field; one that hides text keeps its areas.
     const old = jobInputFor('media.assemble', plain, S92) as { clips: Record<string, unknown>[] };
     expect(old.clips).toEqual([{ assetId: NONE, startSec: 0, endSec: null, covers: [] }]);
-    expect(jobInputFor('media.assemble', subbed, [...S92, 'media.assemble.subtitles'])).toEqual(
-      subbed,
-    );
+    expect(
+      jobInputFor('media.assemble', subbed, [
+        ...S92,
+        'media.assemble.subtitles',
+        'media.assemble.text_color',
+      ]),
+    ).toEqual(subbed);
   });
 });
 

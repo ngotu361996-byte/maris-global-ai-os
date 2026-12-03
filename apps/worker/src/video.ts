@@ -1398,6 +1398,10 @@ export interface PartSpot {
   to: number;
   spot: CoverSpot | null;
 }
+/** A colour #rrggbb as ASS writes it: opaque, blue first. */
+export const assColour = (hex: string) =>
+  `&H00${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
+
 /** A line of a part's subtitles at its time in the assembled video, with the part's area. */
 export interface PlacedCue {
   from: number;
@@ -1488,6 +1492,8 @@ export function assembleTexts(
   spots: readonly PartSpot[] = [],
   /** The subtitles of the parts, already at their times in the result (Sprint 93). */
   cues: readonly PlacedCue[] = [],
+  /** The colour of the letters and of their outline, as #rrggbb (Sprint 94). */
+  look: { color: string; outline: string } = { color: '#ffffff', outline: '#000000' },
 ): string {
   const size = Math.round(Math.min(width, height) * 0.08);
   const side = Math.round(width * 0.06);
@@ -1502,7 +1508,7 @@ export function assembleTexts(
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,Arial,${size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.08))},0,2,${side},${side},${edge},1`,
+    `Style: Default,Arial,${size},${assColour(look.color)},&H000000FF,${assColour(look.outline)},&H00000000,1,0,0,0,100,100,0,0,1,${Math.max(2, Math.round(size * 0.08))},0,2,${side},${side},${edge},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
