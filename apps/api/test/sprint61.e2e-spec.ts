@@ -53,6 +53,8 @@ describe('Sprint 61: what an assembly may be asked', () => {
       voiceVolume: 1,
       voiceStartSec: 0,
       duckMusic: true,
+      textColor: '#ffffff',
+      textOutline: '#000000',
       quality: 'standard',
       title: null,
       folderId: null,

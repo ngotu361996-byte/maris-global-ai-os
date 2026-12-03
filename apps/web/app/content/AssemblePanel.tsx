@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   ASSEMBLE_LIMITS,
+  ASSEMBLE_TEXT_COLOR,
+  ASSEMBLE_TEXT_OUTLINE,
   ASSEMBLE_TEXT_POSITION_LABEL,
   type SubtitleLanguage,
   ASSEMBLE_TEXT_POSITIONS,
@@ -38,7 +40,7 @@ import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
 import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
-import { AssembleCovers, type CoversByAsset } from './AssembleCovers';
+import { AssembleCovers, bandCovers, type CoversByAsset } from './AssembleCovers';
 import { AssembleSubtitles, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 
@@ -164,6 +166,9 @@ export function AssemblePanel({
   const [transition, setTransition] = useState<AssembleTransition>('none');
   const [texts, setTexts] = useState<TextRow[]>([]);
   const [hideText, setHideText] = useState(false);
+  const [band, setBand] = useState<string | null>(null);
+  const [textColor, setTextColor] = useState<string>(ASSEMBLE_TEXT_COLOR);
+  const [textOutline, setTextOutline] = useState<string>(ASSEMBLE_TEXT_OUTLINE);
   const [coversBy, setCoversBy] = useState<CoversByAsset>({});
   const [subLanguage, setSubLanguage] = useState<SubtitleLanguage | ''>('');
   const [subtitlesBy, setSubtitlesBy] = useState<SubtitleByAsset>({});
@@ -298,7 +303,7 @@ export function AssemblePanel({
   function request(): AssembleVideo | null {
     const clips = partsOf(
       rows,
-      hideText ? coversBy : undefined,
+      hideText ? bandCovers(coversBy, band) : undefined,
       subLanguage ? subtitlesBy : undefined,
     );
     if (typeof clips === 'string') {
@@ -325,6 +330,8 @@ export function AssemblePanel({
       voiceVolume: voicePct / 100,
       voiceStartSec,
       duckMusic: duck,
+      textColor,
+      textOutline,
       title: title.trim() || null,
       transition,
       texts: texts
@@ -784,6 +791,8 @@ export function AssemblePanel({
               videos={partVideos}
               on={hideText}
               onToggle={setHideText}
+              band={band}
+              onBand={setBand}
               onCovers={(c) => {
                 setCoversBy(c);
                 // What was wrong may have been a search that is done now.
@@ -931,6 +940,29 @@ export function AssemblePanel({
                 + Thêm chữ
               </button>
             </div>
+            {(texts.length > 0 || subLanguage) && (
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="flex items-center gap-2">
+                  Màu chữ
+                  <input
+                    type="color"
+                    aria-label="Màu chữ"
+                    value={textColor}
+                    onChange={(e) => setTextColor(e.target.value)}
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  Màu viền chữ
+                  <input
+                    type="color"
+                    aria-label="Màu viền chữ"
+                    value={textOutline}
+                    onChange={(e) => setTextOutline(e.target.value)}
+                  />
+                </label>
+                <span className="text-muted">Dùng cho cả chữ gõ ở trên và phụ đề đã dịch.</span>
+              </div>
+            )}
             {texts.some((t) => t.position === 'cover') && (
               <p className={`mt-1 text-xs ${hideText ? 'text-muted' : 'text-amber-700'}`}>
                 {hideText

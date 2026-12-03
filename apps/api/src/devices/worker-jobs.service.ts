@@ -75,6 +75,10 @@ const USES_ASSEMBLE_VOICE_START = sql`((${schema.workerJobs.input}->>'voiceItemI
 const USES_ASSEMBLE_COVERS = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*].covers[*]')`;
 const USES_ASSEMBLE_TEXT_ON_COVER = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.texts[*] ? (@.position == "cover")')`;
 const USES_ASSEMBLE_SUBTITLES = sql`jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*] ? (@.subtitleId != null)')`;
+const USES_ASSEMBLE_TEXT_COLOR = sql`((jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0
+    OR jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*] ? (@.subtitleId != null)'))
+  AND (lower(COALESCE(${schema.workerJobs.input}->>'textColor', '#ffffff')) <> '#ffffff'
+    OR lower(COALESCE(${schema.workerJobs.input}->>'textOutline', '#000000')) <> '#000000'))`;
 
 export interface JobCreateOptions {
   /** May this person queue code.run jobs (the infra.code permission)? */
@@ -441,6 +445,9 @@ export class WorkerJobsService {
             caps.includes('media.assemble.subtitles')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_SUBTITLES})`,
+            caps.includes('media.assemble.text_color')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_TEXT_COLOR})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}

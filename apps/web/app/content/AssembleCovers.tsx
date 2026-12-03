@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { TextSearchResponse, TextSearchesResponse, VideoCover } from '@maris/contracts';
-import { btnGhostCls } from '@/components/ui';
+import { btnGhostCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 
 /** The areas to cover in each video of an assembly, by the id of the video. */
@@ -10,6 +10,20 @@ export type CoversByAsset = Record<string, VideoCover[]>;
 
 const moving = (s: TextSearchResponse | null | undefined) =>
   s?.status === 'queued' || s?.status === 'running';
+
+/**
+ * The areas with one colour for every band (Sprint 94), or as the search found them (`null`:
+ * each area keeps the colour the AI read beside the old text).
+ */
+export function bandCovers(covers: CoversByAsset, band: string | null): CoversByAsset {
+  if (!band) return covers;
+  return Object.fromEntries(
+    Object.entries(covers).map(([id, list]) => [
+      id,
+      list.map((c) => ({ ...c, mode: 'color' as const, color: band })),
+    ]),
+  );
+}
 
 /** What the latest search of one video says, in the words of the list. */
 export function searchNote(s: TextSearchResponse | null | undefined): string {
@@ -32,6 +46,8 @@ export function AssembleCovers({
   on,
   onToggle,
   onCovers,
+  band,
+  onBand,
   onError,
 }: {
   /** The videos of the parts, each once. */
@@ -40,6 +56,9 @@ export function AssembleCovers({
   onToggle: (on: boolean) => void;
   /** The areas of every video whose search is done; a video missing here is not ready. */
   onCovers: (covers: CoversByAsset) => void;
+  /** One colour for every band, or null to keep what the search found. */
+  band: string | null;
+  onBand: (band: string | null) => void;
   onError?: (e: unknown) => void;
 }) {
   const [searches, setSearches] = useState<Record<string, TextSearchResponse | null>>({});
@@ -126,6 +145,27 @@ export function AssembleCovers({
               ))}
             </ul>
           )}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2">
+              Màu dải che
+              <select
+                className={`${inputCls} !w-auto`}
+                value={band === null ? 'ai' : 'own'}
+                onChange={(e) => onBand(e.target.value === 'ai' ? null : '#000000')}
+              >
+                <option value="ai">Theo AI (giống nền quanh chữ cũ)</option>
+                <option value="own">Tự chọn một màu</option>
+              </select>
+            </label>
+            {band !== null && (
+              <input
+                type="color"
+                aria-label="Màu dải che tự chọn"
+                value={band}
+                onChange={(e) => onBand(e.target.value)}
+              />
+            )}
+          </div>
           {todo.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className={btnGhostCls} disabled={busy} onClick={() => find()}>

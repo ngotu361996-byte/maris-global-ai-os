@@ -66,7 +66,8 @@ describe('Sprint 63: what an assembly may be asked', () => {
       'media.assemble.voice',
     ]);
     // Such a worker is from before the voice could start later (Sprint 64): it is not told of it.
-    const { voiceStartSec: _later, ...known } = voiced;
+    // Nor of the colour of the texts (Sprint 94).
+    const { voiceStartSec: _later, textColor: _colour, textOutline: _outline, ...known } = voiced;
     // Nor of the parts' areas to hide (Sprint 91).
     expect(now).toEqual({
       ...known,

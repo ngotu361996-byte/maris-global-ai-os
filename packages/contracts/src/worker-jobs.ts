@@ -626,6 +626,13 @@ export const assembleTextSchema = z
   .strict();
 export type AssembleText = z.output<typeof assembleTextSchema>;
 const volume = z.number().min(0).max(1);
+/** How texts on an assembled video look unless asked otherwise: white with a black outline. */
+export const ASSEMBLE_TEXT_COLOR = '#ffffff';
+export const ASSEMBLE_TEXT_OUTLINE = '#000000';
+const textHex = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB')
+  .transform((c) => c.toLowerCase());
 export const mediaAssembleObject = z
   .object({
     /** The parts in the order they are shown. */
@@ -664,6 +671,9 @@ export const mediaAssembleObject = z
     voiceStartSec: z.number().min(0).max(ASSEMBLE_LIMITS.totalMaxSec).default(0),
     /** Lower the music while the voice speaks. */
     duckMusic: z.boolean().default(true),
+    /** The colour of the texts and subtitles printed on the result, and of their outline (Sprint 94). */
+    textColor: textHex.default(ASSEMBLE_TEXT_COLOR),
+    textOutline: textHex.default(ASSEMBLE_TEXT_OUTLINE),
     quality: z.enum(VIDEO_QUALITIES).default('standard'),
     title: z.string().trim().min(1).max(160).nullable().default(null),
     /** Output folder for the new item. */
@@ -915,6 +925,7 @@ export const WORKER_FEATURES = [
   'media.assemble.covers',
   'media.assemble.text_on_cover',
   'media.assemble.subtitles',
+  'media.assemble.text_color',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -936,6 +947,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.covers': 'che chữ cũ trong video dựng',
   'media.assemble.text_on_cover': 'đặt chữ lên vùng che của video dựng',
   'media.assemble.subtitles': 'in phụ đề lên video dựng',
+  'media.assemble.text_color': 'đổi màu chữ trên video dựng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -959,6 +971,11 @@ const clipsHaveCovers = (i: Loose) =>
 const clipsHaveSubtitles = (i: Loose) =>
   Array.isArray(i.clips) &&
   i.clips.some((c) => typeof (c as Loose | null)?.subtitleId === 'string');
+/** Another colour than white on black, for a job that prints anything at all. */
+const textColoured = (i: Loose) =>
+  ((Array.isArray(i.texts) && i.texts.length > 0) || clipsHaveSubtitles(i)) &&
+  ((typeof i.textColor === 'string' && i.textColor.toLowerCase() !== ASSEMBLE_TEXT_COLOR) ||
+    (typeof i.textOutline === 'string' && i.textOutline.toLowerCase() !== ASSEMBLE_TEXT_OUTLINE));
 const textsOnCover = (i: Loose) =>
   Array.isArray(i.texts) && i.texts.some((t) => (t as Loose | null)?.position === 'cover');
 
@@ -979,6 +996,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (clipsHaveCovers(i)) need.push('media.assemble.covers');
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
+    if (textColoured(i)) need.push('media.assemble.text_color');
     return need;
   }
   if (kind === 'media.ai.image') {
@@ -1025,6 +1043,10 @@ export function jobInputFor(
       delete out.duckMusic;
     }
     if (!capabilities.includes('media.assemble.voice_start')) delete out.voiceStartSec;
+    if (!capabilities.includes('media.assemble.text_color')) {
+      delete out.textColor;
+      delete out.textOutline;
+    }
     // An older worker does not know a part's `covers` or `subtitleId` and would refuse the whole
     // job for either.
     const noCovers = !capabilities.includes('media.assemble.covers');

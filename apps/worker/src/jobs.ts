@@ -1026,7 +1026,10 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       if (input.texts.length > 0 || lines.length > 0)
         await writeFile(
           join(dir, ASSEMBLE_TEXT_FILE),
-          assembleTexts(input.texts, size.width, size.height, plan.durationSec, spots, lines),
+          assembleTexts(input.texts, size.width, size.height, plan.durationSec, spots, lines, {
+            color: input.textColor,
+            outline: input.textOutline,
+          }),
           'utf8',
         );
       ctx.report(
@@ -1336,6 +1339,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.covers',
   'media.assemble.text_on_cover',
   'media.assemble.subtitles',
+  'media.assemble.text_color',
 ];
 
 /**
