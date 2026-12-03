@@ -8,7 +8,9 @@ import {
   SUBTITLE_SOURCE_LABEL,
   SUBTITLE_STATUS_LABEL,
   TRANSCRIBE_LANGUAGES,
+  AZURE_VOICE_STYLE_LABEL,
   VOICE_INFO,
+  VOICE_STYLE_PRESETS,
   VOICES,
   type AssetResponse,
   type Cue,
@@ -214,6 +216,9 @@ export function SubtitlePanel({
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dubVoice, setDubVoice] = useState<Voice | 'auto'>('auto');
+  // How the voice should read (Sprint 86): words for a voice of OpenAI, a style of the voice's own
+  // for the Azure voices that have them. Empty: the default.
+  const [dubStyle, setDubStyle] = useState('');
   const [dubbing, setDubbing] = useState<string | null>(null);
   // The Azure voices read Vietnamese only (Sprint 80); for another language the choice falls back.
   const azureOk = (s: { language: string | null }) => !s.language || s.language === 'vi';
@@ -259,7 +264,7 @@ export function SubtitlePanel({
     try {
       const r = await api<DubResponse>(`/content/subtitles/${s.id}/voiceover`, {
         method: 'POST',
-        body: JSON.stringify({ voice: voiceFor(s) }),
+        body: JSON.stringify({ voice: voiceFor(s), style: dubStyle || null }),
       });
       const notes = [
         r.hurried ? `${r.hurried} dòng được đọc nhanh hơn cho kịp dòng sau` : '',
@@ -469,8 +474,12 @@ export function SubtitlePanel({
                           aria-label="Giọng đọc"
                           className={narrowCls}
                           value={voiceFor(s)}
-                          title="Hai giọng có chữ “Azure” là giọng người Việt của Azure Speech, chỉ đọc phụ đề tiếng Việt và cần key Azure trong Secret Vault"
-                          onChange={(e) => setDubVoice(e.target.value as Voice | 'auto')}
+                          title="Các giọng có chữ “Azure” là giọng tiếng Việt của Azure Speech, chỉ đọc phụ đề tiếng Việt và cần key Azure trong Secret Vault. Grant và Harper (MAI-Voice, bản thử nghiệm của Azure) đọc biểu cảm hơn và có phong cách riêng."
+                          onChange={(e) => {
+                            setDubVoice(e.target.value as Voice | 'auto');
+                            // The styles of one voice are not those of another.
+                            setDubStyle('');
+                          }}
                         >
                           <option value="auto">Giọng tự chọn</option>
                           {VOICES.filter((v) => azureOk(s) || !VOICE_INFO[v].azure).map((v) => (
@@ -479,6 +488,46 @@ export function SubtitlePanel({
                             </option>
                           ))}
                         </select>
+                        {(() => {
+                          const v = voiceFor(s);
+                          const info = v === 'auto' ? null : VOICE_INFO[v];
+                          // The older Azure voices cannot be told how to read.
+                          if (info?.azure && !info.styles)
+                            return (
+                              <select
+                                aria-label="Phong cách đọc"
+                                className={narrowCls}
+                                disabled
+                                title="Giọng này của Azure không đổi được phong cách. Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
+                              >
+                                <option>Giọng này không đổi phong cách</option>
+                              </select>
+                            );
+                          return (
+                            <select
+                              aria-label="Phong cách đọc"
+                              className={narrowCls}
+                              value={dubStyle}
+                              title="Cách giọng đọc thể hiện. Giọng OpenAI đọc theo lời dặn; giọng Grant và Harper của Azure có vài phong cách riêng."
+                              onChange={(e) => setDubStyle(e.target.value)}
+                            >
+                              <option value="">Phong cách mặc định</option>
+                              {info?.styles
+                                ? info.styles
+                                    .filter((st) => st !== 'neutral')
+                                    .map((st) => (
+                                      <option key={st} value={st}>
+                                        {AZURE_VOICE_STYLE_LABEL[st]}
+                                      </option>
+                                    ))
+                                : VOICE_STYLE_PRESETS.map((p) => (
+                                    <option key={p.key} value={p.text}>
+                                      {p.label}
+                                    </option>
+                                  ))}
+                            </select>
+                          );
+                        })()}
                         <button
                           type="button"
                           className={btnCls}
