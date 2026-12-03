@@ -256,12 +256,15 @@ export const LOCALIZATION_VOICES = [
   'azure-mai-harper',
 ] as const;
 
-export const localizeSchema = z
+/** A run as asked, before the style is checked against the voice (see `localizeSchema`). */
+export const localizeBaseSchema = z
   .object({
     language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
     /** Also make a voice track that reads the subtitle. */
     dub: z.boolean().default(true),
     voice: z.enum(LOCALIZATION_VOICES).default('auto'),
+    /** How the voice should read (Sprint 89), as for dubbing a subtitle; null is its own way. */
+    style: z.string().trim().max(300).nullable().default(null),
     /** The most the AI translation may spend. */
     budgetUsd: z.number().min(0.01).max(20).default(0.5),
     /** Only this worker transcribes; null lets any worker with Media AI speech take it. */
@@ -273,13 +276,16 @@ export const localizeSchema = z
     message: 'Giọng của Azure chỉ đọc tiếng Việt: hãy chọn giọng khác cho ngôn ngữ này',
     path: ['voice'],
   });
-export type LocalizeInput = z.input<typeof localizeSchema>;
+export type LocalizeInput = z.input<typeof localizeBaseSchema>;
 
 export interface LocalizationResponse {
   id: string;
   assetId: string;
   language: SubtitleLanguage;
   dub: boolean;
+  /** The voice and the style the run reads with (Sprint 89). */
+  voice: (typeof LOCALIZATION_VOICES)[number];
+  style: string | null;
   status: LocalizationStatus;
   /** What is going on in the current step, when there is something to say. */
   note: string | null;

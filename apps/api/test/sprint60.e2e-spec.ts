@@ -49,6 +49,7 @@ describe('Sprint 60: what a run may be asked', () => {
       language: 'vi',
       dub: true,
       voice: 'auto',
+      style: null,
       budgetUsd: 0.5,
       targetDeviceId: null,
     });

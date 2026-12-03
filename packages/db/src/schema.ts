@@ -1100,6 +1100,8 @@ export const contentLocalizations = content.table('localizations', {
   language: text('language').notNull(),
   dub: boolean('dub').notNull(),
   voice: text('voice').notNull(),
+  /** How the voice should read (Sprint 89); null is the voice's own way. */
+  style: text('style'),
   budgetUsd: numeric('budget_usd', { precision: 10, scale: 4 }).notNull(),
   status: text('status').$type<LocalizationStatus>().notNull(),
   speechSubtitleId: uuid('speech_subtitle_id'),
