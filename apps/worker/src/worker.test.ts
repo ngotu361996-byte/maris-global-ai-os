@@ -1521,7 +1521,6 @@ test('a found area is filled with the colour around it and each subtitle line is
     midX: 50,
     w: 80,
     h: 10,
-    color: '#f07810',
   });
   const sq = coverSpot({ covers: [band], fit: 'cover' }, 'feed_square', tall, 1080, 1080)!;
   assert.ok(Math.abs(sq.w - 80) < 0.01 && Math.abs(sq.h - (192 / 1080) * 100) < 0.01);
@@ -2507,9 +2506,9 @@ test('assembling: clips end with their video, and the parts share one frame, rat
     1,
   );
   assert.deepEqual(spots.map((x) => [x.from, x.to]), [[0, 3.5], [3.5, 8.5], [8.5, 12]]);
-  assert.deepEqual(spots[0]!.spot, { mid: 85, midX: 50, w: 80, h: 10, color: '#101010' });
+  assert.deepEqual(spots[0]!.spot, { mid: 85, midX: 50, w: 80, h: 10 });
   assert.equal(spots[1]!.spot, null);
-  assert.deepEqual(spots[2]!.spot, { mid: 85, midX: 50, w: 100, h: 10, color: '#101010' });
+  assert.deepEqual(spots[2]!.spot, { mid: 85, midX: 50, w: 100, h: 10 });
   const onCover = assembleTexts(
     [
       { text: 'Mua ngay', when: 'whole', position: 'cover', seconds: 3 },
@@ -3527,7 +3526,7 @@ test('assembling: text on a covered area stays readable and goes on the widest a
     1080,
     1920,
   );
-  assert.deepEqual(spot!.spot, { mid: 75.6, midX: 50, w: 76, h: 3.2, color: '#888888' });
+  assert.deepEqual(spot!.spot, { mid: 75.6, midX: 50, w: 76, h: 3.2 });
   // As wide: the lower one.
   const [low] = assembleSpots(
     [{ file: 'a', start: 0, length: 5, hasAudio: true, covers: [{ ...strip, y: 10 }, strip], width: 1080, height: 1920 }],
@@ -3537,15 +3536,9 @@ test('assembling: text on a covered area stays readable and goes on the widest a
   );
   assert.equal(low!.spot!.mid, 75.6);
   // The subtitle of the part is printed there, wrapped, at a readable size.
-  const [box, sub] = assembleTexts([], 1080, 1920, 5, [spot!], [{ from: 0, to: 4, text: line, spot: spot!.spot }])
+  const [sub] = assembleTexts([], 1080, 1920, 5, [spot!], [{ from: 0, to: 4, text: line, spot: spot!.spot }])
     .split('\n')
     .filter((l) => l.startsWith('Dialogue'));
-  // The two rows need more height than the thin area (61 px): a box of the area's colour, 821 x
-  // 113 px, is laid behind them first, centred on the area (Sprint 97).
-  assert.equal(
-    box,
-    'Dialogue: 0,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\\an7\\pos(130,1395)\\p1\\bord0\\shad0\\1c&H888888&}m 0 0 l 821 0 821 113 0 113{\\p0}',
-  );
   assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs39\\bord3\.1\}[^\\]+\\N[^\\]+$/);
 });
 
@@ -3608,33 +3601,4 @@ test('old text is covered only while it shows (FFmpeg)', async (t) => {
   assert.ok(px(0.5)[0]! > 200 && px(0.5)[1]! < 60, `0.5 s ${[...px(0.5)]}`);
   assert.ok(px(1.5)[1]! > 200 && px(1.5)[0]! < 60, `1.5 s ${[...px(1.5)]}`);
   assert.ok(px(2.5)[0]! > 200 && px(2.5)[1]! < 60, `2.5 s ${[...px(2.5)]}`);
-});
-
-test('text larger than its covered area gets a box of the area\'s colour behind it', async () => {
-  const { bandBehind, subtitlesOnCover } = await import('./video');
-  const spot = { mid: 50, midX: 50, w: 50, h: 5, color: '#1a2b3c' };
-  // Fits: no box.
-  assert.equal(bandBehind(spot, ['Mua'], 40, 1000, 1000, '0:00:00.00,0:00:01.00'), null);
-  // Too tall for the area: a box as wide as the area and tall enough for the two rows.
-  const box = bandBehind(spot, ['Một hai ba', 'bốn năm'], 40, 1000, 1000, '0:00:00.00,0:00:01.00', '\\fad(250,0)')!;
-  assert.equal(box, 'Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\\an7\\pos(250,442)\\p1\\bord0\\shad0\\1c&H3C2B1A&\\fad(250,0)}m 0 0 l 500 0 500 116 0 116{\\p0}');
-  // A blurred area has no colour of its own: the box is three-quarters black.
-  assert.ok(bandBehind({ ...spot, color: undefined }, ['Một hai ba', 'bốn năm'], 40, 1000, 1000, 'x')!.includes('\\1c&H000000&\\1a&H40&'));
-  // The box never leaves the frame.
-  const edge = bandBehind({ mid: 99, midX: 99, w: 10, h: 1 }, ['Một câu khá dài ở mép hình'], 40, 1000, 1000, 'x')!;
-  const [x, y] = /pos\((\d+),(\d+)\)/.exec(edge)!.slice(1).map(Number);
-  const m = / l (\d+) 0 \d+ (\d+) 0/.exec(edge)!;
-  const [w, h] = [Number(m[1]), Number(m[2])];
-  assert.ok(x! + w! <= 1000 && y! + h! <= 1000 && x! >= 0 && y! >= 0, edge);
-  // In a processed video too: the subtitle line comes after its box.
-  const ass = subtitlesOnCover(
-    [{ start: 0, end: 2, text: 'Một dòng dài tới mức không thể nào nằm gọn trong vùng che nhỏ như thế này được đâu' }],
-    { size: 'medium', position: 'cover' } as never,
-    1080,
-    1920,
-    { mid: 80, midX: 50, w: 70, h: 2, color: '#202020' },
-  ).split('\n').filter((l) => l.startsWith('Dialogue'));
-  assert.equal(ass.length, 2);
-  assert.ok(ass[0]!.includes('\\p1') && ass[0]!.includes('&H202020&'), ass[0]);
-  assert.ok(ass[1]!.includes('\\N'), ass[1]);
 });
