@@ -484,6 +484,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `assembleArgs` gọi `coverFilters` cho từng đoạn (nhãn có tiền tố `p<i>`) trước khi đưa về khung chung
 - Chữ trên vùng che của video dựng (Sprint 92): vị trí `cover` của `texts`, tính năng Worker `media.assemble.text_on_cover`;
   `assembleSpots` cho biết từng đoạn chiếu lúc nào và vùng che của nó rơi vào đâu, `assembleTexts` in chữ vào đó
+- Chữ trên dải che của video dựng (Sprint 95): `assembleSpots` chọn dải rộng nhất, `fitToBand` chia dòng và giữ cỡ chữ đọc được;
+  web cho bỏ từng dải mà tìm chữ trả về (`keptCovers`)
 - Màu chữ của video dựng (Sprint 94): `textColor`, `textOutline` của việc `media.assemble`, tính năng Worker
   `media.assemble.text_color` (chỉ cần khi có in chữ và màu khác mặc định); màu dải che do web đổi trên các vùng che trước khi gửi
 - Phụ đề của các đoạn trong video dựng (Sprint 93): `subtitleId` trên từng đoạn, tính năng Worker `media.assemble.subtitles`;

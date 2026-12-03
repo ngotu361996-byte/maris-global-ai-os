@@ -25,6 +25,18 @@ export function bandCovers(covers: CoversByAsset, band: string | null): CoversBy
   );
 }
 
+/** Where an area is in the picture, in the words of the list (Sprint 95). */
+export function bandPlace(c: VideoCover): string {
+  const mid = c.y + c.h / 2;
+  const where = mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
+  return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình)`;
+}
+
+/** The found areas without those the user turned off, by their place in the list. */
+export function keptCovers(covers: readonly VideoCover[], off: readonly number[] = []) {
+  return covers.filter((_, i) => !off.includes(i));
+}
+
 /** What the latest search of one video says, in the words of the list. */
 export function searchNote(s: TextSearchResponse | null | undefined): string {
   if (!s) return 'chưa tìm chữ cũ';
@@ -64,6 +76,8 @@ export function AssembleCovers({
   const [searches, setSearches] = useState<Record<string, TextSearchResponse | null>>({});
   const [workers, setWorkers] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The areas of each video the user does not want covered, by their place in the found list. */
+  const [off, setOff] = useState<Record<string, number[]>>({});
   const ids = useMemo(() => videos.map((v) => v.id).join(','), [videos]);
 
   const load = (id: string) =>
@@ -94,11 +108,11 @@ export function AssembleCovers({
     const out: CoversByAsset = {};
     for (const v of videos) {
       const s = searches[v.id];
-      if (s?.status === 'completed' && s.covers) out[v.id] = s.covers;
+      if (s?.status === 'completed' && s.covers) out[v.id] = keptCovers(s.covers, off[v.id]);
     }
     onCovers(out);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tell when a search or the list changes
-  }, [searches, ids]);
+  }, [searches, ids, off]);
 
   const todo = videos.filter((v) => {
     const s = searches[v.id];
@@ -114,6 +128,8 @@ export function AssembleCovers({
           body: '{}',
         });
         setSearches((cur) => ({ ...cur, [v.id]: made }));
+        // A new search finds its own areas: what was turned off belonged to the old one.
+        setOff((cur) => ({ ...cur, [v.id]: [] }));
       }
     } catch (e) {
       onError?.(e);
@@ -132,7 +148,8 @@ export function AssembleCovers({
         <div className="mt-2 text-xs">
           <p className="text-muted">
             Mỗi video được che ở các vùng mà “AI tự tìm chữ cũ” đã tìm thấy trong video đó. Vùng che
-            áp dụng cho mọi đoạn lấy từ video ấy.
+            áp dụng cho mọi đoạn lấy từ video ấy. Video có từ hai dải trở lên thì bỏ dấu dải nào AI
+            tìm sai; phụ đề và chữ “Trên vùng che” nằm ở dải rộng nhất còn lại.
           </p>
           {videos.length === 0 ? (
             <p className="mt-1 text-muted">Chưa có đoạn nào.</p>
@@ -141,6 +158,28 @@ export function AssembleCovers({
               {videos.map((v) => (
                 <li key={v.id}>
                   {v.title}: {v.id in searches ? searchNote(searches[v.id]) : 'đang xem…'}
+                  {(searches[v.id]?.status === 'completed' ? (searches[v.id]?.covers ?? []) : [])
+                    .length > 1 && (
+                    <ul className="ml-4 mt-0.5 list-none space-y-0.5">
+                      {searches[v.id]!.covers!.map((c, i) => (
+                        <li key={i}>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={!(off[v.id] ?? []).includes(i)}
+                              onChange={(e) =>
+                                setOff((cur) => {
+                                  const was = (cur[v.id] ?? []).filter((x) => x !== i);
+                                  return { ...cur, [v.id]: e.target.checked ? was : [...was, i] };
+                                })
+                              }
+                            />
+                            {bandPlace(c)}
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>
