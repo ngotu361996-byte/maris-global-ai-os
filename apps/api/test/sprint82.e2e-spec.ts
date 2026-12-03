@@ -67,8 +67,8 @@ describe('Sprint 82: what the Creative Director is asked and how its answer is r
           { tool: 'vid.image_to_video', file: 1, note: 'Không nói số giây' },
           // A video tool on an image, an image tool on a video, a file and a tool that are not there.
           { tool: 'vid.subtitle', file: 1, note: 'x' },
-          { tool: 'img.upscale', file: 2, note: 'x' },
-          { tool: 'img.upscale', file: 3, note: 'x' },
+          { tool: 'img.marketplace', file: 2, note: 'x' },
+          { tool: 'img.marketplace', file: 3, note: 'x' },
           { tool: 'img.paint_logo', file: 1, note: 'x' },
           { tool: 'toString', file: 1, note: 'x' },
           { tool: 'vid.reframe', file: 2, note: 'Dọc 9:16', count: 0 },
@@ -99,7 +99,7 @@ describe('Sprint 82: what the Creative Director is asked and how its answer is r
       parseCreativePlan('{"summary":"Kho chưa có video nào của sản phẩm.","steps":[]}', ASSETS),
     ).toEqual({ summary: 'Kho chưa có video nào của sản phẩm.', steps: [], dropped: 0 });
     const many = Array.from({ length: CREATIVE_BRIEF.stepsMax + 3 }, () => ({
-      tool: 'img.upscale',
+      tool: 'img.marketplace',
       file: 1,
     }));
     const cut = parseCreativePlan(JSON.stringify({ summary: 's', steps: many }), ASSETS);

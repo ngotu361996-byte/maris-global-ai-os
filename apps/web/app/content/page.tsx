@@ -19,6 +19,7 @@ import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { AssemblePanel } from './AssemblePanel';
 import { CreativeBrief } from './CreativeBrief';
+import type { ToolHint } from './tool-hint';
 import { AiImageEdit } from './AiImageEdit';
 import { AiVideo } from './AiVideo';
 import { EditPlanner } from './EditPlanner';
@@ -90,6 +91,8 @@ export default function ContentSourcePage() {
   const [rights, setRights] = useState<RightsStatus | ''>('');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<AssetResponse | null>(null);
+  // The step of the Creative Director's plan being done, for the file that is open (Sprint 83).
+  const [hint, setHint] = useState<ToolHint | null>(null);
   const [mode, setMode] = useState<'upload' | 'text' | 'product'>('upload');
   const [specs, setSpecs] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -519,7 +522,10 @@ export default function ContentSourcePage() {
                     {assets.map((a) => (
                       <tr
                         key={a.id}
-                        onClick={() => setSelected(a.id === selected?.id ? null : a)}
+                        onClick={() => {
+                          setHint(null);
+                          setSelected(a.id === selected?.id ? null : a);
+                        }}
                         className={`cursor-pointer border-t border-line align-top ${a.id === selected?.id ? 'bg-bg' : ''}`}
                       >
                         <td className="py-2 pr-3">
@@ -556,20 +562,24 @@ export default function ContentSourcePage() {
 
           <CreativeBrief
             folderId={folder}
-            onOpen={(a) => {
+            onOpen={(a, step) => {
               setSelected(a);
-              // The details are further down the page.
-              setTimeout(
-                () =>
-                  document.getElementById('asset-detail')?.scrollIntoView({ behavior: 'smooth' }),
-                50,
-              );
+              // The frame of the tool fills in what it can and comes into view by itself.
+              setHint({
+                tool: step.tool,
+                label: step.label,
+                note: step.note,
+                seconds: step.seconds,
+                at: Date.now(),
+              });
             }}
             onError={fail}
           />
 
           <AssemblePanel
             selected={selected}
+            hint={hint}
+            hintAssetId={selected?.id}
             onDone={(m) => {
               setError(null);
               setOk(m);
@@ -659,6 +669,7 @@ export default function ContentSourcePage() {
               )}
               {selected.kind === 'image' && selected.file && (
                 <ImageProcessor
+                  hint={hint}
                   key={selected.id}
                   asset={selected}
                   onDone={(m) => {
@@ -670,6 +681,7 @@ export default function ContentSourcePage() {
               )}
               {selected.kind === 'image' && selected.file && (
                 <EditPlanner
+                  hint={hint}
                   key={`ai-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
@@ -681,6 +693,7 @@ export default function ContentSourcePage() {
               )}
               {selected.kind === 'image' && selected.file && (
                 <AiImageEdit
+                  hint={hint}
                   key={`ai-edit-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
@@ -692,6 +705,7 @@ export default function ContentSourcePage() {
               )}
               {selected.kind === 'image' && selected.file && (
                 <AiVideo
+                  hint={hint}
                   key={`ai-video-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
@@ -703,6 +717,7 @@ export default function ContentSourcePage() {
               )}
               {selected.kind === 'video' && selected.file && (
                 <VideoProcessor
+                  hint={hint}
                   key={selected.id}
                   asset={selected}
                   onDone={(m) => {
@@ -714,6 +729,7 @@ export default function ContentSourcePage() {
               )}
               {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
                 <SubtitlePanel
+                  hint={hint}
                   key={`sub-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {

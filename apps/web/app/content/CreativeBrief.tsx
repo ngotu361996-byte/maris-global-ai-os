@@ -19,7 +19,8 @@ export function CreativeBrief({
 }: {
   /** The folder being looked at, or '' for the whole library. */
   folderId: string;
-  onOpen: (asset: AssetResponse) => void;
+  /** Opens the file of a step, with the step so its tool can be opened and filled in. */
+  onOpen: (asset: AssetResponse, step: CreativeBriefResponse['steps'][number]) => void;
   onError: (e: unknown) => void;
 }) {
   const [request, setRequest] = useState('');
@@ -45,9 +46,9 @@ export function CreativeBrief({
       setBusy(false);
     }
   }
-  async function open(id: string) {
+  async function open(step: CreativeBriefResponse['steps'][number]) {
     try {
-      onOpen(await api<AssetResponse>(`/content/assets/${id}`));
+      onOpen(await api<AssetResponse>(`/content/assets/${step.assetId}`), step);
     } catch (e) {
       onError(e);
     }
@@ -60,7 +61,7 @@ export function CreativeBrief({
           Viết điều bạn cần, AI xem tên và mô tả của ảnh, video trong{' '}
           {folderId ? 'thư mục đang mở' : 'kho'} (tối đa {CREATIVE_BRIEF.assetsMax} tệp mới nhất,
           không gửi tệp) rồi đề xuất nên dùng công cụ nào trên tệp nào. Đây chỉ là đề xuất: chưa có
-          gì được làm hay tốn tiền cho tới khi bạn mở từng tệp và tự bấm chạy.
+          gì được làm hay tốn tiền cho tới khi bạn mở công cụ của từng bước và tự bấm chạy.
         </p>
         <label className="grid gap-1">
           Bạn cần gì
@@ -114,10 +115,10 @@ export function CreativeBrief({
                         {s.note ? `: ${s.note}` : ''}
                       </p>
                       <p className="text-muted">
-                        <button type="button" className="underline" onClick={() => open(s.assetId)}>
-                          Mở tệp này
+                        <button type="button" className="underline" onClick={() => open(s)}>
+                          Mở công cụ này
                         </button>{' '}
-                        rồi tìm khung “{s.where}” ở phần chi tiết bên dưới.
+                        (khung “{s.where}”, có điền sẵn những gì điền được).
                       </p>
                     </li>
                   ))}

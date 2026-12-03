@@ -20,6 +20,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 
 const running = (r: VideoGenResponse) => r.status === 'submitted' || r.status === 'processing';
 const usd = (n: number | null) => (n === null ? 'không rõ chi phí' : `khoảng ${n.toFixed(2)} USD`);
@@ -34,10 +35,13 @@ export function AiVideo({
   asset,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
   const [data, setData] = useState<VideoGensResponse | null>(null);
   const [prompt, setPrompt] = useState('');
@@ -47,6 +51,10 @@ export function AiVideo({
   const [endAssetId, setEndAssetId] = useState('');
   const [images, setImages] = useState<AssetResponse[]>([]);
   const [busy, setBusy] = useState(false);
+  const plan = useToolHint<HTMLElement>(hint, ['vid.image_to_video'], (h) => {
+    setPrompt(h.note);
+    if (h.seconds) setDurationSec(h.seconds);
+  });
   // Said here too: the page's own notices are at its top, out of sight from this form.
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const say = (text: string) => {
@@ -149,7 +157,17 @@ export function AiVideo({
   }
 
   return (
-    <section className="mb-4 rounded-md border border-line p-3 text-sm" aria-label="AI làm video">
+    <section
+      ref={plan.ref}
+      className={`mb-4 rounded-md border border-line p-3 text-sm ${plan.mine ? hintRing : ''}`}
+      aria-label="AI làm video"
+    >
+      {plan.mine && (
+        <HintNote
+          hint={plan.mine}
+          filled="Đã điền sẵn lời mô tả và số giây: mỗi lần bấm làm một video."
+        />
+      )}
       <h3 className="mb-2 font-semibold">AI làm video từ ảnh này (Kling, trả tiền theo giây)</h3>
       {blocked ? (
         <p className="text-muted">{blocked}</p>

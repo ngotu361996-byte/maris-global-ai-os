@@ -34,6 +34,7 @@ import {
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
+import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
 import { parseClock } from './VideoProcessor';
@@ -99,11 +100,17 @@ export function AssemblePanel({
   selected,
   onDone,
   onError,
+  hint,
+  hintAssetId,
 }: {
   /** The content open on the page; a video can be added as a part with one click. */
   selected: AssetResponse | null;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
+  /** The video that step is about. */
+  hintAssetId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [videos, setVideos] = useState<AssetResponse[]>([]);
@@ -140,6 +147,14 @@ export function AssemblePanel({
   const [transition, setTransition] = useState<AssembleTransition>('none');
   const [texts, setTexts] = useState<TextRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const plan = useToolHint<HTMLDivElement>(hint, ['vid.assemble', 'vid.variants'], (h) => {
+    setOpen(true);
+    if (hintAssetId) {
+      setSceneAsset(hintAssetId);
+      setSceneCut(null);
+    }
+    setDraftGoal(h.note.slice(0, ASSEMBLY_DRAFT.goalMax));
+  });
   const [problem, setProblem] = useState<string | null>(null);
 
   const refresh = useCallback(
@@ -350,6 +365,13 @@ export function AssemblePanel({
 
   return (
     <Panel title="Dựng video từ nhiều đoạn">
+      <div ref={plan.ref} />
+      {plan.mine && (
+        <HintNote
+          hint={plan.mine}
+          filled="Đã mở phần dựng video, chọn sẵn video để xem cảnh và điền mục tiêu cho “AI đề xuất bản dựng”."
+        />
+      )}
       {!open ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <p className="text-muted">

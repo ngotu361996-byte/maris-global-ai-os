@@ -27,6 +27,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, inputCls } from '@/components/ui';
 import { api, fileUrl } from '@/lib/api';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 
 const jobText = (j: EditPlanJob | null) =>
   !j
@@ -79,10 +80,13 @@ export function EditPlanner({
   asset,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
   const [data, setData] = useState<EditPlansResponse | null>(null);
   const [recipe, setRecipe] = useState<EditRecipe | 'scene' | 'layout'>('marketplace_standard');
@@ -103,6 +107,9 @@ export function EditPlanner({
   const [logo, setLogo] = useState('');
   const [adSizes, setAdSizes] = useState<ImagePreset[]>([]);
   const [busy, setBusy] = useState(false);
+  const plan = useToolHint<HTMLElement>(hint, ['img.remove_bg', 'img.marketplace', 'img.layout'], (h) =>
+    setRecipe(h.tool === 'img.remove_bg' ? 'transparent_png' : h.tool === 'img.layout' ? 'layout' : 'marketplace_standard'),
+  );
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   const load = useCallback(
@@ -157,8 +164,9 @@ export function EditPlanner({
   const online = data?.workers.filter((w) => w.online) ?? [];
 
   return (
-    <section className="mb-4 rounded-md border border-line p-3 text-sm">
+    <section ref={plan.ref} className={`mb-4 rounded-md border border-line p-3 text-sm ${plan.mine ? hintRing : ''}`}>
       <h3 className="mb-2 font-semibold">Sửa ảnh bằng AI</h3>
+      {plan.mine && <HintNote hint={plan.mine} filled="Đã chọn sẵn công thức." />}
       {blocked ? (
         <p className="text-muted">{blocked}</p>
       ) : (

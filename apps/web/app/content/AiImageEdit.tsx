@@ -29,6 +29,7 @@ import {
 import { btnCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 import { RegionPicker } from './RegionPicker';
+import { HintNote, hintRing, useToolHint, type ToolHint } from './tool-hint';
 
 type Mode = 'edit' | 'translate' | 'erase' | 'relight' | 'background';
 const PATH: Record<Mode, string> = {
@@ -47,10 +48,13 @@ export function AiImageEdit({
   asset,
   onDone,
   onError,
+  hint,
 }: {
   asset: AssetResponse;
   onDone: (msg: string) => void;
   onError: (e: unknown) => void;
+  /** A step of the AI plan to do here (Sprint 83). */
+  hint?: ToolHint | null;
 }) {
   // Editing by a description, or translating the text in the image (Sprint 73).
   const [mode, setMode] = useState<Mode>('edit');
@@ -74,6 +78,19 @@ export function AiImageEdit({
   const [quality, setQuality] = useState<ImageEditQuality>('medium');
   const [size, setSize] = useState<ImageEditSize>('auto');
   const [busy, setBusy] = useState(false);
+  const plan = useToolHint<HTMLElement>(
+    hint,
+    ['img.replace_bg', 'img.relight', 'img.erase_object', 'img.translate_text'],
+    (h) => {
+      if (h.tool === 'img.replace_bg') {
+        setMode('background');
+        setScene(h.note);
+      } else if (h.tool === 'img.erase_object') {
+        setMode('erase');
+        setWhat(h.note);
+      } else setMode(h.tool === 'img.relight' ? 'relight' : 'translate');
+    },
+  );
   const [last, setLast] = useState<ImageEditResponse | null>(null);
 
   const blocked =
@@ -112,7 +129,16 @@ export function AiImageEdit({
   }
 
   return (
-    <section className="mb-4 rounded-md border border-line p-3 text-sm">
+    <section
+      ref={plan.ref}
+      className={`mb-4 rounded-md border border-line p-3 text-sm ${plan.mine ? hintRing : ''}`}
+    >
+      {plan.mine && (
+        <HintNote
+          hint={plan.mine}
+          filled="Đã chọn sẵn việc cần làm và điền lời dặn nếu có ô cho nó."
+        />
+      )}
       <h3 className="mb-2 font-semibold">
         AI sửa ảnh, vẽ nền mới, dịch chữ, xóa vật thừa, chỉnh ánh sáng (trả tiền theo lần)
       </h3>
