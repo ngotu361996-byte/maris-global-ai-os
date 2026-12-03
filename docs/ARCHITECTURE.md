@@ -482,6 +482,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `VideoProcessor` chờ phụ đề và giọng đọc mới vào biểu mẫu rồi gọi `requestSubmit()`. Không có phần phía máy chủ
 - Che chữ cũ trong video dựng (Sprint 91): `covers` trên từng đoạn của `media.assemble`, tính năng Worker `media.assemble.covers`;
   `assembleArgs` gọi `coverFilters` cho từng đoạn (nhãn có tiền tố `p<i>`) trước khi đưa về khung chung
+- Chữ trên vùng che của video dựng (Sprint 92): vị trí `cover` của `texts`, tính năng Worker `media.assemble.text_on_cover`;
+  `assembleSpots` cho biết từng đoạn chiếu lúc nào và vùng che của nó rơi vào đâu, `assembleTexts` in chữ vào đó
 - Nhạc nền trong Xử lý video (Sprint 87): `musicAssetId`, `musicVolume`, `duckMusic` của việc `media.video`; tính năng Worker
   `media.video.music`. `videoArgs` lồng nhạc sau khi đã cắt khoảng lặng, cho nhạc nhỏ lại theo giọng đọc lồng vào
 - Độ to của nhạc (Sprint 88): `musicSound` trong Worker đưa nhạc về −16 LUFS (`MUSIC_LEVEL`) rồi mới nhân âm lượng, cho cả

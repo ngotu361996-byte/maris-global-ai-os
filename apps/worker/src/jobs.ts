@@ -56,6 +56,7 @@ import {
   findFfmpeg,
   canStabilize,
   assembleArgs,
+  assembleSpots,
   assembleParts,
   assembledLength,
   probeSound,
@@ -999,7 +1000,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       if (input.texts.length > 0)
         await writeFile(
           join(dir, ASSEMBLE_TEXT_FILE),
-          assembleTexts(input.texts, size.width, size.height, plan.durationSec),
+          assembleTexts(
+            input.texts,
+            size.width,
+            size.height,
+            plan.durationSec,
+            assembleSpots(parts, input.fit, size.width, size.height, transitionSec),
+          ),
           'utf8',
         );
       ctx.report(
@@ -1307,6 +1314,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.voice',
   'media.assemble.voice_start',
   'media.assemble.covers',
+  'media.assemble.text_on_cover',
 ];
 
 /**
