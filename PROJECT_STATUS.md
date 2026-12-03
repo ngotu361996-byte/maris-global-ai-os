@@ -270,6 +270,7 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: cạnh ô giọng của nút "Lồng tiếng" (khung Phụ đề) có ô "Phong cách đọc", đổi theo giọng đang chọn; khung "Giọng đọc AI" của Kho thành phẩm cũng vậy (giọng OpenAI vẫn tự viết được lời dặn)
 - Không migration, không thêm đường dẫn API, không đổi Worker
 - Kiểm thử: `apps/api/test/sprint86.e2e-spec.ts` (3 bài, với Azure giả lập)
+- Thử trên trình duyệt: ô "Phong cách đọc" đổi đúng theo giọng (giọng tự chọn và OpenAI: 4 lời dặn; Grant: 4 phong cách; Harper: 1; HoaiMy: ô bị khóa), đổi giọng thì phong cách về mặc định, bấm "Lồng tiếng" gửi đúng giọng và phong cách
 - Giới hạn: **chưa gọi Azure thật**, nên chưa biết tài nguyên Speech của chủ hệ thống (nhất là gói miễn phí F0) có dùng được MAI-Voice không và giọng nghe ra sao; trang giá của Azure ngày 2026-12-03 không ghi giá MAI-Voice, MARIS ghi chi phí theo giá giọng neural (15 USD mỗi triệu ký tự) nên có thể thấp hơn thực tế; MAI-Voice tiếng Việt không có phong cách "sôi nổi, bán hàng"; "Làm bản theo ngôn ngữ (tự động)" vẫn dùng giọng tự chọn, chưa chọn được giọng và phong cách; nhạc nền trong khung "Xử lý video" chưa làm
 
 ## Sprint 85 – Mở công cụ cuộn tới đúng phần cần dùng (Giai đoạn 15)
