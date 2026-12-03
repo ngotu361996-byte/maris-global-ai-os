@@ -306,8 +306,33 @@ export function creativeStepCostUsd(step: CreativeStep): number | null {
   return one === null ? null : Math.round(one * step.count * 1000) / 1000;
 }
 
-/** A proposed plan with what MARIS worked out about it; nothing is queued, made or saved. */
+/** How many kept plans are listed (the newest first). */
+export const CREATIVE_PLANS_MAX = 20;
+
+/** Ticks, or unticks, one step of a kept plan as done. */
+export const creativePlanStepSchema = z
+  .object({
+    /** The step, counted from 0. */
+    step: z
+      .number()
+      .int()
+      .min(0)
+      .max(CREATIVE_BRIEF.stepsMax - 1),
+    done: z.boolean(),
+  })
+  .strict();
+export type CreativePlanStepInput = z.infer<typeof creativePlanStepSchema>;
+
+/**
+ * A proposed plan with what MARIS worked out about it. Nothing is queued or made; the plan itself
+ * is kept (Sprint 84) so a person can come back to it and tick the steps they have done.
+ */
 export interface CreativeBriefResponse {
+  /** null: a plan without steps, which is answered but not kept. */
+  id: string | null;
+  /** What the person asked for. */
+  request: string;
+  createdAt: string;
   summary: string;
   steps: {
     tool: CreativeToolKey;
@@ -323,6 +348,8 @@ export interface CreativeBriefResponse {
     /** null: paid by use, not known ahead. */
     costUsd: number | null;
     minutes: number;
+    /** Ticked by a person once they have run the step. */
+    done: boolean;
   }[];
   /** The sum of the steps whose cost is known. */
   totalUsd: number;

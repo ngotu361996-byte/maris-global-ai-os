@@ -1,16 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CREATIVE_BRIEF, type AssetResponse, type CreativeBriefResponse } from '@maris/contracts';
 import { btnCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api } from '@/lib/api';
 
 const usd = (n: number) => `${n.toFixed(2)} USD`;
+const when = (iso: string) =>
+  new Date(iso).toLocaleString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+const doneOf = (p: CreativeBriefResponse) => p.steps.filter((s) => s.done).length;
 
 /**
  * The AI Creative Director (Sprint 82): a person says what they need, an AI proposes which files of
  * the library to work on with which tool. The plan is only a proposal: each step is run by a person
- * in the tool it names, after opening the file.
+ * in the tool it names, after opening the file. A plan with steps is kept (Sprint 84): it is still
+ * here after the page is left, and a person ticks the steps they have done.
  */
 export function CreativeBrief({
   folderId,
@@ -28,22 +37,67 @@ export function CreativeBrief({
   const [plan, setPlan] = useState<CreativeBriefResponse | null>(null);
   // Said here too: the page's own notices are at its top, out of sight from this form.
   const [problem, setProblem] = useState<string | null>(null);
+  // The kept plans, the newest first.
+  const [saved, setSaved] = useState<CreativeBriefResponse[]>([]);
+
+  useEffect(() => {
+    let on = true;
+    api<CreativeBriefResponse[]>('/content/creative-plans')
+      .then((list) => {
+        if (!on) return;
+        setSaved(list);
+        // Coming back to the page: the plan being worked on is the newest one.
+        setPlan((p) => p ?? list[0] ?? null);
+      })
+      // The form still works without the list; the problem is said where the list would be.
+      .catch((e) => on && setProblem(e instanceof Error ? e.message : 'Lỗi không xác định'));
+    return () => {
+      on = false;
+    };
+  }, []);
 
   async function run() {
     setBusy(true);
     setProblem(null);
     try {
-      setPlan(
-        await api<CreativeBriefResponse>('/content/creative-brief', {
-          method: 'POST',
-          body: JSON.stringify({ request, ...(folderId ? { folderId } : {}) }),
-        }),
-      );
+      const made = await api<CreativeBriefResponse>('/content/creative-brief', {
+        method: 'POST',
+        body: JSON.stringify({ request, ...(folderId ? { folderId } : {}) }),
+      });
+      setPlan(made);
+      if (made.id) setSaved((list) => [made, ...list]);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Lỗi không xác định');
       onError(e);
     } finally {
       setBusy(false);
+    }
+  }
+  async function tick(index: number, done: boolean) {
+    if (!plan?.id) return;
+    setProblem(null);
+    try {
+      const next = await api<CreativeBriefResponse>(`/content/creative-plans/${plan.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ step: index, done }),
+      });
+      setPlan(next);
+      setSaved((list) => list.map((p) => (p.id === next.id ? next : p)));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Lỗi không xác định');
+      onError(e);
+    }
+  }
+  async function remove(p: CreativeBriefResponse) {
+    if (!p.id || !window.confirm('Xóa kế hoạch này? Những tệp đã làm ra vẫn được giữ.')) return;
+    setProblem(null);
+    try {
+      await api(`/content/creative-plans/${p.id}`, { method: 'DELETE' });
+      setSaved((list) => list.filter((x) => x.id !== p.id));
+      setPlan((cur) => (cur?.id === p.id ? null : cur));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Lỗi không xác định');
+      onError(e);
     }
   }
   async function open(step: CreativeBriefResponse['steps'][number]) {
@@ -85,8 +139,45 @@ export function CreativeBrief({
           </button>
         </div>
         {problem && <Notice kind="error">{problem}</Notice>}
+        {saved.length > 0 && (
+          <div className="grid gap-1" aria-label="Kế hoạch đã lưu">
+            <p className="text-muted">
+              Kế hoạch đã lưu ({saved.length} kế hoạch mới nhất). Bấm vào một kế hoạch để xem lại.
+            </p>
+            <ul className="grid gap-1">
+              {saved.map((p) => (
+                <li
+                  key={p.id}
+                  className={`flex flex-wrap items-center gap-2 rounded-md border p-2 ${
+                    plan?.id === p.id ? 'border-accent' : 'border-line'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 truncate text-left underline"
+                    aria-current={plan?.id === p.id}
+                    onClick={() => setPlan(p)}
+                  >
+                    {p.request}
+                  </button>
+                  <span className="text-muted">
+                    {when(p.createdAt)} · xong {doneOf(p)}/{p.steps.length} bước
+                  </span>
+                  <button type="button" className="underline" onClick={() => remove(p)}>
+                    Xóa
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {plan && (
           <div className="grid gap-2" aria-label="Kế hoạch AI đề xuất">
+            {plan.id && (
+              <p className="text-muted">
+                Kế hoạch cho yêu cầu: “{plan.request}” (lập lúc {when(plan.createdAt)}, đã lưu).
+              </p>
+            )}
             {plan.summary && <p>{plan.summary}</p>}
             {plan.steps.length === 0 ? (
               <p className="text-muted">AI không đề xuất bước nào.</p>
@@ -94,7 +185,10 @@ export function CreativeBrief({
               <>
                 <ol className="grid gap-1">
                   {plan.steps.map((s, i) => (
-                    <li key={i} className="rounded-md border border-line p-2">
+                    <li
+                      key={i}
+                      className={`rounded-md border border-line p-2 ${s.done ? 'opacity-60' : ''}`}
+                    >
                       <div className="flex flex-wrap items-center gap-2">
                         <strong>
                           {i + 1}. {s.label}
@@ -120,6 +214,16 @@ export function CreativeBrief({
                         </button>{' '}
                         (khung “{s.where}”, có điền sẵn những gì điền được).
                       </p>
+                      {plan.id && (
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={s.done}
+                            onChange={(e) => tick(i, e.target.checked)}
+                          />
+                          Tôi đã làm xong bước này
+                        </label>
+                      )}
                     </li>
                   ))}
                 </ol>

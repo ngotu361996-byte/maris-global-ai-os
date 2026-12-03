@@ -51,6 +51,8 @@ import {
   videoCheckTimesSchema,
   videoGenSchema,
   creativeBriefSchema,
+  creativePlanStepSchema,
+  type CreativePlanStepInput,
   type CreativeBriefInput,
   type CreativeBriefResponse,
   type VideoGenInput,
@@ -1035,6 +1037,42 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<CreativeBriefResponse> {
     return this.creative.brief(ctxOf(user, tenant, req), body);
+  }
+
+  /** The plans the AI Creative Director proposed, kept so a person can come back (Sprint 84). */
+  @Get('creative-plans')
+  @RequirePermission('content.read')
+  creativePlans(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+  ): Promise<CreativeBriefResponse[]> {
+    return this.creative.list(ctxOf(user, tenant, req));
+  }
+
+  /** Ticks one step of a kept plan as done, or unticks it. Nothing is run. */
+  @Patch('creative-plans/:id')
+  @RequirePermission('content.generate')
+  creativePlanStep(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(creativePlanStepSchema)) body: CreativePlanStepInput,
+    @Req() req: Request,
+  ): Promise<CreativeBriefResponse> {
+    return this.creative.markStep(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Delete('creative-plans/:id')
+  @HttpCode(204)
+  @RequirePermission('content.generate')
+  deleteCreativePlan(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Req() req: Request,
+  ): Promise<void> {
+    return this.creative.remove(ctxOf(user, tenant, req), id);
   }
 
   @Get('assets/:id/ai-video')
