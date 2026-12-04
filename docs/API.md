@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 460 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 461 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -247,6 +247,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assets/:id/process-image` | content.manage | `logoAssetId?`: uuid hoặc null, `folderId?`: uuid hoặc null, `presets`: feed_square/feed_portrait/story/landscape/thumbnail/original[], `fit?`: cover/contain, `background?`: string, `logo?`: object, `autoLevel?`: boolean, `sharpen?`: boolean, `format?`: jpeg/webp/png, `quality?`: integer, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assets/:id/process-video` | content.manage | `logoAssetId?`: uuid hoặc null, `voiceItemId?`: uuid hoặc null, `voiceMix?`: mix/replace, `originalVolume?`: number, `folderId?`: uuid hoặc null, `presets`: feed_square/feed_portrait/story/landscape/original[], `fit?`: cover/contain, `background?`: string, `logo?`: object, `startSec?`: number, `endSec?`: number hoặc null, `denoise?`: boolean, `sharpen?`: boolean, `quality?`: standard/high, `coverAtSec?`: number hoặc null, `subtitleId?`: uuid hoặc null, `subtitleStyle?`: object, `covers?`: object[], `cutSilence?`: boolean, `stabilize?`: boolean, `color?`: none/vivid/warm/cool/bright/mono, `reframe?`: boolean, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `duckMusic?`: boolean, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assets/:id/restore` | content.manage |  |
+| POST | `/content/assets/:id/review-covers` | content.generate |  |
 | GET | `/content/assets/:id/subtitles` | content.read |  |
 | POST | `/content/assets/:id/subtitles` | content.manage |  |
 | POST | `/content/assets/:id/verify` | content.approve |  |

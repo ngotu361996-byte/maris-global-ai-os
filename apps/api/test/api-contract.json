@@ -187,6 +187,7 @@
   "POST content/assets/:id/process-image content.manage",
   "POST content/assets/:id/process-video content.manage",
   "POST content/assets/:id/restore content.manage",
+  "POST content/assets/:id/review-covers content.generate",
   "GET content/assets/:id/subtitles content.read",
   "POST content/assets/:id/subtitles content.manage",
   "POST content/assets/:id/verify content.approve",

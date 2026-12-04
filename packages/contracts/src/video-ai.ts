@@ -155,3 +155,116 @@ export function visualVideoPrompt(note: string, times: readonly number[]): strin
   const at = times.map((t, i) => `khung ${i + 1} ở giây ${t}`).join(', ');
   return `${note ? `Ghi chú của người làm về video: ${note.slice(0, 600)}\n` : ''}Bảng có ${times.length} khung, ${VIDEO_CHECK_LIMITS.cols} khung mỗi hàng: ${at}.\nTrả lời đúng dạng: {"verdict": "same" | "minor" | "changed", "findings": [{"kind": "product" | "text" | "logo" | "person" | "artifact" | "other", "note": "khác biệt ở đâu, khung nào"}], "summary": "một câu kết luận"}. "same": sản phẩm, chữ và logo giữ đúng trong mọi khung, "findings" để rỗng. "minor": chỉ khác biệt nhỏ, khó nhận ra. "changed": có khác biệt người xem nhận ra. Tối đa 10 ý, ý quan trọng nhất trước.`;
 }
+
+// ------------------------------------------------- AI review of the areas to cover (Sprint 98)
+/**
+ * An AI that looks at pictures decides which of the areas the text search found are old text to
+ * cover (subtitles, captions, titles, watermarks laid over the video) and which are text that
+ * belongs to the scene (printed on a product, a sign, a label) and should stay visible. The
+ * browser, which plays the video, takes one frame for each area while its text shows, outlines
+ * the area and numbers it; the AI is shown that one sheet.
+ */
+export const COVER_REVIEW_LIMITS = {
+  /** At most this many areas, as many as a video may be covered in. */
+  areasMax: 4,
+  cols: 2,
+  /** The longer side of one frame on the sheet. */
+  cellSide: 512,
+  maxSheetMb: 3,
+  minSidePx: 64,
+  textMax: 200,
+  reasonMax: 200,
+} as const;
+/** The areas shown, in the order of their numbers on the sheet, as the page sends them (JSON). */
+export const coverReviewQuerySchema = z
+  .object({
+    areas: z
+      .string()
+      .max(4000)
+      .transform((s, ctx) => {
+        try {
+          return JSON.parse(s) as unknown;
+        } catch {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Danh sách vùng không đọc được' });
+          return z.NEVER;
+        }
+      })
+      .pipe(
+        z
+          .array(
+            z
+              .object({
+                /** Where the area is, in percent of the frame. */
+                x: z.number().min(0).max(100),
+                y: z.number().min(0).max(100),
+                w: z.number().min(0).max(100),
+                h: z.number().min(0).max(100),
+                /** The second of the frame shown for it. */
+                at: z.number().min(0).max(24 * 3600),
+                /** What the reading AI read there, if anything. */
+                text: z.string().max(COVER_REVIEW_LIMITS.textMax).optional(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(COVER_REVIEW_LIMITS.areasMax),
+      ),
+  })
+  .strict();
+export type CoverReviewArea = z.output<typeof coverReviewQuerySchema>['areas'][number];
+export interface CoverReviewResponse {
+  /** One verdict for each area, in the order sent. */
+  areas: { cover: boolean; reason: string }[];
+  model: string;
+}
+/** What the AI is told when it reviews the areas to cover. */
+export const COVER_REVIEW_RULES =
+  'Bạn giúp làm lại video quảng cáo. Video gốc có chữ cũ cần che đi để in phụ đề mới. Một máy tìm chữ đã khoanh các vùng có chữ. Bạn nhận một BẢNG KHUNG HÌNH: mỗi ô là một khung hình của video, trong đó một vùng được khoanh bằng khung màu đỏ và ghi “Vùng N” ở góc trên bên trái ô. Với từng vùng, hãy quyết định có cần che hay không. CẦN CHE: chữ được chèn đè lên video sau khi quay, như phụ đề, lời thoại, tiêu đề, chú thích, hashtag, tên kênh, logo hoặc chữ mờ (watermark) của nền tảng hay người đăng, số điện thoại, giá in đè lên hình. KHÔNG CẦN CHE: chữ thuộc về cảnh quay, như chữ in trên sản phẩm, bao bì, nhãn, biển hiệu, áo, màn hình trong cảnh; vùng khoanh nhầm vào thứ không phải chữ (hoa văn, hàng rào, lá cây, vạch kẻ). Nếu không chắc, chọn cần che. Mỗi lý do một câu ngắn tiếng Việt, nói rõ thấy gì trong vùng. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+/** The request sent with the sheet. */
+export function coverReviewPrompt(areas: readonly CoverReviewArea[]): string {
+  const where = (a: CoverReviewArea) => {
+    const mid = a.y + a.h / 2;
+    return mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
+  };
+  const list = areas
+    .map(
+      (a, i) =>
+        `Vùng ${i + 1}: ${where(a)} khung hình, rộng ${Math.round(a.w)}%, cao ${Math.round(a.h)}%, ở giây ${a.at}${
+          a.text ? `; máy đọc chữ đọc được (có thể sai, thiếu dấu): “${a.text.slice(0, COVER_REVIEW_LIMITS.textMax)}”` : ''
+        }.`,
+    )
+    .join('\n');
+  return `Bảng có ${areas.length} ô, ${COVER_REVIEW_LIMITS.cols} ô mỗi hàng, ô thứ N là Vùng N.\n${list}\nTrả lời đúng dạng: {"areas": [{"area": 1, "cover": true | false, "reason": "thấy gì trong vùng"}]}, mỗi vùng một phần tử, theo thứ tự.`;
+}
+/**
+ * The AI's verdicts, one for each of `count` areas in order: the first JSON object of its answer.
+ * An area it says nothing about is covered. Throws with a reason a person can read when the answer
+ * cannot be used.
+ */
+export function parseCoverReview(answer: string, count: number): CoverReviewResponse['areas'] {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const list = (raw as { areas?: unknown }).areas;
+  if (!Array.isArray(list)) throw new Error('AI không trả về danh sách vùng');
+  const out = Array.from({ length: count }, () => ({
+    cover: true,
+    reason: 'AI không nói gì về vùng này, nên vẫn che',
+  }));
+  list.forEach((v: { area?: unknown; cover?: unknown; reason?: unknown }, i) => {
+    const n = typeof v?.area === 'number' && Number.isInteger(v.area) ? v.area - 1 : i;
+    if (n < 0 || n >= count || typeof v?.cover !== 'boolean') return;
+    const reason =
+      typeof v.reason === 'string'
+        ? v.reason.replace(/\s+/g, ' ').trim().slice(0, COVER_REVIEW_LIMITS.reasonMax)
+        : '';
+    out[n] = { cover: v.cover, reason };
+  });
+  return out;
+}

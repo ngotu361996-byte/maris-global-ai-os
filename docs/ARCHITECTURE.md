@@ -484,6 +484,8 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   `assembleArgs` gọi `coverFilters` cho từng đoạn (nhãn có tiền tố `p<i>`) trước khi đưa về khung chung
 - Chữ trên vùng che của video dựng (Sprint 92): vị trí `cover` của `texts`, tính năng Worker `media.assemble.text_on_cover`;
   `assembleSpots` cho biết từng đoạn chiếu lúc nào và vùng che của nó rơi vào đâu, `assembleTexts` in chữ vào đó
+- AI xem lại vùng che (Sprint 98): trình duyệt tạo ảnh khoanh từng vùng (`coverSheet`), `POST content/assets/:id/review-covers`
+  hỏi AI có xem ảnh vùng nào là chữ chèn đè cần che, vùng nào là chữ của cảnh quay; web bỏ dấu vùng không cần che
 - Phụ đề gọn trong dải che và AI đọc chữ cũ (Sprint 97): `fitToBand` thu nhỏ chữ cho nằm trọn trong dải (không nới dải),
   `wrapRows`/`rowsCost` ngắt dòng theo câu; `run.py` đọc từng vùng bằng PP-OCRv4 (`TextReader`, `read_areas`), bỏ vùng không có chữ, trả `text`/`sure`; API trả `texts`
 - Che chữ cũ theo giờ (Sprint 96): `find_text` trả khung đầu/cuối của từng vùng, `textAreaSeconds` đổi ra giây,
