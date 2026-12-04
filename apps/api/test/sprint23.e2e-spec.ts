@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { MetaInboxService } from '../src/meta/meta-inbox.service';
 import { FakeAi } from './fake-ai';
+import { META_LIMITS } from '@maris/contracts';
 import { admin, resetDatabase, startApp } from './helpers';
 
 const OWNER = {
@@ -399,7 +400,7 @@ describe('Sprint 23 (e2e): Facebook and Instagram inbox', () => {
     expect(s).toMatchObject({
       open: 0,
       repliesToday: 0,
-      replyLimit: 400,
+      replyLimit: META_LIMITS.repliesPerDay,
       pollMinutes: 0,
       webhook: {
         callbackUrl: `https://maris.example.vn/api/v1/meta/webhook/${tenantId}`,
@@ -605,8 +606,8 @@ describe('Sprint 23 (e2e): Facebook and Instagram inbox', () => {
     await db`INSERT INTO meta.messages (id, tenant_id, thread_id, direction, body, status, sent_at, sent_by, local_day)
              SELECT gen_random_uuid(), ${tenantId}, ${t.id}, 'out', 'cũ', 'sent', now(), ${u!.id},
                     (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-             FROM generate_series(1, ${400 - before - 1})`;
-    const r = await reply(t.id, 'Lượt 401').expect(409);
+             FROM generate_series(1, ${META_LIMITS.repliesPerDay - before - 1})`;
+    const r = await reply(t.id, 'Lượt quá hạn mức').expect(409);
     expect(r.body.error).toMatchObject({ code: 'META_REPLY_LIMIT' });
     await db`DELETE FROM meta.messages WHERE body = 'cũ'`;
   });

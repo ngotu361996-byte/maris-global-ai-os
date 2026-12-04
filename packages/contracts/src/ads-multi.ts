@@ -17,8 +17,8 @@ export const ADS_PLATFORM_LABEL: Record<AdsPlatformKey, string> = {
 };
 
 export const ADS_MULTI_LIMITS = {
-  /** Google Ads and TikTok Ads accounts per tenant. */
-  accounts: 30,
+  /** Google Ads accounts per tenant, and TikTok Ads accounts per tenant, each counted on its own. */
+  accountsPerPlatform: 100,
   /** Days of daily figures read each time. */
   days: 30,
 } as const;

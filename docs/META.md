@@ -39,7 +39,7 @@ Cách đăng theo loại thành phẩm:
 | Ảnh | Ảnh (tối đa 10 MB) | Ảnh (MARIS đưa ảnh lên Page ở chế độ ẩn để Instagram lấy) |
 | Video | Reels 3–90 giây, hoặc Video thường | Reels 3–900 giây |
 
-Hạn mức: tối đa 3 bài mỗi ngày cho mỗi Page hoặc tài khoản, 60 bài mỗi ngày cho cả công ty, tính theo giờ Việt Nam. Mỗi phiên bản chỉ đăng một lần lên mỗi nơi.
+Hạn mức: tối đa 3 bài mỗi ngày cho mỗi Page hoặc tài khoản, 300 bài mỗi ngày cho cả công ty, tính theo giờ Việt Nam. Mỗi phiên bản chỉ đăng một lần lên mỗi nơi.
 
 Khi gặp lỗi:
 
@@ -55,7 +55,7 @@ Trang **Hộp thư khách hàng** (`/inbox`) gom bình luận Facebook, bình lu
 
 - **Trả lời**: bài trả lời gửi dưới tên Page. Bình luận được trả lời công khai ngay dưới bình luận đó. Messenger và tin nhắn Instagram chỉ trả lời được trong **24 giờ** sau tin cuối của khách (quy định của Meta).
 - **AI gợi ý trả lời**: bấm **AI gợi ý trả lời**, AI của doanh nghiệp (trang AI Provider) viết nháp dựa trên hội thoại. AI không bịa giá, tồn kho hay khuyến mãi, và đề nghị chuyển cho nhân viên khi khách phàn nàn, đòi hoàn tiền hoặc khi không chắc. AI **không tự gửi**: người đọc, sửa rồi bấm Gửi.
-- **Hạn mức**: tối đa 400 lượt trả lời mỗi ngày cho cả doanh nghiệp. Lượt Meta từ chối không tính. Lượt bị mất kết nối giữa chừng được tính và đánh dấu “không rõ”: hãy kiểm tra trên Facebook trước khi gửi lại.
+- **Hạn mức**: tối đa 2.000 lượt trả lời mỗi ngày cho cả doanh nghiệp. Lượt Meta từ chối không tính. Lượt bị mất kết nối giữa chừng được tính và đánh dấu “không rõ”: hãy kiểm tra trên Facebook trước khi gửi lại.
 - **Phân công**: bấm **Nhận xử lý** để giao cho mình, **Đánh dấu xong** khi xong. Khách nhắn thêm thì hội thoại tự mở lại.
 
 ### Nhận tin: webhook và đọc dự phòng
@@ -101,7 +101,7 @@ Trang **Trung tâm quảng cáo** (`/ads`) cho thấy chi tiêu và kết quả 
 
 ## 8. Hạn mức
 
-Gói BUSINESS cho 1 tài khoản Facebook, tối đa 20 Page và 10 tài khoản quảng cáo, 400 lượt trả lời khách mỗi ngày, khoảng 3.000 lượt gọi API mỗi ngày, chia theo nhóm (đặc tả Phần 15). Đây là giới hạn nội bộ của MARIS, không phải hạn mức hay cam kết của Meta. Khi Meta báo giới hạn, MARIS dừng gọi đúng thời gian Meta yêu cầu.
+Gói BUSINESS cho 1 tài khoản Facebook, tối đa 100 Page và 100 tài khoản quảng cáo đang bật (đồng bộ được nhiều hơn, bật hay tắt từng cái), 2.000 lượt trả lời khách mỗi ngày, khoảng 15.000 lượt gọi API mỗi ngày, chia theo nhóm như đặc tả Phần 15 nhưng gấp 5 (đặc tả gốc: 20 Page, 10 tài khoản quảng cáo, 3.000 lượt). Đây là giới hạn nội bộ của MARIS, không phải hạn mức hay cam kết của Meta. Khi Meta báo giới hạn, MARIS dừng gọi đúng thời gian Meta yêu cầu.
 
 ## 9. Ngắt kết nối
 

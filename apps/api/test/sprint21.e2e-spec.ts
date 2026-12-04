@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import Redis from 'ioredis';
 import { MetaGraphService } from '../src/meta/meta-graph.service';
+import { META_LIMITS } from '@maris/contracts';
 import { admin, REDIS_URL, resetDatabase, startApp } from './helpers';
 
 const OWNER = {
@@ -214,7 +215,7 @@ describe('Sprint 21 (e2e): Meta connection and the API Governor', () => {
       connection: null,
       redirectUri: 'http://localhost:3000/meta/callback',
     });
-    expect(s.governor).toMatchObject({ used: 0, budget: 3000, level: 'Hoạt động bình thường' });
+    expect(s.governor).toMatchObject({ used: 0, budget: META_LIMITS.apiCallsPerDay, level: 'Hoạt động bình thường' });
     expect(s.governor.platform.status).toBe('unknown');
     await http
       .put(`${M}/app`)
@@ -349,7 +350,7 @@ describe('Sprint 21 (e2e): Meta connection and the API Governor', () => {
       .send({ enabled: false })
       .expect(403);
     await http.patch(`${M}/assets/${outlet.id}`).set(as()).send({ enabled: false }).expect(200);
-    for (let i = 0; i < 19; i++)
+    for (let i = 0; i < META_LIMITS.pages - 1; i++)
       await sql`INSERT INTO meta.assets (id, tenant_id, connection_id, kind, external_id, name, enabled)
         VALUES (gen_random_uuid(), ${tenantId}, ${conn}, 'page', ${String(9000 + i)}, ${`Page ${i}`}, true)`;
     await sql.end();

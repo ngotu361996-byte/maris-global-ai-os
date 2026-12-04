@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import Redis from 'ioredis';
 import { localDay, MetaPublishService } from '../src/meta/meta-publish.service';
+import { META_LIMITS } from '@maris/contracts';
 import { admin, REDIS_URL, resetDatabase, startApp } from './helpers';
 
 const OWNER = {
@@ -531,7 +532,7 @@ describe('Sprint 22 (e2e): publishing to Facebook Pages and Instagram', () => {
     expect(await post(v.id)).toMatchObject({ status: 'published', format: 'video' });
   });
 
-  it('holds to 3 posts per Page and 60 per day, counted in the market’s day', async () => {
+  it('holds to 3 posts per Page and the daily total, counted in the market’s day', async () => {
     const at = new Date(Date.now() + 10 * 86400_000);
     const day = localDay(at, TZ);
     const [u] = await db`SELECT id FROM identity.users LIMIT 1`;
@@ -556,13 +557,13 @@ describe('Sprint 22 (e2e): publishing to Facebook Pages and Instagram', () => {
     const day2 = new Date(at.getTime() + 86400_000);
     await db`INSERT INTO meta.posts (id, tenant_id, item_id, version, asset_id, format, scheduled_at, local_day, status, next_attempt_at, created_by)
              SELECT gen_random_uuid(), ${tenantId}, ${item.text2}, g, ${asset.ig}, 'ig_image', ${day2}, ${localDay(day2, TZ)}, 'scheduled', ${day2}, ${u!.id}
-             FROM generate_series(100, 159) g`;
+             FROM generate_series(100, ${99 + META_LIMITS.postsPerDay}) g`;
     r = await schedule({
       itemId: item.text2,
       assetIds: [asset.page2],
       at: day2.toISOString(),
     }).expect(409);
-    expect(r.body.error.message).toContain('60 bài mỗi ngày');
+    expect(r.body.error.message).toContain(`${META_LIMITS.postsPerDay} bài mỗi ngày`);
     await db`DELETE FROM meta.posts WHERE version >= 100`;
   });
 

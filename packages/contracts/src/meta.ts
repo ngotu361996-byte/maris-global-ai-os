@@ -5,17 +5,17 @@ import { z } from 'zod';
  * product limits for the BUSINESS plan, not limits or safety promises from Meta.
  */
 export const META_LIMITS = {
-  pages: 20,
-  adAccounts: 10,
-  repliesPerDay: 400,
+  pages: 100,
+  adAccounts: 100,
+  repliesPerDay: 2000,
   postsPerPagePerDay: 3,
-  postsPerDay: 60,
-  apiCallsPerDay: 3000,
+  postsPerDay: 300,
+  apiCallsPerDay: 15000,
 } as const;
 
 export const META_DEFAULT_GRAPH_VERSION = 'v23.0';
 
-/** API groups and their default daily budget (Part 15). Total 3,000 calls. */
+/** API groups and their default daily budget (Part 15). Total 15,000 calls (five times the spec's 3,000, for 100 Pages). */
 export const API_GROUPS = [
   'reply',
   'lookup',
@@ -29,14 +29,14 @@ export const API_GROUPS = [
 export type ApiGroup = (typeof API_GROUPS)[number];
 
 export const API_GROUP_INFO: Record<ApiGroup, { label: string; budget: number }> = {
-  reply: { label: 'Trả lời khách hàng', budget: 400 },
-  lookup: { label: 'Tra cứu bổ sung', budget: 100 },
-  publish: { label: 'Xuất bản và trạng thái', budget: 240 },
-  page_insights: { label: 'Phân tích Page và nội dung', budget: 680 },
-  ads_insights: { label: 'Phân tích quảng cáo', budget: 480 },
-  ads_manage: { label: 'Quản lý quảng cáo', budget: 200 },
-  sync: { label: 'Đồng bộ tài sản', budget: 100 },
-  reserve: { label: 'Dự phòng', budget: 800 },
+  reply: { label: 'Trả lời khách hàng', budget: 2000 },
+  lookup: { label: 'Tra cứu bổ sung', budget: 500 },
+  publish: { label: 'Xuất bản và trạng thái', budget: 1200 },
+  page_insights: { label: 'Phân tích Page và nội dung', budget: 3400 },
+  ads_insights: { label: 'Phân tích quảng cáo', budget: 2400 },
+  ads_manage: { label: 'Quản lý quảng cáo', budget: 1000 },
+  sync: { label: 'Đồng bộ tài sản', budget: 500 },
+  reserve: { label: 'Dự phòng', budget: 4000 },
 };
 
 /**

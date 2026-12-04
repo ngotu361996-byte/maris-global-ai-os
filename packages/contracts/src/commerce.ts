@@ -17,7 +17,7 @@ export const COMMERCE_PLATFORM_LABEL: Record<CommercePlatform, string> = {
 
 export const COMMERCE_LIMITS = {
   /** Stores per tenant (both platforms). */
-  stores: 10,
+  stores: 100,
   /** Orders older than this are not read the first time (Shopify keeps 60 days without read_all_orders). */
   firstOrderDays: 60,
   /** Variants read per store in one sync. */
