@@ -195,6 +195,9 @@ TEXT_READ_SURE = 0.5
 TEXT_MAX_SIDE = 960
 TEXT_MAX_FRAMES = 120
 TEXT_AREAS_MAX = 4
+# Text seen in a few frames only (Sprint 101) is kept when it reads this well.
+TEXT_BRIEF_LETTERS = 3
+TEXT_BRIEF_SURE = 0.8
 TEXT_CELL = 8
 
 
@@ -374,12 +377,15 @@ def read_place(frame, mask, reader):
     return " ".join(texts), (min(sure) if sure else 0.0)
 
 
-def read_areas(frames, areas, reader, shots=None):
+def read_areas(frames, areas, reader, shots=None, letters_min=None, sure_min=None):
     """Reads each area in a few of the frames it shows in; areas nothing could be read in are dropped.
 
     The detector also marks things that only look like letters (a fence, a pattern, leaves): the
-    reader finds no letters there, or none it is sure of (Sprint 97).
+    reader finds no letters there, or none it is sure of (Sprint 97). Text that shows briefly is
+    held to a stricter reading (`letters_min`, `sure_min`; Sprint 101).
     """
+    letters_min = TEXT_READ_LETTERS if letters_min is None else letters_min
+    sure_min = TEXT_READ_SURE if sure_min is None else sure_min
     count, height, width = frames.shape[:3]
     kept = []
     for a in areas:
@@ -394,7 +400,7 @@ def read_areas(frames, areas, reader, shots=None):
             else:
                 text, sure = read_place(frames[i, y1:y2, x1:x2], shots[i, y1:y2, x1:x2], reader)
             letters = sum(ch.isalnum() for ch in text)
-            if letters >= TEXT_READ_LETTERS and sure >= TEXT_READ_SURE and (len(text), sure) > (len(best[0]), best[1]):
+            if letters >= letters_min and sure >= sure_min and (len(text), sure) > (len(best[0]), best[1]):
                 best = (text, sure)
         if best[0]:
             kept.append({**a, "text": best[0][:80], "sure": round(best[1], 2)})
@@ -431,23 +437,24 @@ def find_text(raw, width, height, model=None, reader=None):
     if model is not None and reader is None:
         return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
     # With the reader (Sprint 101), text seen in two frames only is looked at too, so a title that
-    # shows for a second or two is found; the reader drops what only looks like letters. Such a
-    # place counts only away from the steady ones, whose boxes stay as tight as before.
+    # shows for a second or two is found; the reader drops what only looks like letters. It is
+    # looked for outside the boxes of the steady text, which stay as tight as before: a title just
+    # above a subtitle line would otherwise join it into one tall box.
     steady = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
-    brief = text_areas(heat, min(2, count) / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
-    areas = steady + [b for b in brief if not any(overlap(b, a) for a in steady)]
-    areas = read_areas(frames, areas, TextReader(reader), shots)[:TEXT_AREAS_MAX]
+    rest = heat.copy()
+    for a in steady:
+        x1, y1 = int(a["x"] / 100 * width), int(a["y"] / 100 * height)
+        x2 = int(np.ceil((a["x"] + a["w"]) / 100 * width))
+        y2 = int(np.ceil((a["y"] + a["h"]) / 100 * height))
+        rest[y1:y2, x1:x2] = 0
+    brief = text_areas(rest, min(2, count) / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
+    # A moving picture gives the detector false words in a few frames: brief text must read as
+    # three letters at least, surely.
+    read = TextReader(reader)
+    areas = read_areas(frames, steady, read, shots)
+    areas += read_areas(frames, brief, read, shots, TEXT_BRIEF_LETTERS, TEXT_BRIEF_SURE)
+    areas = areas[:TEXT_AREAS_MAX]
     return {"frames": count, "areas": areas}
-
-
-def overlap(a, b):
-    """Whether two areas (in percent) share some of the picture."""
-    return (
-        a["x"] < b["x"] + b["w"]
-        and b["x"] < a["x"] + a["w"]
-        and a["y"] < b["y"] + b["h"]
-        and b["y"] < a["y"] + a["h"]
-    )
 
 
 def selftest():
@@ -576,9 +583,24 @@ def selftest():
     short = np.zeros((24, 160, 96, 3), dtype=np.uint8)
     short[0:2, 8:24, 16:80] = 255
     short[:, 128:144, 16:80] = 255
-    both = sorted(find_text(short.tobytes(), 96, 160, det, rec.SerializeToString())["areas"], key=lambda a: a["y"])
+    # Brief text must read as three letters: a reader of "abc" this time.
+    probs3 = np.full((1, 6, 4), 0.01, dtype=np.float32)
+    for t, k in enumerate((1, 0, 2, 0, 3, 0)):
+        probs3[0, t, k] = 0.97
+    g = helper.make_graph(
+        [helper.make_node("Constant", [], ["p"], value=helper.make_tensor("v", TensorProto.FLOAT, [1, 6, 4], probs3.ravel()))],
+        "rec3",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 48, "w"])],
+        [helper.make_tensor_value_info("p", TensorProto.FLOAT, [1, 6, 4])],
+    )
+    rec3 = helper.make_model(g, opset_imports=[helper.make_opsetid("", 18)])
+    helper.set_model_props(rec3, {"character": "a\nb\nc"})
+    both = sorted(find_text(short.tobytes(), 96, 160, det, rec3.SerializeToString())["areas"], key=lambda a: a["y"])
     assert [(a["first"], a["last"]) for a in both] == [(0, 1), (0, 23)], f"short title {both}"
     assert len(find_text(short.tobytes(), 96, 160, det)["areas"]) == 1, "short title without the reader"
+    # Read as two letters only ("ab"), the brief title is dropped; the steady line is kept.
+    kept = find_text(short.tobytes(), 96, 160, det, rec.SerializeToString())["areas"]
+    assert [(a["first"], a["last"]) for a in kept] == [(0, 23)], f"brief text read as two letters {kept}"
     # Two rows of an area are read one by one, and a place with no letters is dropped.
     mask = np.zeros((40, 64), dtype=bool)
     mask[4:10, :] = mask[24:30, :] = True
