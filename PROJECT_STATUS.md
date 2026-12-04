@@ -271,6 +271,18 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 104 – Xóa chữ cũ gọn theo từng dòng (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-04 12:07, có ảnh video dựng): "phần xóa chữ đè nền cũng dùng AI nhận diện và đo chính xác chỗ cần đè và che cho nhỏ gọn chứ". Ở Sprint 102 vùng xóa là cả dải phụ đề (rộng bằng dòng dài nhất), vá suốt video nên thấy một ô chữ nhật mờ quanh phụ đề mới
+- Media AI (`run.py find_text`, `text_pieces`): với mỗi vùng tìm được, xét từng khung hình xem chữ nằm ở đâu; các khung liền nhau mà khung chữ gần như đứng yên (lệch không quá 3% bề ngang hoặc 8 điểm ảnh) là một dòng, gọi là một "mảnh" với khung riêng. Tối đa 60 mảnh một vùng (quá thì gộp hai mảnh gần nhau nhất). **Cần chạy lại `pnpm worker media-ai setup`** vì `run.py` đổi, rồi bấm tìm lại chữ cũ
+- Worker đổi khung hình của mảnh ra giây (`textPieceSeconds`: từ khung trước tới khung sau, để không sót chữ cũ giữa hai lần nhìn). Vùng xóa chữ có mảnh thì xóa từng mảnh, mỗi mảnh đúng lúc của nó, viền vá 0,3 bề cao thay vì 0,6. Dải màu và làm mờ không dùng mảnh (dải là nền cho phụ đề mới)
+- `videoCoverSchema.pieces` (tùy chọn, tối đa `COVER_PIECES_MAX` = 60). Tính năng Worker `media.cover_pieces`: Worker cũ không được thấy mảnh, vẫn nhận việc và xóa cả vùng như trước (không phải chờ cập nhật)
+- Web: dòng vùng che ghi "AI chọn xóa chữ, vá nền gọn theo từng dòng (N lần)"; nút "Che suốt video" bỏ cả mảnh
+- Thử trên video gốc của chủ hệ thống: dòng phụ đề dưới có 16 mảnh (mỗi câu một khung riêng, rộng từ 21% tới 75%); ảnh so sánh gốc, Sprint 102, Sprint 104 ở `/mnt/project-files/sprint104/xoa-gon-theo-dong.png`
+- Không migration, không thêm đường dẫn
+- Kiểm thử: `apps/api/test/sprint104.e2e-spec.ts` (4 bài); bài Worker (giây của mảnh, bộ lọc từng mảnh, Worker cũ, FFmpeg thật: dòng dài rồi dòng ngắn, cả hai sạch, cạnh dòng ngắn giữ nguyên); selftest Media AI có một dòng dài rồi một dòng ngắn; bài mô hình thật trong CI kiểm mỗi vùng có mảnh
+- Chưa làm: chữ chạy ngang khung hay chữ có hiệu ứng lớn (phóng to, nhấp nháy). Mảnh theo được chữ đổi chỗ trong một vùng, nhưng chữ lướt qua cả khung chưa được tìm thành vùng
+
 ## Sprint 103 – Ảnh mở đầu và ảnh kết cho video dựng (Giai đoạn 15)
 
 - Chủ hệ thống: "thay ảnh bìa và phần cuối video nữa" (2026-12-04). Hiểu là: một ảnh trong Kho nội dung gốc (ảnh bìa, ảnh sản phẩm) hiện đứng yên vài giây trước đoạn đầu, và một ảnh kết sau đoạn cuối; chữ mở đầu và lời kêu gọi cuối video in lên đó như các dòng chữ hiện có

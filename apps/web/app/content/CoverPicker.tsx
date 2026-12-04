@@ -396,7 +396,10 @@ export function CoverPicker({
                   type="button"
                   className={btnGhostCls}
                   title="Khi AI đoán sai lúc chữ hiện: che vùng này từ đầu tới cuối video."
-                  onClick={() => set(i, { fromSec: undefined, toSec: undefined })}
+                  // The whole area, all along: not line by line either (Sprint 104).
+                  onClick={() =>
+                    set(i, { fromSec: undefined, toSec: undefined, pieces: undefined })
+                  }
                 >
                   Che suốt video
                 </button>
