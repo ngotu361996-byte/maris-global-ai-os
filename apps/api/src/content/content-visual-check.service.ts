@@ -9,7 +9,13 @@ import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  COVER_REVIEW_LIMITS,
+  COVER_REVIEW_RULES,
+  coverReviewPrompt,
+  parseCoverReview,
   parseVisualCheck,
+  type CoverReviewArea,
+  type CoverReviewResponse,
   VISUAL_CHECK_LIMITS,
   VIDEO_CHECK_LIMITS,
   VISUAL_CHECK_RULES,
@@ -20,7 +26,7 @@ import {
 } from '@maris/contracts';
 import type { ChatImage, ChatTurn } from '../ai/adapters';
 import { AiProvidersService } from '../ai/ai-providers.service';
-import { AiRouterService, type ProviderRow, type RouteResult } from '../ai/ai-router.service';
+import { AiRouterService, type Candidate, type ProviderRow, type RouteResult } from '../ai/ai-router.service';
 import { orderCandidates, type Ctx } from '../ai/chat.service';
 import { ControlService, estopKey } from '../ai/control.service';
 import { CostGovernorService } from '../ai/cost-governor.service';
@@ -85,29 +91,7 @@ export class ContentVisualCheckService {
     body: Readable,
   ): Promise<ItemDetailResponse> {
     const prepared = await this.prepare(ctx, itemId, 'video');
-    const max = VIDEO_CHECK_LIMITS.maxSheetMb * 1024 * 1024;
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const c of body) {
-      size += (c as Buffer).length;
-      if (size > max)
-        throw bad(
-          'VISUAL_FRAMES_INVALID',
-          `Bảng khung hình lớn hơn ${VIDEO_CHECK_LIMITS.maxSheetMb} MB`,
-        );
-      chunks.push(c as Buffer);
-    }
-    const sheet = Buffer.concat(chunks);
-    const info = mediaInfo(sheet.subarray(0, 64 * 1024), 'image/jpeg');
-    if (
-      sheet.length < 4 ||
-      sheet[0] !== 0xff ||
-      sheet[1] !== 0xd8 ||
-      !info?.width ||
-      !info.height ||
-      Math.min(info.width, info.height) < VIDEO_CHECK_LIMITS.minSidePx
-    )
-      throw bad('VISUAL_FRAMES_INVALID', 'Bảng khung hình gửi lên không phải ảnh JPEG dùng được');
+    const sheet = await readSheet(body, VIDEO_CHECK_LIMITS);
     const images = [
       await read(this.content.assetFile(ctx, prepared.source.id), prepared.source.mime),
       { mime: 'image/jpeg', data: sheet.toString('base64') },
@@ -161,23 +145,7 @@ export class ContentVisualCheckService {
           'VISUAL_NO_SOURCE',
           'Thành phẩm này không có ảnh gốc trong kho để so (hoặc ảnh gốc quá lớn)',
         );
-      const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
-      const candidates = await this.governor.filter(
-        tx,
-        ctx.tenantId,
-        // A model marked "vision" in the Model Registry is preferred to the provider's default
-        // model: small models miss small marks.
-        applyRegistry(
-          orderCandidates(rows, null, null),
-          await this.models.rows(tx, ctx.tenantId),
-          'vision',
-        ),
-      );
-      if (!candidates.length)
-        throw new ConflictException({
-          code: 'NO_PROVIDER',
-          message: 'Chưa có AI Provider nào đang bật',
-        });
+      const candidates = await this.lookers(tx, ctx);
       return {
         version: version.version,
         mime: version.mime!,
@@ -188,21 +156,36 @@ export class ContentVisualCheckService {
     });
   }
 
-  /** Asks the AI, records the call, and keeps what it found for that version of the item. */
-  private async compare(
-    ctx: Ctx,
-    itemId: string,
-    prepared: Awaited<ReturnType<ContentVisualCheckService['prepare']>>,
-    messages: ChatTurn[],
-    more: Record<string, unknown> = {},
-  ): Promise<ItemDetailResponse> {
+  /** The providers that may look at pictures, a model marked "vision" first; refuses when none. */
+  private async lookers(tx: Parameters<Parameters<DbService['withContext']>[1]>[0], ctx: Ctx) {
+    const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
+    const candidates = await this.governor.filter(
+      tx,
+      ctx.tenantId,
+      // A model marked "vision" in the Model Registry is preferred to the provider's default
+      // model: small models miss small marks.
+      applyRegistry(
+        orderCandidates(rows, null, null),
+        await this.models.rows(tx, ctx.tenantId),
+        'vision',
+      ),
+    );
+    if (!candidates.length)
+      throw new ConflictException({
+        code: 'NO_PROVIDER',
+        message: 'Chưa có AI Provider nào đang bật',
+      });
+    return candidates;
+  }
+
+  /** Asks the providers in turn, stopping on the Emergency Stop or after the time limit. */
+  private async ask(ctx: Ctx, candidates: Candidate[], messages: ChatTurn[]) {
     const abort = new AbortController();
     const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
     const timer = setTimeout(() => abort.abort(), VISUAL_CHECK_LIMITS.timeoutSec * 1000);
-    let routed: RouteResult;
     try {
-      routed = await this.router.route({
-        candidates: prepared.candidates,
+      return await this.router.route({
+        candidates,
         messages,
         signal: abort.signal,
         emit: () => undefined,
@@ -215,6 +198,114 @@ export class ContentVisualCheckService {
       clearTimeout(timer);
       unwatch();
     }
+  }
+
+  /**
+   * Which areas of a video to cover (Sprint 98): the AI is shown one sheet with a frame for each
+   * area the text search found, the area outlined and numbered, and says for each whether it is
+   * old text laid over the video (cover) or text of the scene, such as a label on a product (keep).
+   * The browser takes the frames, as for a video check. Nothing is kept but the call record and
+   * the audit record: the page applies the verdicts, and the person can change them.
+   */
+  async reviewCovers(
+    ctx: Ctx,
+    assetId: string,
+    areas: CoverReviewArea[],
+    body: Readable,
+  ): Promise<CoverReviewResponse> {
+    const candidates = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const asset = await this.content.assetIn(tx, ctx, assetId);
+      if (!asset.storageKey || !asset.mime?.startsWith('video/'))
+        throw bad('COVER_REVIEW_NOT_VIDEO', 'Tệp này không phải video');
+      return this.lookers(tx, ctx);
+    });
+    const sheet = await readSheet(body, COVER_REVIEW_LIMITS);
+    const routed = await this.ask(ctx, candidates, [
+      { role: 'system', content: COVER_REVIEW_RULES },
+      {
+        role: 'user',
+        content: coverReviewPrompt(areas),
+        images: [{ mime: 'image/jpeg', data: sheet.toString('base64') }],
+      },
+    ]);
+    let verdicts: CoverReviewResponse['areas'] | null = null;
+    let problem: string | null = null;
+    if (routed.status === 'complete')
+      try {
+        verdicts = parseCoverReview(routed.content, areas.length);
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+    else problem = routed.errorMessage ?? 'AI không trả lời';
+
+    await this.db.withContext(ctx, async (tx) => {
+      await this.record(tx, ctx, null, routed);
+      if (!verdicts) return;
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.asset.covers_reviewed',
+        targetType: 'content_asset',
+        targetId: assetId,
+        metadata: {
+          areas: areas.length,
+          cover: verdicts.map((v) => v.cover),
+          framesFrom: 'browser',
+          sheetSha256: createHash('sha256').update(sheet).digest('hex'),
+          providerId: routed.provider?.id ?? null,
+          model: routed.model,
+          costUsd: routed.costUsd,
+        },
+        ip: ctx.ip,
+      });
+    });
+    if (!verdicts)
+      throw new HttpException(
+        {
+          code: routed.status === 'complete' ? 'COVER_REVIEW_UNREADABLE' : 'COVER_REVIEW_FAILED',
+          message: `AI chưa xem được các vùng che: ${problem}`,
+        },
+        502,
+      );
+    return { areas: verdicts, model: routed.model ?? '' };
+  }
+
+  /** The calls made to providers, and what they spent, for the Cost Governor. */
+  private async record(
+    tx: Parameters<Parameters<DbService['withContext']>[1]>[0],
+    ctx: Ctx,
+    itemId: string | null,
+    routed: RouteResult,
+  ) {
+    if (!routed.calls.length) return;
+    await tx.insert(aiProviderCalls).values(
+      routed.calls.map((c) => ({
+        id: uuidv7(),
+        tenantId: ctx.tenantId,
+        contentItemId: itemId,
+        providerId: c.providerId,
+        model: c.model,
+        outcome: c.outcome,
+        errorCode: c.errorCode,
+        inputTokens: c.inputTokens,
+        outputTokens: c.outputTokens,
+        costUsd: c.costUsd == null ? null : String(c.costUsd),
+        latencyMs: c.latencyMs,
+      })),
+    );
+    await this.governor.afterSpend(tx, ctx.tenantId);
+  }
+
+  /** Asks the AI, records the call, and keeps what it found for that version of the item. */
+  private async compare(
+    ctx: Ctx,
+    itemId: string,
+    prepared: Awaited<ReturnType<ContentVisualCheckService['prepare']>>,
+    messages: ChatTurn[],
+    more: Record<string, unknown> = {},
+  ): Promise<ItemDetailResponse> {
+    const routed = await this.ask(ctx, prepared.candidates, messages);
 
     let found: ReturnType<typeof parseVisualCheck> | null = null;
     let problem: string | null = null;
@@ -227,24 +318,7 @@ export class ContentVisualCheckService {
     else problem = routed.errorMessage ?? 'AI không trả lời';
 
     await this.db.withContext(ctx, async (tx) => {
-      if (routed.calls.length) {
-        await tx.insert(aiProviderCalls).values(
-          routed.calls.map((c) => ({
-            id: uuidv7(),
-            tenantId: ctx.tenantId,
-            contentItemId: itemId,
-            providerId: c.providerId,
-            model: c.model,
-            outcome: c.outcome,
-            errorCode: c.errorCode,
-            inputTokens: c.inputTokens,
-            outputTokens: c.outputTokens,
-            costUsd: c.costUsd == null ? null : String(c.costUsd),
-            latencyMs: c.latencyMs,
-          })),
-        );
-        await this.governor.afterSpend(tx, ctx.tenantId);
-      }
+      await this.record(tx, ctx, itemId, routed);
       if (!found) return;
       const row = {
         sourceAssetId: prepared.source.id,
@@ -306,4 +380,32 @@ async function read(
   const chunks: Buffer[] = [];
   for await (const c of (await file).stream) chunks.push(c as Buffer);
   return { mime, data: Buffer.concat(chunks).toString('base64') };
+}
+
+/** A JPEG sheet of frames sent by the browser, checked for its size and kind. */
+async function readSheet(
+  body: Readable,
+  limits: { maxSheetMb: number; minSidePx: number },
+): Promise<Buffer> {
+  const max = limits.maxSheetMb * 1024 * 1024;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of body) {
+    size += (c as Buffer).length;
+    if (size > max)
+      throw bad('VISUAL_FRAMES_INVALID', `Bảng khung hình lớn hơn ${limits.maxSheetMb} MB`);
+    chunks.push(c as Buffer);
+  }
+  const sheet = Buffer.concat(chunks);
+  const info = mediaInfo(sheet.subarray(0, 64 * 1024), 'image/jpeg');
+  if (
+    sheet.length < 4 ||
+    sheet[0] !== 0xff ||
+    sheet[1] !== 0xd8 ||
+    !info?.width ||
+    !info.height ||
+    Math.min(info.width, info.height) < limits.minSidePx
+  )
+    throw bad('VISUAL_FRAMES_INVALID', 'Bảng khung hình gửi lên không phải ảnh JPEG dùng được');
+  return sheet;
 }

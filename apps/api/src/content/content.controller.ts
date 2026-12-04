@@ -134,6 +134,8 @@ import {
   type TranscriptResult,
   type TranslateSubtitle,
   type UpdateSubtitle,
+  coverReviewQuerySchema,
+  type CoverReviewResponse,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -518,6 +520,25 @@ export class ContentController {
   ): Promise<ItemDetailResponse> {
     uploadName(req);
     return this.visual.checkVideo(ctxOf(user, tenant, req), id, q.times, req);
+  }
+
+  /**
+   * Which areas of a video to cover (Sprint 98): the body is one JPEG sheet with a frame for each
+   * area the text search found, taken by the browser; `areas` says where each is and what was read.
+   */
+  @Post('assets/:id/review-covers')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-visual-check', limit: 20, windowSec: 60, by: 'ip' })
+  reviewCovers(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Query(new ZodPipe(coverReviewQuerySchema)) q: z.output<typeof coverReviewQuerySchema>,
+    @Req() req: Request,
+  ): Promise<CoverReviewResponse> {
+    uploadName(req);
+    return this.visual.reviewCovers(ctxOf(user, tenant, req), id, q.areas, req);
   }
 
   @Post('items/:id/submit')

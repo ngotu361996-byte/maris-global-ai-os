@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 97, phụ đề gọn trong dải che, AI đọc chữ cũ)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 98, AI xem lại vùng che)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -260,6 +260,16 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 98 – AI xem lại vùng che (Giai đoạn 15)
+
+- Phần thứ hai của lựa chọn "Cả hai" ngày 2026-12-03 (AI đọc chữ trên máy ở Sprint 97, AI OpenAI xem lại ở sprint này). Chủ hệ thống bảo làm tiếp ("làm tiếp", 2026-12-04 08:34). Trước đó chủ hệ thống chọn "Giữ như hiện tại": dải che mỏng thì phụ đề vẫn nằm trong dải dù chữ nhỏ (bản thử in phụ đề ở dưới đã bỏ, không merge)
+- Đường dẫn mới `POST /content/assets/:id/review-covers?areas=…` (quyền `content.generate`, 20 lần mỗi phút, chung giới hạn với so ảnh): thân là một ảnh JPEG do trình duyệt tạo, mỗi ô là một khung hình lúc chữ của một vùng đang hiện, vùng được khoanh đỏ và ghi "Vùng N"; `areas` (JSON, 1 đến 4 vùng) cho biết vị trí, giây của khung, chữ máy đã đọc (`coverReviewQuerySchema`)
+- AI có xem ảnh (ưu tiên mô hình đánh dấu "vision" trong Model Registry, như Sprint 76 và 78) trả lời từng vùng: cần che (phụ đề, tiêu đề, hashtag, logo hay chữ mờ của nền tảng, chữ in đè) hay không cần che (chữ in trên sản phẩm, bao bì, biển hiệu; vùng khoanh nhầm không phải chữ); không chắc thì che (`COVER_REVIEW_RULES`, `coverReviewPrompt`, `parseCoverReview`: vùng AI không nói tới thì che). Đi qua Emergency Stop, Cost Governor, AI Router; ghi `ai.provider_calls` và audit `content.asset.covers_reviewed` (số vùng, kết luận từng vùng, mã băm của ảnh). Không lưu kết quả, không migration
+- Web (Dựng video, phần "Che chữ cũ trong các đoạn"): mỗi video đã tìm chữ có nút "AI xem lại vùng che"; AI nói không cần che thì vùng đó tự bỏ dấu, kèm lý do; người dùng vẫn đánh dấu lại được. Danh sách vùng ghi thêm chữ máy đã đọc. Ảnh gửi AI do `coverSheet` (`apps/web/lib/video-frames.ts`) tạo
+- Không đổi Worker, không cần cài lại Media AI. Mỗi lần bấm là một lần gọi AI có xem ảnh (tốn phí theo nhà cung cấp)
+- Kiểm thử: `apps/api/test/sprint98.e2e-spec.ts` (4 bài, với OpenAI giả); `docs/API.md` và `api-contract.json` thêm đường dẫn mới
+- Giới hạn: chưa có nút này trong khung "Che chữ cũ trên video" của Xử lý video; AI chỉ thấy một khung cho mỗi vùng; chưa gọi OpenAI thật trong môi trường phát triển
 
 ## Sprint 97 – Phụ đề gọn trong dải che, AI đọc chữ cũ (Giai đoạn 15)
 

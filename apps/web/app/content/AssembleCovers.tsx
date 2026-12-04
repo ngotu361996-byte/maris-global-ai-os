@@ -1,9 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { TextSearchResponse, TextSearchesResponse, VideoCover } from '@maris/contracts';
+import type {
+  CoverReviewResponse,
+  TextSearchResponse,
+  TextSearchesResponse,
+  VideoCover,
+} from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, fileUrl, uploadTo } from '@/lib/api';
+import { coverSheet } from '@/lib/video-frames';
 import { coverWhen } from './CoverPicker';
 
 /** The areas to cover in each video of an assembly, by the id of the video. */
@@ -79,6 +85,9 @@ export function AssembleCovers({
   const [busy, setBusy] = useState(false);
   /** The areas of each video the user does not want covered, by their place in the found list. */
   const [off, setOff] = useState<Record<string, number[]>>({});
+  /** What the AI that looks at pictures said of each area of a video (Sprint 98). */
+  const [reviews, setReviews] = useState<Record<string, CoverReviewResponse['areas']>>({});
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const ids = useMemo(() => videos.map((v) => v.id).join(','), [videos]);
 
   const load = (id: string) =>
@@ -131,11 +140,49 @@ export function AssembleCovers({
         setSearches((cur) => ({ ...cur, [v.id]: made }));
         // A new search finds its own areas: what was turned off belonged to the old one.
         setOff((cur) => ({ ...cur, [v.id]: [] }));
+        setReviews((cur) => ({ ...cur, [v.id]: [] }));
       }
     } catch (e) {
       onError?.(e);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /**
+   * Shows the AI one frame for each area found in a video, and turns off the areas it says are
+   * text of the scene (a label on a product) rather than old text laid over the video.
+   */
+  const review = async (id: string) => {
+    const s = searches[id];
+    if (!s?.covers?.length) return;
+    setReviewing(id);
+    let url = '';
+    try {
+      url = await fileUrl(`/content/assets/${id}/file?inline=1`);
+      const { file, times } = await coverSheet(url, s.covers);
+      const areas = s.covers.map((c, i) => ({
+        x: c.x,
+        y: c.y,
+        w: c.w,
+        h: c.h,
+        at: times[i]!,
+        ...(s.texts?.[i] ? { text: s.texts[i] } : {}),
+      }));
+      const r = await uploadTo<CoverReviewResponse>(
+        `/content/assets/${id}/review-covers?areas=${encodeURIComponent(JSON.stringify(areas))}`,
+        file,
+      );
+      setReviews((cur) => ({ ...cur, [id]: r.areas }));
+      setOff((cur) => ({
+        ...cur,
+        [id]: r.areas.flatMap((a, i) => (a.cover ? [] : [i])),
+      }));
+    } catch (e) {
+      onError?.(e);
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      setReviewing(null);
     }
   };
 
@@ -150,7 +197,8 @@ export function AssembleCovers({
           <p className="text-muted">
             Mỗi video được che ở các vùng mà “AI tự tìm chữ cũ” đã tìm thấy trong video đó. Vùng che
             áp dụng cho mọi đoạn lấy từ video ấy. Video có từ hai dải trở lên thì bỏ dấu dải nào AI
-            tìm sai; phụ đề và chữ “Trên vùng che” nằm ở dải rộng nhất còn lại.
+            tìm sai, hoặc bấm “AI xem lại vùng che” để AI xem hình và bỏ dấu những vùng là chữ của
+            cảnh quay; phụ đề và chữ “Trên vùng che” nằm ở dải rộng nhất còn lại.
           </p>
           {videos.length === 0 ? (
             <p className="mt-1 text-muted">Chưa có đoạn nào.</p>
@@ -159,28 +207,59 @@ export function AssembleCovers({
               {videos.map((v) => (
                 <li key={v.id}>
                   {v.title}: {v.id in searches ? searchNote(searches[v.id]) : 'đang xem…'}
-                  {(searches[v.id]?.status === 'completed' ? (searches[v.id]?.covers ?? []) : [])
-                    .length > 1 && (
-                    <ul className="ml-4 mt-0.5 list-none space-y-0.5">
-                      {searches[v.id]!.covers!.map((c, i) => (
-                        <li key={i}>
-                          <label className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={!(off[v.id] ?? []).includes(i)}
-                              onChange={(e) =>
-                                setOff((cur) => {
-                                  const was = (cur[v.id] ?? []).filter((x) => x !== i);
-                                  return { ...cur, [v.id]: e.target.checked ? was : [...was, i] };
-                                })
-                              }
-                            />
-                            {bandPlace(c)}
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  {(() => {
+                    const s = searches[v.id];
+                    const found = s?.status === 'completed' ? (s.covers ?? []) : [];
+                    const said = reviews[v.id] ?? [];
+                    if (found.length === 0) return null;
+                    return (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className={`${btnGhostCls} !px-1.5 !py-0.5 text-xs`}
+                          disabled={reviewing !== null}
+                          title="AI xem hình từng vùng và bỏ dấu vùng là chữ của cảnh quay (như chữ in trên sản phẩm). Tốn một lần gọi AI có xem ảnh."
+                          onClick={() => review(v.id)}
+                        >
+                          {reviewing === v.id ? 'AI đang xem…' : 'AI xem lại vùng che'}
+                        </button>
+                        {(found.length > 1 || said.length > 0) && (
+                          <ul className="ml-4 mt-0.5 list-none space-y-0.5">
+                            {found.map((c, i) => (
+                              <li key={i}>
+                                <label className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={!(off[v.id] ?? []).includes(i)}
+                                    onChange={(e) =>
+                                      setOff((cur) => {
+                                        const was = (cur[v.id] ?? []).filter((x) => x !== i);
+                                        return {
+                                          ...cur,
+                                          [v.id]: e.target.checked ? was : [...was, i],
+                                        };
+                                      })
+                                    }
+                                  />
+                                  {bandPlace(c)}
+                                  {s?.texts?.[i] ? `, chữ “${s.texts[i]}”` : ''}
+                                </label>
+                                {said[i] && (
+                                  <span
+                                    className={`ml-6 block ${said[i]!.cover ? 'text-muted' : 'text-amber-700'}`}
+                                  >
+                                    AI: {said[i]!.cover ? 'nên che' : 'không cần che'}
+                                    {said[i]!.reason ? `. ${said[i]!.reason}` : ''}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    );
+                  })()}
                 </li>
               ))}
             </ul>
