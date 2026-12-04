@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 461 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 462 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -272,6 +272,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | PATCH | `/content/items/:id` | content.manage | `title?`: string, `market?`: string hoặc null, `platform?`: facebook/instagram/tiktok/youtube/google/website/shopify/email/other hoặc null, `folderId?`: uuid hoặc null, `tags?`: string[] |
 | POST | `/content/items/:id/approve` | content.approve | `note?`: string hoặc null |
 | POST | `/content/items/:id/archive` | content.manage |  |
+| POST | `/content/items/:id/caption-draft` | content.generate | `productAssetIds?`: uuid[], `hint?`: string |
 | POST | `/content/items/:id/generate` | content.generate | `productAssetIds?`: uuid[], `sourceAssetIds?`: uuid[], `brief?`: string hoặc null, `tone?`: string hoặc null, `budgetUsd?`: number, `agentId?`: uuid hoặc null |
 | POST | `/content/items/:id/publish` | content.approve | `url?`: string hoặc null |
 | POST | `/content/items/:id/reject` | content.approve | `note?`: string hoặc null |

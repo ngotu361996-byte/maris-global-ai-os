@@ -208,6 +208,7 @@
   "PATCH content/items/:id content.manage",
   "POST content/items/:id/approve content.approve",
   "POST content/items/:id/archive content.manage",
+  "POST content/items/:id/caption-draft content.generate",
   "POST content/items/:id/generate content.generate",
   "POST content/items/:id/publish content.approve",
   "POST content/items/:id/reject content.approve",

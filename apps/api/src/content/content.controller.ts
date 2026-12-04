@@ -136,6 +136,9 @@ import {
   type UpdateSubtitle,
   coverReviewQuerySchema,
   type CoverReviewResponse,
+  captionDraftSchema,
+  type CaptionDraft,
+  type CaptionDraftResponse,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuthGuard } from '../auth/auth.guard';
@@ -157,6 +160,7 @@ import { ContentScenesService } from './content-scenes.service';
 import { ContentCreativeService } from './content-creative.service';
 import { ContentVideoGenService } from './content-video-gen.service';
 import { ContentVisualCheckService } from './content-visual-check.service';
+import { ContentCaptionService } from './content-caption.service';
 import { ContentService } from './content.service';
 import { ContentImageEditService } from './content-image-edit.service';
 import { ContentVoiceService } from './content-voice.service';
@@ -227,6 +231,7 @@ export class ContentController {
     private readonly subtitles: SubtitlesService,
     private readonly scenes: ContentScenesService,
     private readonly visual: ContentVisualCheckService,
+    private readonly caption: ContentCaptionService,
     private readonly videoGen: ContentVideoGenService,
     private readonly creative: ContentCreativeService,
     private readonly localize: ContentLocalizeService,
@@ -617,6 +622,21 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<ItemDetailResponse> {
     return this.ai.generate(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A caption for posting the item, written by AI and only returned (Sprint 100). */
+  @Post('items/:id/caption-draft')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-caption', limit: 20, windowSec: 60, by: 'ip' })
+  captionDraft(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body(new ZodPipe(captionDraftSchema)) body: CaptionDraft,
+    @Req() req: Request,
+  ): Promise<CaptionDraftResponse> {
+    return this.caption.draft(ctxOf(user, tenant, req), id, body);
   }
 
   @Post('items/:id/variants')
