@@ -45,6 +45,8 @@ describe('Sprint 61: what an assembly may be asked', () => {
       fit: 'cover',
       background: '#000000',
       transition: 'none',
+      intro: null,
+      outro: null,
       texts: [],
       clipVolume: 1,
       musicAssetId: null,

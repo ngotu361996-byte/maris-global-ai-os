@@ -2995,6 +2995,152 @@ test('parts of two videos become one video with music under it (FFmpeg)', async 
   );
 });
 
+test('assembling: a still picture opens the video and another closes it', async () => {
+  const { assembleArgs, withStills } = await import('./video');
+  const { ASSEMBLE_LIMITS, jobFeatures, workerJobInputSchemas: schemas } = await import('@maris/contracts');
+  const id = '00000000-0000-4000-8000-000000000001';
+  const img = '00000000-0000-4000-8000-000000000002';
+  // What may be asked: none by default, a few seconds each.
+  const plain = schemas['media.assemble'].parse({ clips: [{ assetId: id }] });
+  assert.equal(plain.intro, null);
+  assert.equal(plain.outro, null);
+  assert.deepEqual(jobFeatures('media.assemble', plain), []);
+  const both = schemas['media.assemble'].parse({
+    clips: [{ assetId: id }],
+    intro: { assetId: img },
+    outro: { assetId: img, seconds: 2 },
+  });
+  assert.deepEqual(both.intro, { assetId: img, seconds: ASSEMBLE_LIMITS.stillSecDefault });
+  assert.deepEqual(jobFeatures('media.assemble', both), ['media.assemble.stills']);
+  for (const seconds of [0.5, ASSEMBLE_LIMITS.stillSecMax + 1])
+    assert.equal(
+      schemas['media.assemble'].safeParse({ clips: [{ assetId: id }], outro: { assetId: img, seconds } }).success,
+      false,
+    );
+
+  const clip = { file: 'v', start: 2, length: 5, hasAudio: true };
+  const parts = withStills([clip], { file: 'i', seconds: 3 }, { file: 'o', seconds: 2 }, ASSEMBLE_LIMITS);
+  assert.deepEqual(parts, [
+    { file: 'i', start: 0, length: 3, hasAudio: false, still: true },
+    clip,
+    { file: 'o', start: 0, length: 2, hasAudio: false, still: true },
+  ]);
+  assert.deepEqual(withStills([clip], null, null, ASSEMBLE_LIMITS), [clip]);
+  assert.match(
+    withStills([{ ...clip, length: 598 }], { file: 'i', seconds: 3 }, null, ASSEMBLE_LIMITS) as string,
+    /tối đa 600 giây/,
+  );
+  // A fade between a picture and a part needs the part to be long enough for it.
+  assert.match(
+    withStills([{ ...clip, length: 0.6 }], { file: 'i', seconds: 3 }, null, ASSEMBLE_LIMITS, 0.5) as string,
+    /Đoạn 1 chỉ dài 0.6 giây/,
+  );
+  if (typeof parts === 'string') throw new Error(parts);
+  const plan = assembleArgs({
+    parts,
+    music: null,
+    clipVolume: 1,
+    width: 1080,
+    height: 1920,
+    fit: 'contain',
+    background: '#000000',
+    quality: 'standard',
+    out: 'out.mp4',
+  });
+  assert.equal(plan.durationSec, 10);
+  // The pictures are read again and again for as long as they show, and have silence as sound.
+  assert.ok(
+    plan.args.join(' ').includes('-loop 1 -framerate 30 -t 3 -i i -ss 2 -t 5 -i v -loop 1 -framerate 30 -t 2 -i o'),
+  );
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(graph.includes('[0:v:0]scale=1080:1920:force_original_aspect_ratio=decrease,pad='));
+  assert.ok(graph.includes('anullsrc=r=48000:cl=stereo,atrim=0:3[a0]'));
+  assert.ok(graph.includes('anullsrc=r=48000:cl=stereo,atrim=0:2[a2]'));
+  assert.ok(graph.includes('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[v][sound]'));
+});
+
+test('assembling: the opening and closing pictures show before and after the parts (FFmpeg)', async (t) => {
+  const { findFfmpeg } = await import('./video');
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('Chưa cài FFmpeg trên máy này');
+  const { HANDLERS } = await import('./jobs');
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, copyFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'maris-stills-test-'));
+  const gray = join(dir, 'gray.mp4');
+  const white = join(dir, 'white.png');
+  const black = join(dir, 'black.jpg');
+  execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=25:d=2',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', gray,
+  ]);
+  execFileSync(ff.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=400x400', '-frames:v', '1', white]);
+  execFileSync(ff.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=200x300', '-frames:v', '1', black]);
+  const V = '00000000-0000-4000-8000-000000000001';
+  const I = '00000000-0000-4000-8000-000000000002';
+  const O = '00000000-0000-4000-8000-000000000003';
+  const files: Record<string, string> = { [V]: gray, [I]: white, [O]: black };
+  const run = async (input: Record<string, unknown>) => {
+    const out = join(dir, `out-${Math.random().toString(36).slice(2)}.mp4`);
+    const fetched: string[] = [];
+    const result = (await HANDLERS['media.assemble']!(input, {
+      signal: new AbortController().signal,
+      timeoutSec: 600,
+      report: () => undefined,
+      downloadTo: async (what: { assetId?: string }, dest: string) => {
+        fetched.push(what.assetId!);
+        copyFileSync(files[what.assetId!]!, dest);
+        return 1;
+      },
+      uploadFile: async (_preset: string, _name: string, file: string) => {
+        copyFileSync(file, out);
+        return { itemId: '00000000-0000-4000-8000-000000000009' };
+      },
+      subtitle: async () => [],
+    } as never)) as { outputs: { width: number; height: number; durationSec: number }[] };
+    return { out, fetched, result };
+  };
+  const middle = (file: string, at: number) =>
+    execFileSync(
+      ff.ffmpeg,
+      ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'crop=20:20,scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'],
+      { encoding: 'buffer' },
+    )[0]!;
+  const length = (file: string) =>
+    Number(execFileSync(ff.ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]).toString());
+
+  // White picture 1.5 s, the gray part 2 s, black picture 1 s; the title is printed on the picture.
+  const made = await run({
+    clips: [{ assetId: V }],
+    preset: 'original',
+    intro: { assetId: I, seconds: 1.5 },
+    outro: { assetId: O, seconds: 1 },
+    texts: [{ text: 'MỞ ĐẦU', when: 'start', position: 'bottom', seconds: 1 }],
+  });
+  assert.deepEqual(made.fetched, [V, I, O]);
+  assert.equal(made.result.outputs[0]!.durationSec, 4.5);
+  assert.deepEqual([made.result.outputs[0]!.width, made.result.outputs[0]!.height], [320, 180]);
+  assert.ok(Math.abs(length(made.out) - 4.5) < 0.15, String(length(made.out)));
+  assert.ok(middle(made.out, 0.7) > 220, 'the opening picture shows first');
+  const part = middle(made.out, 2.5);
+  assert.ok(part > 90 && part < 160, `then the part: ${part}`);
+  assert.ok(middle(made.out, 4.2) < 30, 'the closing picture shows last');
+
+  // With fades, each picture fades into the part beside it.
+  const faded = await run({
+    clips: [{ assetId: V }],
+    preset: 'original',
+    transition: 'fade',
+    intro: { assetId: I, seconds: 1.5 },
+    outro: { assetId: O, seconds: 1 },
+  });
+  assert.equal(faded.result.outputs[0]!.durationSec, 3.5);
+  assert.ok(middle(faded.out, 0.3) > 220 && middle(faded.out, 3.4) < 30);
+});
+
 test('real models: text printed in a video is found in the Media AI container', async (t) => {
   const { mediaAiReady } = await import('./media-ai');
   const { findFfmpeg } = await import('./video');

@@ -456,10 +456,16 @@ export class ContentMediaService {
       if (assetId !== own && !scenes.includes(assetId)) throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }
-    // An assembly (Sprint 61) may read the videos of its parts and its music.
+    // An assembly (Sprint 61) may read the videos of its parts and its music...
     if (job.kind === ASSEMBLE_KIND) {
       const a = job.input as AssembleInput;
-      if (assetId !== a.musicAssetId && !a.clips.some((c) => c.assetId === assetId))
+      // ...and its opening and closing pictures (Sprint 103).
+      const stills = [a.intro?.assetId, a.outro?.assetId];
+      if (
+        assetId !== a.musicAssetId &&
+        !stills.includes(assetId) &&
+        !a.clips.some((c) => c.assetId === assetId)
+      )
         throw notFound();
       return this.content.assetFile(jobCtx(job), assetId);
     }
@@ -732,11 +738,13 @@ export class ContentMediaService {
             ...new Set([
               ...input.clips.map((c) => c.assetId),
               ...(input.musicAssetId ? [input.musicAssetId] : []),
+              ...(input.intro ? [input.intro.assetId] : []),
+              ...(input.outro ? [input.outro.assetId] : []),
               ...(voice?.sources ?? []),
             ]),
           ],
           workerJobId: job.id,
-          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${input.clips.some((c) => c.subtitleId) ? ', có phụ đề' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${input.clips.some((c) => c.subtitleId) ? ', có phụ đề' : ''}${input.intro ? ', có ảnh mở đầu' : ''}${input.outro ? ', có ảnh kết' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
         });
         await tx.insert(contentMediaOutputs).values({
           id: uuidv7(),

@@ -62,6 +62,7 @@ import {
   assembleSpots,
   assembleParts,
   assembledLength,
+  withStills,
   probeSound,
   probeVideo,
   runFfmpeg,
@@ -938,7 +939,15 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         });
       }
       const transitionSec = input.transition === 'fade' ? ASSEMBLE_LIMITS.transitionSec : 0;
-      const parts = assembleParts(input.clips, files, ASSEMBLE_LIMITS, transitionSec);
+      const clipParts = assembleParts(input.clips, files, ASSEMBLE_LIMITS, transitionSec);
+      if (typeof clipParts === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', clipParts);
+      // The opening and closing pictures (Sprint 103), shown still before and after the parts.
+      const stillOf = async (s: { assetId: string; seconds: number } | null, label: string) =>
+        s ? { file: await fetchTo(s.assetId, label), seconds: s.seconds } : null;
+      if (input.intro || input.outro) ctx.report(10, 'Tải ảnh mở đầu và ảnh kết');
+      const intro = await stillOf(input.intro, 'ảnh mở đầu');
+      const outro = await stillOf(input.outro, 'ảnh kết');
+      const parts = withStills(clipParts, intro, outro, ASSEMBLE_LIMITS, transitionSec);
       if (typeof parts === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', parts);
       let music: { file: string; volume: number } | null = null;
       if (input.musicAssetId && input.musicVolume > 0) {
@@ -990,6 +999,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const spots = assembleSpots(parts, input.fit, size.width, size.height, transitionSec);
       const fetchedCues = new Map<string, Cue[]>();
       const partCues: (Cue[] | null)[] = [];
+      if (intro) partCues.push(null);
       for (const [i, c] of input.clips.entries()) {
         if (!c.subtitleId) {
           partCues.push(null);
@@ -1010,6 +1020,7 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         }
         partCues.push(cues);
       }
+      if (outro) partCues.push(null);
       const lines = assembleCues(parts, partCues, spots, transitionSec);
       const out = join(dir, 'assembled.mp4');
       const plan = assembleArgs({
@@ -1037,8 +1048,8 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         );
       ctx.report(
         12,
-        `Dựng ${parts.length} đoạn`,
-        `Video dựng ${size.width}×${size.height}, ${parts.length} đoạn, ${Math.round(plan.durationSec * 10) / 10} giây${music ? ', có nhạc nền' : ''}${voice ? ', có giọng đọc' : ''}`,
+        `Dựng ${clipParts.length} đoạn`,
+        `Video dựng ${size.width}×${size.height}, ${clipParts.length} đoạn${intro ? ', ảnh mở đầu' : ''}${outro ? ', ảnh kết' : ''}, ${Math.round(plan.durationSec * 10) / 10} giây${music ? ', có nhạc nền' : ''}${voice ? ', có giọng đọc' : ''}`,
       );
       try {
         await runFfmpeg(ff.ffmpeg, plan.args, {
@@ -1353,6 +1364,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.text_on_cover',
   'media.assemble.subtitles',
   'media.assemble.text_color',
+  'media.assemble.stills',
 ];
 
 /**

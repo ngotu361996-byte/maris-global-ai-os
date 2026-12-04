@@ -134,6 +134,12 @@ export function AssemblePanel({
   const [open, setOpen] = useState(false);
   const [videos, setVideos] = useState<AssetResponse[]>([]);
   const [audios, setAudios] = useState<AssetResponse[]>([]);
+  /** Pictures of the library, for the opening and closing pictures (Sprint 103). */
+  const [images, setImages] = useState<AssetResponse[]>([]);
+  const [intro, setIntro] = useState('');
+  const [introSec, setIntroSec] = useState<number>(ASSEMBLE_LIMITS.stillSecDefault);
+  const [outro, setOutro] = useState('');
+  const [outroSec, setOutroSec] = useState<number>(ASSEMBLE_LIMITS.stillSecDefault);
   const [voices, setVoices] = useState<ItemResponse[]>([]);
   const [voice, setVoice] = useState('');
   const [voicePct, setVoicePct] = useState(100);
@@ -198,6 +204,9 @@ export function AssemblePanel({
       .catch(onError);
     api<AssetResponse[]>('/content/assets?kind=audio&limit=200')
       .then((a) => setAudios(a.filter(usable)))
+      .catch(onError);
+    api<AssetResponse[]>('/content/assets?kind=image&limit=200')
+      .then((a) => setImages(a.filter(usable)))
       .catch(onError);
     // Voice-overs are audio items of the output library (read aloud or dubbed by AI, or uploaded).
     api<ItemResponse[]>('/content/items?kind=audio&limit=200')
@@ -334,6 +343,8 @@ export function AssemblePanel({
       textOutline,
       title: title.trim() || null,
       transition,
+      intro: intro ? { assetId: intro, seconds: introSec } : null,
+      outro: outro ? { assetId: outro, seconds: outroSec } : null,
       texts: texts
         .filter((t) => t.text.trim())
         .map((t) => ({
@@ -787,6 +798,28 @@ export function AssemblePanel({
                 ))}
               </select>
             </label>
+            <StillPicker
+              label="Ảnh mở đầu (ảnh bìa, trong kho nội dung gốc)"
+              none="Không có ảnh mở đầu"
+              images={images}
+              value={intro}
+              seconds={introSec}
+              onChange={(v, sec) => {
+                setIntro(v);
+                setIntroSec(sec);
+              }}
+            />
+            <StillPicker
+              label="Ảnh kết (khung cuối video, trong kho nội dung gốc)"
+              none="Không có ảnh kết"
+              images={images}
+              value={outro}
+              seconds={outroSec}
+              onChange={(v, sec) => {
+                setOutro(v);
+                setOutroSec(sec);
+              }}
+            />
             <AssembleCovers
               videos={partVideos}
               on={hideText}
@@ -835,6 +868,13 @@ export function AssemblePanel({
                 </label>
               )}
             </div>
+          )}
+          {(intro || outro) && (
+            <p className="text-xs text-muted">
+              Ảnh hiện đứng yên trước đoạn đầu tiên hoặc sau đoạn cuối, vừa khung như các đoạn. Chữ
+              “Mở đầu video” hiện trên ảnh mở đầu, chữ “Cuối video” hiện trên ảnh kết (ví dụ tên sản
+              phẩm, số điện thoại). Giọng đọc và nhạc nền tính từ đầu video, tức là từ ảnh mở đầu.
+            </p>
           )}
           {transition === 'fade' && (
             <p className="text-xs text-muted">
@@ -1094,6 +1134,8 @@ export function AssemblePanel({
                       {a.voiceItemId ? ' · có giọng đọc' : ''}
                       {a.transition === 'fade' ? ' · chuyển cảnh mờ dần' : ''}
                       {a.texts ? ` · ${a.texts} dòng chữ` : ''}
+                      {a.intro ? ' · có ảnh mở đầu' : ''}
+                      {a.outro ? ' · có ảnh kết' : ''}
                     </span>
                     {MOVING.includes(a.status) && !a.cancelRequested && (
                       <button
@@ -1138,5 +1180,56 @@ export function AssemblePanel({
         </form>
       )}
     </Panel>
+  );
+}
+
+/** A picture of the library shown still for a few seconds at one end of the video (Sprint 103). */
+function StillPicker({
+  label,
+  none,
+  images,
+  value,
+  seconds,
+  onChange,
+}: {
+  label: string;
+  none: string;
+  images: AssetResponse[];
+  value: string;
+  seconds: number;
+  onChange: (assetId: string, seconds: number) => void;
+}) {
+  return (
+    <div className="grid gap-1">
+      <label>
+        {label}
+        <select
+          className={`${inputCls} mt-1`}
+          value={value}
+          onChange={(e) => onChange(e.target.value, seconds)}
+        >
+          <option value="">{none}</option>
+          {images.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.title}
+            </option>
+          ))}
+        </select>
+      </label>
+      {value && (
+        <label className="text-sm">
+          Hiện trong {seconds} giây
+          <input
+            type="range"
+            min={ASSEMBLE_LIMITS.stillSecMin}
+            max={ASSEMBLE_LIMITS.stillSecMax}
+            step={0.5}
+            className="mt-1 w-full"
+            value={seconds}
+            onChange={(e) => onChange(value, Number(e.target.value))}
+          />
+        </label>
+      )}
+    </div>
   );
 }

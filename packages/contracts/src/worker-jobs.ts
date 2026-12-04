@@ -213,6 +213,10 @@ export const ASSEMBLE_LIMITS = {
   textsMax: 3,
   textMaxChars: 120,
   textSecMax: 10,
+  /** How long a still picture opens or closes the video (Sprint 103). */
+  stillSecMin: 1,
+  stillSecMax: 10,
+  stillSecDefault: 3,
 } as const;
 /** How one part of an assembled video gives way to the next. */
 export const ASSEMBLE_TRANSITIONS = ['none', 'fade'] as const;
@@ -636,6 +640,22 @@ export const assembleTextSchema = z
   })
   .strict();
 export type AssembleText = z.output<typeof assembleTextSchema>;
+/**
+ * A picture of the library shown still for a few seconds before the first part or after the last
+ * (Sprint 103): a cover to open the video, a closing frame with the call to act. Texts shown at the
+ * start or the end are printed on it.
+ */
+export const assembleStillSchema = z
+  .object({
+    assetId: z.uuid(),
+    seconds: z
+      .number()
+      .min(ASSEMBLE_LIMITS.stillSecMin, `Ảnh hiện ít nhất ${ASSEMBLE_LIMITS.stillSecMin} giây`)
+      .max(ASSEMBLE_LIMITS.stillSecMax, `Ảnh hiện tối đa ${ASSEMBLE_LIMITS.stillSecMax} giây`)
+      .default(ASSEMBLE_LIMITS.stillSecDefault),
+  })
+  .strict();
+export type AssembleStill = z.output<typeof assembleStillSchema>;
 const volume = z.number().min(0).max(1);
 /** How texts on an assembled video look unless asked otherwise: white with a black outline. */
 export const ASSEMBLE_TEXT_COLOR = '#ffffff';
@@ -660,6 +680,9 @@ export const mediaAssembleObject = z
       .default('#000000'),
     /** How a part gives way to the next (Sprint 62). */
     transition: z.enum(ASSEMBLE_TRANSITIONS).default('none'),
+    /** A still picture before the first part, and one after the last (Sprint 103). */
+    intro: assembleStillSchema.nullable().default(null),
+    outro: assembleStillSchema.nullable().default(null),
     /** Texts printed on the result (Sprint 62). */
     texts: z
       .array(assembleTextSchema)
@@ -937,6 +960,7 @@ export const WORKER_FEATURES = [
   'media.assemble.text_on_cover',
   'media.assemble.subtitles',
   'media.assemble.text_color',
+  'media.assemble.stills',
   'media.cover_times',
   'media.cover_erase',
   'media.ai.image.scene',
@@ -961,6 +985,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.text_on_cover': 'đặt chữ lên vùng che của video dựng',
   'media.assemble.subtitles': 'in phụ đề lên video dựng',
   'media.assemble.text_color': 'đổi màu chữ trên video dựng',
+  'media.assemble.stills': 'thêm ảnh mở đầu và ảnh kết cho video dựng',
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.cover_erase': 'xóa chữ cũ và vá nền',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
@@ -1022,6 +1047,8 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
     if (textColoured(i)) need.push('media.assemble.text_color');
+    if ((i.intro && typeof i.intro === 'object') || (i.outro && typeof i.outro === 'object'))
+      need.push('media.assemble.stills');
     if (Array.isArray(i.clips) && i.clips.some((c) => timed((c as Loose | null)?.covers)))
       need.push('media.cover_times');
     if (Array.isArray(i.clips) && i.clips.some((c) => erases((c as Loose | null)?.covers)))
@@ -1077,6 +1104,10 @@ export function jobInputFor(
     if (!capabilities.includes('media.assemble.text_color')) {
       delete out.textColor;
       delete out.textOutline;
+    }
+    if (!capabilities.includes('media.assemble.stills')) {
+      delete out.intro;
+      delete out.outro;
     }
     // An older worker does not know a part's `covers` or `subtitleId` and would refuse the whole
     // job for either.

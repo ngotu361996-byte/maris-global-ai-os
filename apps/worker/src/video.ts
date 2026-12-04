@@ -1439,6 +1439,8 @@ export interface AssemblePart {
   covers?: readonly VideoCover[];
   width?: number;
   height?: number;
+  /** A picture shown still for `length` seconds (Sprint 103), not a video. */
+  still?: boolean;
 }
 
 /**
@@ -1481,6 +1483,36 @@ export function assembleParts(
   if (total > limits.totalMaxSec)
     return `Video dựng dài ${Math.round(total)} giây, tối đa ${limits.totalMaxSec} giây`;
   return parts;
+}
+
+/**
+ * The parts with a still picture before the first and one after the last (Sprint 103), or the
+ * reason they cannot be laid end to end. A picture fades into its neighbour like any part.
+ */
+export function withStills(
+  parts: readonly AssemblePart[],
+  intro: { file: string; seconds: number } | null,
+  outro: { file: string; seconds: number } | null,
+  limits: { totalMaxSec: number },
+  transitionSec = 0,
+): AssemblePart[] | string {
+  const still = (s: { file: string; seconds: number }): AssemblePart => ({
+    file: s.file,
+    start: 0,
+    length: s.seconds,
+    hasAudio: false,
+    still: true,
+  });
+  const all = [...(intro ? [still(intro)] : []), ...parts, ...(outro ? [still(outro)] : [])];
+  if (transitionSec > 0 && all.length > 1) {
+    const short = all.findIndex((p) => !p.still && p.length < transitionSec * 2);
+    if (short >= 0)
+      return `Đoạn ${short + (intro ? 0 : 1)} chỉ dài ${Math.round(all[short]!.length * 10) / 10} giây, cần ít nhất ${transitionSec * 2} giây để làm hiệu ứng chuyển cảnh`;
+  }
+  const total = assembledLength(all, transitionSec);
+  if (total > limits.totalMaxSec)
+    return `Video dựng dài ${Math.round(total)} giây, tối đa ${limits.totalMaxSec} giây`;
+  return all;
 }
 
 /** How long the parts are together: each fade between two parts shows both at once. */
@@ -1846,7 +1878,15 @@ export function assembleArgs(o: {
 }): { args: string[]; durationSec: number } {
   const { width: W, height: H } = o;
   const args = ['-hide_banner', '-nostdin', '-y', '-v', 'error'];
-  for (const p of o.parts) args.push('-ss', String(p.start), '-t', String(p.length), '-i', p.file);
+  for (const p of o.parts)
+    args.push(
+      // A still picture is read over and over at the video's rate for as long as it shows.
+      ...(p.still
+        ? ['-loop', '1', '-framerate', String(ASSEMBLE_FPS), '-t', String(p.length)]
+        : ['-ss', String(p.start), '-t', String(p.length)]),
+      '-i',
+      p.file,
+    );
   if (o.music) args.push('-stream_loop', '-1', '-i', o.music.file);
   if (o.voice) args.push('-i', o.voice.file);
   const frame =

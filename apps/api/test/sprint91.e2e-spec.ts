@@ -39,6 +39,13 @@ const S64 = [
 const BAND = { x: 10, y: 80, w: 80, h: 12, mode: 'color', color: '#101010' } as const;
 const BLUR = { x: 0, y: 0, w: 30, h: 10, mode: 'blur', color: '#000000' } as const;
 
+/** A job as a worker from before Sprint 103 sees it: without the opening and closing pictures. */
+const withoutStills = <T extends { intro?: unknown; outro?: unknown }>({
+  intro: _intro,
+  outro: _outro,
+  ...rest
+}: T) => rest;
+
 describe('Sprint 91: areas to hide in the parts of an assembly', () => {
   it('hides nothing unless asked, and takes only areas inside the picture', () => {
     expect(assembleVideoSchema.parse({ clips: [{ assetId: NONE }] }).clips[0]!.covers).toEqual([]);
@@ -75,7 +82,7 @@ describe('Sprint 91: areas to hide in the parts of an assembly', () => {
         'media.assemble.subtitles',
         'media.assemble.text_color',
       ]),
-    ).toEqual(hiding);
+    ).toEqual(withoutStills(hiding));
   });
 });
 

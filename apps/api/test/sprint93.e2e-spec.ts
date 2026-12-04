@@ -40,6 +40,13 @@ const S92 = [
 ];
 const BAND = { x: 10, y: 80, w: 80, h: 12, mode: 'color', color: '#101010' } as const;
 
+/** A job as a worker from before Sprint 103 sees it: without the opening and closing pictures. */
+const withoutStills = <T extends { intro?: unknown; outro?: unknown }>({
+  intro: _intro,
+  outro: _outro,
+  ...rest
+}: T) => rest;
+
 describe('Sprint 93: the subtitles of the parts of an assembly', () => {
   it('prints none unless asked, and asks for a newer worker when a part has them', () => {
     const plain = {
@@ -70,7 +77,7 @@ describe('Sprint 93: the subtitles of the parts of an assembly', () => {
         'media.assemble.subtitles',
         'media.assemble.text_color',
       ]),
-    ).toEqual(subbed);
+    ).toEqual(withoutStills(subbed));
   });
 });
 

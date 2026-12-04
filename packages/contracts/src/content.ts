@@ -9,6 +9,7 @@ import {
   SUBTITLE_NEEDS_COVER,
   subtitleHasItsCover,
   workerJobInputSchemas,
+  type AssembleStill,
   type AssembleTransition,
   type ImagePreset,
   type VideoCover,
@@ -959,6 +960,9 @@ export interface AssemblyResponse {
   transition: AssembleTransition;
   /** How many texts are printed on it. */
   texts: number;
+  /** The still pictures before the first part and after the last (Sprint 103). */
+  intro: AssembleStill | null;
+  outro: AssembleStill | null;
   /** Why a waiting assembly is not taken: no Worker here knows what it asks for yet. */
   waitingNote: string | null;
   /** The video made, once the worker has sent it. */

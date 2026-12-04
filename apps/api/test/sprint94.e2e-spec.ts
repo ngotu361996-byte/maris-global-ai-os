@@ -43,6 +43,13 @@ const TEXT = { text: 'Mua ngay', when: 'end', position: 'bottom', seconds: 3 } a
 const NOTE =
   'Worker cần cập nhật để đổi màu chữ trên video dựng. Trên máy đó: cập nhật MARIS (git pull, pnpm install, pnpm build) rồi chạy lại Worker.';
 
+/** A job as a worker from before Sprint 103 sees it: without the opening and closing pictures. */
+const withoutStills = <T extends { intro?: unknown; outro?: unknown }>({
+  intro: _intro,
+  outro: _outro,
+  ...rest
+}: T) => rest;
+
 describe('Sprint 94: the colour of the text on an assembled video', () => {
   const made = (more: Record<string, unknown>) => ({
     ...assembleVideoSchema.parse({ clips: [{ assetId: NONE }], ...more }),
@@ -95,7 +102,7 @@ describe('Sprint 94: the colour of the text on an assembled video', () => {
     expect(old).toMatchObject({ texts: [TEXT] });
     const yellow = made({ texts: [TEXT], textColor: '#ffd400' });
     expect(jobInputFor('media.assemble', yellow, [...S93, 'media.assemble.text_color'])).toEqual(
-      yellow,
+      withoutStills(yellow),
     );
   });
 });
