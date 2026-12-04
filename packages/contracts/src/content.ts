@@ -638,6 +638,11 @@ export interface TextSearchResponse {
   finishedAt: string | null;
   /** Areas to cover, strongest first; null until the search is done. */
   covers: VideoCover[] | null;
+  /**
+   * What the AI read in each of `covers`, in the same order, '' where it read nothing (Sprint 97):
+   * a worker without the reader reads nothing.
+   */
+  texts: string[] | null;
 }
 export interface TextSearchesResponse {
   /** The latest search of this video, if any. */

@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 96, che chữ cũ đúng lúc chữ hiện)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 97, phụ đề gọn trong dải che, AI đọc chữ cũ)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -260,6 +260,17 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 97 – Phụ đề gọn trong dải che, AI đọc chữ cũ (Giai đoạn 15)
+
+- Từ phản hồi của chủ hệ thống ngày 2026-12-03 sau Sprint 96 ("đã hiện thị đúng sau mấy giây nhưng không đẹp"): phụ đề phải bố trí vừa khung dải che, phần nhận diện chỉ che chỗ cần thiết, thêm AI để đo chữ chính xác. Chủ hệ thống chọn "Cả hai" (AI đọc chữ chạy trên máy và AI OpenAI xem lại), nói rõ "không tự nới dải che", "thu chữ lại hơn" và "tính câu chữ để bố trí cho đẹp". Một bản thử nới dải che cho vừa chữ đã bị bỏ theo ý đó
+- Worker (`fitToBand`): chữ luôn nằm trọn trong dải che, chừa lề (90% bề ngang, 70% bề cao chia cho số dòng), thu nhỏ tới mức cần thiết thay vì giữ cỡ tối thiểu 45% rồi tràn ra ngoài như Sprint 95. Dải không bao giờ bị nới
+- Ngắt dòng theo câu chữ (`wrapRows`, `rowsCost`): thử mọi cách chia 1 đến 4 dòng, chọn cách có dòng dài nhất ngắn nhất, ưu tiên ngắt sau dấu câu hoặc trước từ mở đầu cụm ("trong", "các", "và", "để"…), tránh tách từ hai tiếng như "hướng dẫn", tránh để một từ đứng riêng một dòng, các dòng dài gần bằng nhau
+- Media AI (`run.py find_text`): thêm AI đọc chữ PP-OCRv4 (mô hình nhận dạng lấy từ cùng gói `rapidocr.whl` đã tải, không tải thêm). Mỗi vùng được đọc từng dòng ở tối đa 4 khung hình có chữ; vùng không đọc được ít nhất 2 chữ cái với độ chắc từ 0,5 thì bỏ (máy tìm chữ đôi khi nhầm hàng rào, hoa văn là chữ). Kết quả có thêm `text`, `sure`. **Cần chạy lại `pnpm worker media-ai setup`** vì `run.py` đổi
+- API: kết quả tìm chữ (`TextSearchResponse`) có thêm `texts`, chữ AI đọc được ở từng vùng (`textsFromTextAreas`, cùng thứ tự với `covers`). Web: dòng "AI tìm thấy N vùng có chữ" ghi thêm "AI đọc được (gần đúng, có thể thiếu dấu): «…»"
+- Không migration, không thêm đường dẫn API, không thêm tính năng Worker (Worker cũ trả kết quả không có chữ đọc được, vẫn dùng như trước). **Worker phải cập nhật, cài lại Media AI rồi chạy lại**
+- Kiểm thử: `apps/api/test/sprint97.e2e-spec.ts` (4 bài); bài Worker cho `fitToBand` nay kiểm chữ nằm trong dải và cách ngắt dòng; selftest Media AI có thêm mô hình đọc chữ giả (giải mã CTC, đọc từng dòng, bỏ vùng không có chữ). Đã thử với mô hình thật trên khung hình có chữ tiếng Việt: đọc đúng "SALE 50%", "Chu y nhin, chiec phao nay" (độ chắc 0,98 đến 1,0), mỗi lần tìm thêm khoảng 1 giây
+- Giới hạn: mô hình đọc chữ là bản tiếng Trung và tiếng Anh, nên đọc tiếng Việt mất dấu; chỉ dùng để biết vùng có chữ thật, chưa dùng nội dung để quyết định che. **Sprint sau (đã hứa):** AI OpenAI xem ảnh các vùng và chữ đã đọc để chọn vùng nào cần che (ví dụ giữ chữ in trên sản phẩm)
 
 ## Sprint 96 – Che chữ cũ đúng lúc chữ hiện (Giai đoạn 15)
 

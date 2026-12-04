@@ -184,13 +184,21 @@ def transcribe(audio, language, model_dir=None):
 # Text detection (Sprint 55): the detector of PP-OCRv4, read from the wheel of rapidocr-onnxruntime.
 TEXT_WHEEL = "rapidocr.whl"
 TEXT_MODEL = "rapidocr_onnxruntime/models/ch_PP-OCRv4_det_infer.onnx"
+# Text recognition (Sprint 97): the reader of PP-OCRv4 from the same wheel, which knows its letters.
+TEXT_READER = "rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx"
+TEXT_READ_HEIGHT = 48
+TEXT_READ_MAX_WIDTH = 960
+TEXT_READ_FRAMES = 4
+# A place is kept as text when a reading has this many letters at least, read this surely.
+TEXT_READ_LETTERS = 2
+TEXT_READ_SURE = 0.5
 TEXT_MAX_SIDE = 960
 TEXT_MAX_FRAMES = 48
 TEXT_AREAS_MAX = 4
 TEXT_CELL = 8
 
 
-def text_session(model=None):
+def text_session(model=None, name=TEXT_MODEL):
     import zipfile
 
     import onnxruntime as ort
@@ -201,7 +209,7 @@ def text_session(model=None):
         if not os.path.isfile(path):
             raise Refused("thiếu mô hình tìm chữ: chạy maris-worker media-ai setup")
         with zipfile.ZipFile(path) as z:
-            model = z.read(TEXT_MODEL)
+            model = z.read(name)
     opts = ort.SessionOptions()
     threads = int(os.environ.get("MARIS_THREADS", "0") or 0)
     if threads > 0:
@@ -306,8 +314,100 @@ def text_areas(heat, share, shots=None):
     return out
 
 
-def find_text(raw, width, height, model=None):
-    """Where text is printed in the frames of a video: the same place in several frames."""
+class TextReader:
+    """Reads the letters of a picture of one line or block of text (PP-OCRv4 recognition)."""
+
+    def __init__(self, model=None):
+        self.s = text_session(model, TEXT_READER)
+        self.name = self.s.get_inputs()[0].name
+        letters = self.s.get_modelmeta().custom_metadata_map.get("character", "")
+        # Index 0 is the blank of CTC, the dictionary follows, and the last one is a space.
+        self.letters = [""] + letters.splitlines() + [" "]
+
+    def read(self, crop):
+        """(text, sureness 0..1) of an RGB crop, rows of text read as one line."""
+        h, w = crop.shape[:2]
+        if h < 4 or w < 4:
+            return "", 0.0
+        to_w = int(min(TEXT_READ_MAX_WIDTH, max(TEXT_READ_HEIGHT, round(w * TEXT_READ_HEIGHT / h))))
+        from PIL import Image
+
+        img = Image.fromarray(crop).resize((to_w, TEXT_READ_HEIGHT), Image.BILINEAR)
+        x = ((np.asarray(img)[:, :, ::-1].astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)[None]
+        prob = self.s.run(None, {self.name: x})[0][0]
+        best = prob.argmax(axis=1)
+        text, sure, last = [], [], 0
+        for i, k in enumerate(best):
+            if k != 0 and k != last:
+                text.append(self.letters[k] if k < len(self.letters) else "")
+                sure.append(float(prob[i, k]))
+            last = k
+        return "".join(text).strip(), (sum(sure) / len(sure) if sure else 0.0)
+
+
+def text_rows(mask):
+    """(top, bottom) of each row of text in a detector mask: the runs of lines with text marked."""
+    on = mask.any(axis=1)
+    rows, start = [], None
+    for y, v in enumerate(list(on) + [False]):
+        if v and start is None:
+            start = y
+        elif not v and start is not None:
+            if y - start >= 2:
+                rows.append((start, y))
+            start = None
+    return rows
+
+
+def read_place(frame, mask, reader):
+    """(text, sureness) of one area of a frame, read row by row: the reader reads one line at once."""
+    h = frame.shape[0]
+    rows = text_rows(mask) or [(0, h)]
+    texts, sure = [], []
+    for top, bottom in rows:
+        # The detector marks the core of a line: the letters reach about 0.8 of its height further.
+        grow = int(0.8 * (bottom - top)) + 1
+        text, s = reader.read(np.ascontiguousarray(frame[max(0, top - grow) : min(h, bottom + grow)]))
+        if text:
+            texts.append(text)
+            sure.append(s)
+    return " ".join(texts), (min(sure) if sure else 0.0)
+
+
+def read_areas(frames, areas, reader, shots=None):
+    """Reads each area in a few of the frames it shows in; areas nothing could be read in are dropped.
+
+    The detector also marks things that only look like letters (a fence, a pattern, leaves): the
+    reader finds no letters there, or none it is sure of (Sprint 97).
+    """
+    count, height, width = frames.shape[:3]
+    kept = []
+    for a in areas:
+        x1, y1 = int(a["x"] / 100 * width), int(a["y"] / 100 * height)
+        x2, y2 = int(round((a["x"] + a["w"]) / 100 * width)), int(round((a["y"] + a["h"]) / 100 * height))
+        first, last = a.get("first", 0), a.get("last", count - 1)
+        picks = sorted(set(np.linspace(first, last, min(TEXT_READ_FRAMES, last - first + 1)).round().astype(int)))
+        best = ("", 0.0)
+        for i in picks:
+            if shots is None:
+                text, sure = reader.read(np.ascontiguousarray(frames[i, y1:y2, x1:x2]))
+            else:
+                text, sure = read_place(frames[i, y1:y2, x1:x2], shots[i, y1:y2, x1:x2], reader)
+            letters = sum(ch.isalnum() for ch in text)
+            if letters >= TEXT_READ_LETTERS and sure >= TEXT_READ_SURE and (len(text), sure) > (len(best[0]), best[1]):
+                best = (text, sure)
+        if best[0]:
+            kept.append({**a, "text": best[0][:80], "sure": round(best[1], 2)})
+    return kept
+
+
+def find_text(raw, width, height, model=None, reader=None):
+    """Where text is printed in the frames of a video: the same place in several frames.
+
+    With the reader, each area also says what it reads, and places with no letters are dropped.
+    `reader` is the reader's model (bytes); without a model for the detector either, both are read
+    from the wheel. A stand-in detector with no reader only finds places (the self-test).
+    """
     if not (32 <= width <= TEXT_MAX_SIDE and 32 <= height <= TEXT_MAX_SIDE) or width % 32 or height % 32:
         raise Refused(f"cỡ khung hình không hợp lệ: {width}x{height}")
     size = width * height * 3
@@ -328,7 +428,10 @@ def find_text(raw, width, height, model=None):
     # Printed text stays in place: in two frames at least, and in a seventh of them (a picture that
     # moves gives the detector a false word here and there, in a frame or two).
     share = max(min(2, count) / count, 1 / 7)
-    return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
+    areas = text_areas(heat, share - 1e-6, shots)
+    if model is None or reader is not None:
+        areas = read_areas(frames, areas, TextReader(reader), shots)
+    return {"frames": count, "areas": areas}
 
 
 def selftest():
@@ -435,6 +538,35 @@ def selftest():
     frames[4:8, 128:144, 16:80] = 255
     timed = sorted(find_text(frames.tobytes(), 96, 160, det)["areas"], key=lambda a: a["y"])
     assert [(a["first"], a["last"]) for a in timed] == [(1, 2), (4, 7)], f"find_text times {timed}"
+    # The reader's stand-in reads "ab" surely in whatever it is shown (blank a a blank b), and knows
+    # its letters from the model's own list, as the real one does.
+    probs = np.full((1, 5, 4), 0.01, dtype=np.float32)
+    for t, k in enumerate((0, 1, 1, 0, 2)):
+        probs[0, t, k] = 0.97
+    g = helper.make_graph(
+        [helper.make_node("Constant", [], ["p"], value=helper.make_tensor("v", TensorProto.FLOAT, [1, 5, 4], probs.ravel()))],
+        "rec",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 48, "w"])],
+        [helper.make_tensor_value_info("p", TensorProto.FLOAT, [1, 5, 4])],
+    )
+    rec = helper.make_model(g, opset_imports=[helper.make_opsetid("", 18)])
+    helper.set_model_props(rec, {"character": "a\nb"})
+    reader = TextReader(rec.SerializeToString())
+    text, sure = reader.read(np.zeros((16, 64, 3), dtype=np.uint8))
+    assert text == "ab" and sure > 0.9, f"reader {text} {sure}"
+    read = find_text(frames.tobytes(), 96, 160, det, rec.SerializeToString())["areas"]
+    assert [a["text"] for a in read] == ["ab", "ab"] and all(a["sure"] > 0.9 for a in read), f"read {read}"
+    # Two rows of an area are read one by one, and a place with no letters is dropped.
+    mask = np.zeros((40, 64), dtype=bool)
+    mask[4:10, :] = mask[24:30, :] = True
+    assert text_rows(mask) == [(4, 10), (24, 30)], "text rows"
+    assert read_place(np.zeros((40, 64, 3), dtype=np.uint8), mask, reader)[0] == "ab ab", "two rows"
+
+    class Blank:
+        def read(self, crop):
+            return ("川", 0.39) if crop.mean() > 0 else ("", 0.0)
+
+    assert read_areas(frames, timed, Blank(), None) == [], "no letters"
     for bad in ((b"", 96, 64), (frames.tobytes(), 100, 64), (frames.tobytes()[:-1], 96, 64)):
         try:
             find_text(*bad, det)

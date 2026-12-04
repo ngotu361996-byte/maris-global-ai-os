@@ -67,6 +67,8 @@ export function CoverPicker({
   const [search, setSearch] = useState<TextSearchResponse | null>(null);
   const [searchers, setSearchers] = useState<number | null>(null);
   const [found, setFound] = useState<number | null>(null);
+  // What the AI read in each area it found (Sprint 97), to show what it is about to cover.
+  const [read, setRead] = useState<string[]>([]);
   const searching = search?.status === 'queued' || search?.status === 'running';
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export function CoverPicker({
           setSearch(r.search);
           if (r.search.status === 'completed' && r.search.covers) {
             setFound(r.search.covers.length);
+            setRead((r.search.texts ?? []).filter(Boolean));
             if (r.search.covers.length > 0) {
               onChange(r.search.covers);
               setOpen(true);
@@ -100,6 +103,7 @@ export function CoverPicker({
 
   const findText = async () => {
     setFound(null);
+    setRead([]);
     try {
       setSearch(
         await api<TextSearchResponse>(`/content/assets/${asset.id}/find-text`, {
@@ -195,6 +199,8 @@ export function CoverPicker({
             AI tìm thấy {found} vùng có chữ và đã chọn sẵn bên dưới, mỗi vùng phủ bằng màu nền quanh
             chữ. Hãy xem lại trên hình: bỏ vùng không cần che (ví dụ chữ in trên sản phẩm), đổi màu
             hoặc đổi sang Làm mờ, hoặc vẽ thêm vùng AI bỏ sót.
+            {read.length > 0 &&
+              ` AI đọc được (gần đúng, có thể thiếu dấu): ${read.map((t) => `«${t}»`).join(', ')}.`}
           </p>
         ) : (
           <p className="text-muted">AI không thấy chữ in sẵn nào trong video này.</p>
