@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import {
-  cleanSceneRuns,
+  easyScenes,
+  sceneRuns,
   sceneTextLevel,
   TEXT_LEVEL_LABEL,
   type AssetResponse,
@@ -49,32 +50,41 @@ export function ScenePicker({
   onError,
   hint = 'Ô “Cắt từ” và “Đến” bên dưới tự điền theo.',
   clearSignal = 0,
-  onPickMany,
+  reload = 0,
+  onSelect,
 }: {
+  /** Changing this number reads the scenes again, e.g. after the page asked for them (Sprint 106). */
+  reload?: number;
   asset: AssetResponse;
   /**
-   * Adds several parts at once (Sprint 105): every run of scenes that are clean or easy to
-   * clean. Without it there is no such button.
+   * Ticking scenes one by one (Sprint 106): each click turns one scene on or off, and this gets
+   * the parts the ticked scenes make, a run of scenes next to each other being one part. With it
+   * there is also a button that ticks every scene that is clean or easy to clean (Sprint 105).
+   * Without it a click picks one stretch of scenes, given to `onPick`.
    */
-  onPickMany?: (cuts: { start: number; end: number | null }[]) => void;
+  onSelect?: (cuts: { start: number; end: number | null }[]) => void;
   /** What a click on scenes does on the page that shows them. */
   hint?: string;
   /** Changing this number forgets the scenes clicked, e.g. once they have been used. */
   clearSignal?: number;
   /** The part to keep, in seconds; `end` null runs to the end of the video. */
-  onPick: (cut: { start: number; end: number | null } | null) => void;
+  onPick?: (cut: { start: number; end: number | null } | null) => void;
   onError?: (e: unknown) => void;
 }) {
   const [analysis, setAnalysis] = useState<VideoAnalysisResponse | null>(null);
   const [workers, setWorkers] = useState<number | null>(null);
   const [sheetUrl, setSheetUrl] = useState<string | null>(null);
   const [chosen, setChosen] = useState<{ from: number; to: number } | null>(null);
+  /** The scenes ticked when several can be (Sprint 106). */
+  const [ticked, setTicked] = useState<number[]>([]);
+  const multi = !!onSelect;
   const [describing, setDescribing] = useState(false);
   const running = analysis?.status === 'queued' || analysis?.status === 'running';
   const path = `/content/assets/${asset.id}/analyze`;
 
   useEffect(() => {
     setChosen(null);
+    setTicked([]);
     api<VideoAnalysesResponse>(path)
       .then((r) => {
         setAnalysis(r.analysis);
@@ -82,6 +92,13 @@ export function ScenePicker({
       })
       .catch(() => setWorkers(null));
   }, [path]);
+
+  useEffect(() => {
+    if (!reload) return;
+    api<VideoAnalysesResponse>(path)
+      .then((r) => setAnalysis(r.analysis))
+      .catch(() => undefined);
+  }, [reload, path]);
 
   useEffect(() => {
     if (!running) return;
@@ -93,7 +110,10 @@ export function ScenePicker({
     return () => clearInterval(timer);
   }, [running, path]);
 
-  useEffect(() => setChosen(null), [clearSignal]);
+  useEffect(() => {
+    setChosen(null);
+    setTicked([]);
+  }, [clearSignal]);
 
   // When old text shows, from the latest search for it (Sprint 105): scenes are marked clean,
   // easy or hard to clean.
@@ -124,9 +144,16 @@ export function ScenePicker({
     };
   }, [sheetItem]);
 
-  const start = async () => {
+  /** Forgets the scenes clicked, and tells the page. */
+  const forget = () => {
     setChosen(null);
-    onPick(null);
+    setTicked([]);
+    onPick?.(null);
+    onSelect?.([]);
+  };
+
+  const start = async () => {
+    forget();
     try {
       setAnalysis(await api<VideoAnalysisResponse>(path, { method: 'POST', body: '{}' }));
     } catch (e) {
@@ -151,15 +178,24 @@ export function ScenePicker({
   const scenes = analysis?.scenes ?? null;
   const levels =
     scenes && spans?.spans ? scenes.map((sc) => sceneTextLevel(sc, spans.spans!)) : null;
-  const runs = scenes && levels ? cleanSceneRuns(scenes, levels) : [];
+  const easy = levels ? easyScenes(levels) : [];
   const notes = analysis?.notes ?? null;
   const sheet = analysis?.sheet ?? null;
+  const tick = (next: number[]) => {
+    if (!scenes) return;
+    setTicked(next);
+    onSelect?.(sceneRuns(scenes, next));
+  };
   const click = (i: number) => {
     if (!scenes) return;
+    if (multi) {
+      tick(ticked.includes(i) ? ticked.filter((x) => x !== i) : [...ticked, i]);
+      return;
+    }
     const next = pickScenes(chosen, i);
     setChosen(next);
     const last = next.to === scenes.length - 1;
-    onPick({ start: scenes[next.from]!.start, end: last ? null : scenes[next.to]!.end });
+    onPick?.({ start: scenes[next.from]!.start, end: last ? null : scenes[next.to]!.end });
   };
 
   return (
@@ -184,15 +220,8 @@ export function ScenePicker({
             Chưa có máy Worker nào đang bật nhận việc này (cần FFmpeg và bản Worker mới).
           </span>
         ) : null}
-        {chosen ? (
-          <button
-            type="button"
-            className={btnGhostCls}
-            onClick={() => {
-              setChosen(null);
-              onPick(null);
-            }}
-          >
+        {chosen || ticked.length > 0 ? (
+          <button type="button" className={btnGhostCls} onClick={forget}>
             Bỏ chọn cảnh
           </button>
         ) : null}
@@ -210,8 +239,10 @@ export function ScenePicker({
       {scenes ? (
         <>
           <p className="mt-2 text-xs text-muted">
-            {scenes.length} cảnh. Bấm một cảnh để giữ riêng cảnh đó; bấm thêm một cảnh khác để giữ
-            từ cảnh này đến cảnh kia. {hint}
+            {multi
+              ? `${scenes.length} cảnh, đã tích ${ticked.length}. Bấm từng cảnh để tích hoặc bỏ tích, không cần liền nhau; các cảnh liền nhau được tích gộp thành một đoạn.`
+              : `${scenes.length} cảnh. Bấm một cảnh để giữ riêng cảnh đó; bấm thêm một cảnh khác để giữ từ cảnh này đến cảnh kia.`}{' '}
+            {hint}
           </p>
           {levels ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -220,16 +251,9 @@ export function ScenePicker({
                 {levels.filter((l) => l === 'easy').length} cảnh dễ che (nền trơn, xóa sạch),{' '}
                 {levels.filter((l) => l === 'hard').length} cảnh khó che (chữ đè lên tay, sản phẩm).
               </span>
-              {onPickMany && runs.length > 0 ? (
-                <button
-                  type="button"
-                  className={btnGhostCls}
-                  onClick={() => {
-                    setChosen(null);
-                    onPickMany(runs);
-                  }}
-                >
-                  + Chỉ lấy cảnh sạch và dễ che ({runs.length} đoạn)
+              {multi && easy.length > 0 ? (
+                <button type="button" className={btnGhostCls} onClick={() => tick(easy)}>
+                  Tích các cảnh sạch và dễ che ({easy.length} cảnh)
                 </button>
               ) : null}
             </div>
@@ -240,7 +264,9 @@ export function ScenePicker({
           ) : null}
           <div className="mt-2 flex flex-wrap gap-2">
             {scenes.map((s, i) => {
-              const on = !!chosen && i >= chosen.from && i <= chosen.to;
+              const on = multi
+                ? ticked.includes(i)
+                : !!chosen && i >= chosen.from && i <= chosen.to;
               const col = sheet ? i % sheet.cols : 0;
               const row = sheet ? Math.floor(i / sheet.cols) : 0;
               return (
@@ -267,7 +293,7 @@ export function ScenePicker({
                     }}
                   />
                   <span className="mt-1 block">
-                    Cảnh {i + 1} · {clock(s.start)}–{clock(s.end)}
+                    {multi ? (on ? '☑ ' : '☐ ') : ''}Cảnh {i + 1} · {clock(s.start)}–{clock(s.end)}
                   </span>
                   <span className="block text-muted">
                     {Math.round((s.end - s.start) * 10) / 10} giây

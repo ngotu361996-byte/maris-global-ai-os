@@ -271,6 +271,18 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 106 – Tích nhiều cảnh, nhiều video nguồn khi dựng (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-04 13:46, có ảnh phần chọn cảnh): "không tích chọn nhiều cảnh được. Với muốn thêm nhiều video nguồn vào cùng chỗ tách cảnh này được không?". Trước đây bấm cảnh thứ hai là chọn cả dãy từ cảnh này đến cảnh kia, và chỉ xem được cảnh của một video
+- Dựng video, phần "Thêm đoạn bằng cách chọn cảnh": mỗi lần bấm một cảnh là tích hoặc bỏ tích riêng cảnh đó (☑/☐), không cần liền nhau; các cảnh liền nhau được tích gộp thành một đoạn (`sceneRuns` trong contracts)
+- Chủ hệ thống (13:53): "lúc chia cảnh cũng có mục tích chọn chia cảnh từ nhiều video". Danh sách video của kho có ô tích; mỗi video được tích có phần cảnh riêng, xếp dưới video trước, có nút "Bỏ video này". Nút "Chia cảnh các video đã tích (N video)" gửi chia cảnh cho mọi video chưa có cảnh và chưa đang chia (video đã có cảnh giữ nguyên), mỗi video một việc như trước. Một nút "+ Thêm các cảnh đã chọn (N đoạn)" thêm mọi đoạn đã tích, theo thứ tự video rồi thời gian, tối đa 12 đoạn một video dựng (quá thì báo số đoạn không thêm được)
+- Nút của Sprint 105 thành "Tích các cảnh sạch và dễ che (N cảnh)": tích sẵn các cảnh đó để người dùng bỏ bớt hoặc tích thêm trước khi thêm
+- "AI đề xuất bản dựng" vẫn làm từ một video; khi có nhiều video thì chọn video ở ô "AI đề xuất từ video"
+- Chủ hệ thống (13:58): "phần phụ đề và che chữ cũng gần đó, xem sắp xếp lại các mục trong kho nội dung của tôi khoa học chút". Khung dựng video chia thành 7 bước đánh số theo thứ tự làm: 1. Chọn cảnh từ các video nguồn, 2. Các đoạn sẽ nối, 3. Che chữ cũ và phụ đề (ngay dưới các đoạn), 4. Chữ trên video, 5. Ảnh mở đầu, ảnh kết và chuyển cảnh, 6. Âm thanh, 7. Khung hình, chất lượng và tên video; biến thể và nút Dựng ở cuối. Trang Kho nội dung: khung Chi tiết của nội dung đang chọn chuyển lên ngay dưới danh sách, rồi mới tới Dựng video và AI Đạo diễn sáng tạo
+- Phần cắt video đơn (Xử lý video) giữ cách chọn cũ: một cảnh, hoặc từ cảnh này đến cảnh kia
+- Chỉ đổi Web và contracts: không migration, không thêm đường dẫn, không cần cập nhật Worker
+- Kiểm thử: `apps/api/test/sprint106.e2e-spec.ts` (5 bài)
+
 ## Sprint 105 – AI chấm cảnh sạch, dễ che, khó che (Giai đoạn 15)
 
 - Chủ hệ thống (2026-12-04 12:48): "vẫn chưa được, có thể dùng AI tính lấy cảnh sạch và dễ che không". Video của chủ hệ thống có phụ đề suốt video, có lúc chữ nằm trên nền tối trơn, có lúc đè lên tay

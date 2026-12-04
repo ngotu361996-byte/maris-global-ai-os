@@ -34,6 +34,8 @@ import {
   type AssemblyResponse,
   type AssetResponse,
   type ItemResponse,
+  type VideoAnalysesResponse,
+  type VideoAnalysisResponse,
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
@@ -45,6 +47,9 @@ import { AssembleSubtitles, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
+/** A part of a source video that ticked scenes make, in seconds; `end` null runs to the end. */
+type SceneCut = { start: number; end: number | null };
+
 export interface PartRow {
   key: number;
   assetId: string;
@@ -145,10 +150,18 @@ export function AssemblePanel({
   const [voicePct, setVoicePct] = useState(100);
   const [voiceStart, setVoiceStart] = useState('');
   const [duck, setDuck] = useState(true);
-  /** The video whose scenes are shown, and the scenes clicked in it (Sprint 64). */
-  const [sceneAsset, setSceneAsset] = useState('');
-  const [sceneCut, setSceneCut] = useState<{ start: number; end: number | null } | null>(null);
+  /**
+   * The videos whose scenes are shown (Sprint 64; several since Sprint 106), the parts the scenes
+   * ticked in each make, and the video AI proposes an assembly from.
+   */
+  const [sceneAssets, setSceneAssets] = useState<string[]>([]);
+  const [sceneCuts, setSceneCuts] = useState<Record<string, SceneCut[]>>({});
   const [sceneClear, setSceneClear] = useState(0);
+  const [draftAsset, setDraftAsset] = useState('');
+  /** Splitting the ticked videos into scenes all at once (Sprint 106). */
+  const [splitting, setSplitting] = useState(false);
+  const [splitNote, setSplitNote] = useState<string | null>(null);
+  const [sceneReload, setSceneReload] = useState(0);
   // An assembly proposed by AI from the described scenes (Sprint 67).
   const [draftGoal, setDraftGoal] = useState('');
   const [draftSec, setDraftSec] = useState<number>(ASSEMBLY_DRAFT.secDefault);
@@ -182,8 +195,8 @@ export function AssemblePanel({
   const plan = useToolHint<HTMLDivElement>(hint, ['vid.assemble', 'vid.variants'], (h) => {
     setOpen(true);
     if (hintAssetId) {
-      setSceneAsset(hintAssetId);
-      setSceneCut(null);
+      setSceneAssets((cur) => (cur.includes(hintAssetId) ? cur : [...cur, hintAssetId]));
+      setDraftAsset(hintAssetId);
     }
     setDraftGoal(h.note.slice(0, ASSEMBLY_DRAFT.goalMax));
   });
@@ -271,7 +284,7 @@ export function AssemblePanel({
       ]);
       setNext((n) => n + r.clips.length + r.texts.length);
       if (r.title && !title.trim()) setTitle(r.title);
-      setSceneCut(null);
+      setSceneCuts({});
       setSceneClear((n) => n + 1);
       setDraftNote(
         `AI đề xuất ${r.clips.length} đoạn (cảnh ${r.clips.map((c) => c.scene).join(', ')}), dài khoảng ${r.totalSec} giây.${
@@ -415,7 +428,73 @@ export function AssemblePanel({
 
   const online = data?.workers.filter((w) => w.online) ?? [];
   const canAddSelected = !!selected && selected.kind === 'video' && usable(selected);
-  const sceneVideo = videos.find((v) => v.id === sceneAsset) ?? null;
+  const sceneVideos = sceneAssets.flatMap((id) => videos.filter((v) => v.id === id));
+  const draftVideo = sceneVideos.find((v) => v.id === draftAsset) ?? sceneVideos[0] ?? null;
+  /** Every part the ticked scenes make, video by video in the order they were added. */
+  const tickedCuts = sceneVideos.flatMap((v) =>
+    (sceneCuts[v.id] ?? []).map((cut) => ({ assetId: v.id, cut })),
+  );
+  const room = Math.max(0, ASSEMBLE_LIMITS.clipsMax - rows.length);
+  const addTicked = () => {
+    const taken = tickedCuts.slice(0, room);
+    if (taken.length === 0) return;
+    setProblem(
+      taken.length < tickedCuts.length
+        ? `Chỉ thêm được ${taken.length} trong ${tickedCuts.length} đoạn vì một video dựng có tối đa ${ASSEMBLE_LIMITS.clipsMax} đoạn.`
+        : null,
+    );
+    setRows((cur) => [
+      ...cur,
+      ...taken.map(({ assetId, cut }, i) => ({
+        key: next + i,
+        assetId,
+        start: cut.start > 0 ? clock(cut.start) : '',
+        end: cut.end !== null ? clock(cut.end) : '',
+      })),
+    ]);
+    setNext((n) => n + taken.length);
+    // The ticks are used: the next ticks start a new choice.
+    setSceneCuts({});
+    setSceneClear((n) => n + 1);
+  };
+  /** Asks for the scenes of every ticked video that has none yet and is not being split. */
+  const splitAll = async () => {
+    setSplitting(true);
+    setSplitNote(null);
+    let asked = 0;
+    let done = 0;
+    try {
+      for (const v of sceneVideos) {
+        const path = `/content/assets/${v.id}/analyze`;
+        const { analysis } = await api<VideoAnalysesResponse>(path);
+        const busyNow = analysis?.status === 'queued' || analysis?.status === 'running';
+        if (analysis?.scenes || busyNow) {
+          done += 1;
+          continue;
+        }
+        await api<VideoAnalysisResponse>(path, { method: 'POST', body: '{}' });
+        asked += 1;
+      }
+      setSplitNote(
+        asked > 0
+          ? `Đã gửi chia cảnh ${asked} video${done ? `; ${done} video đã có cảnh hoặc đang chia nên giữ nguyên` : ''}. Các cảnh hiện ra dưới từng video khi xong.`
+          : 'Các video đã tích đều đã có cảnh hoặc đang chia.',
+      );
+    } catch (e) {
+      onError(e);
+    } finally {
+      setSceneReload((n) => n + 1);
+      setSplitting(false);
+    }
+  };
+  const tickSceneVideo = (id: string, on: boolean) => {
+    if (on) setSceneAssets((cur) => (cur.includes(id) ? cur : [...cur, id]));
+    else dropSceneVideo(id);
+  };
+  const dropSceneVideo = (id: string) => {
+    setSceneAssets((cur) => cur.filter((x) => x !== id));
+    setSceneCuts((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id)));
+  };
 
   return (
     <Panel title="Dựng video từ nhiều đoạn">
@@ -443,177 +522,113 @@ export function AssemblePanel({
               MARIS (git pull, pnpm install, pnpm build) rồi chạy lại Worker trên máy có FFmpeg.
             </p>
           )}
-          <p className="text-xs text-muted">
-            Các đoạn được nối theo thứ tự từ trên xuống. Để trống “Từ” là lấy từ đầu video, để trống
-            “Đến” là lấy tới hết. Tối đa {ASSEMBLE_LIMITS.clipsMax} đoạn, tổng dài không quá{' '}
-            {ASSEMBLE_LIMITS.totalMaxSec / 60} phút.
-          </p>
-          {rows.length > 0 && (
-            <ol className="grid gap-2">
-              {rows.map((r, i) => (
-                <li
-                  key={r.key}
-                  className="flex flex-wrap items-center gap-2 rounded border border-line p-2"
-                >
-                  <span className="w-14 text-xs text-muted">Đoạn {i + 1}</span>
-                  <select
-                    aria-label={`Video của đoạn ${i + 1}`}
-                    className={`${inputCls} !w-auto min-w-40 max-w-xs flex-1`}
-                    value={r.assetId}
-                    onChange={(e) => change(r.key, { assetId: e.target.value })}
-                  >
-                    <option value="">Chọn video…</option>
-                    {videos.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.title}
-                      </option>
-                    ))}
-                  </select>
-                  <label className="flex items-center gap-1">
-                    Từ
-                    <input
-                      className={`${inputCls} !w-20`}
-                      placeholder="0:00"
-                      value={r.start}
-                      onChange={(e) => change(r.key, { start: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex items-center gap-1">
-                    Đến
-                    <input
-                      className={`${inputCls} !w-20`}
-                      placeholder="hết"
-                      value={r.end}
-                      onChange={(e) => change(r.key, { end: e.target.value })}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className={`${btnGhostCls} px-2 py-0.5 text-xs`}
-                    onClick={() => move(i, -1)}
-                    disabled={i === 0}
-                    aria-label={`Đưa đoạn ${i + 1} lên`}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className={`${btnGhostCls} px-2 py-0.5 text-xs`}
-                    onClick={() => move(i, 1)}
-                    disabled={i === rows.length - 1}
-                    aria-label={`Đưa đoạn ${i + 1} xuống`}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    className={`${btnGhostCls} px-2 py-0.5 text-xs`}
-                    onClick={() => setRows((cur) => cur.filter((x) => x.key !== r.key))}
-                  >
-                    Bỏ
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={btnGhostCls}
-              onClick={() => add('')}
-              disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
+          <AssembleStep n={1} title="Chọn cảnh từ các video nguồn">
+            <p className="text-xs text-muted">
+              Tích một hay nhiều video nguồn để xem và chia cảnh cùng lúc:
+            </p>
+            <div
+              role="group"
+              aria-label="Video nguồn để chia cảnh"
+              className="grid max-h-40 gap-1 overflow-y-auto rounded border border-line p-2 sm:grid-cols-2"
             >
-              + Thêm đoạn
-            </button>
-            {canAddSelected && (
-              <button
-                type="button"
-                className={`${btnGhostCls} max-w-full truncate`}
-                onClick={() => add(selected.id)}
-                disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
-              >
-                + Thêm video đang mở: {selected.title}
-              </button>
-            )}
-          </div>
-          <fieldset className="grid gap-2 rounded border border-line p-2">
-            <legend className="px-1">Thêm đoạn bằng cách chọn cảnh</legend>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Video để chọn cảnh"
-                className={`${inputCls} !w-auto min-w-40 max-w-xs flex-1`}
-                value={sceneAsset}
-                onChange={(e) => {
-                  setSceneAsset(e.target.value);
-                  setSceneCut(null);
-                }}
-              >
-                <option value="">Chọn video để xem các cảnh…</option>
-                {videos.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title}
-                  </option>
-                ))}
-              </select>
-              {sceneVideo && (
+              {videos.length === 0 ? (
+                <span className="text-xs text-muted">Kho chưa có video nào.</span>
+              ) : (
+                videos.map((v) => (
+                  <label key={v.id} className="flex min-w-0 items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={sceneAssets.includes(v.id)}
+                      onChange={(e) => tickSceneVideo(v.id, e.target.checked)}
+                    />
+                    <span className="truncate">{v.title}</span>
+                  </label>
+                ))
+              )}
+            </div>
+            {sceneVideos.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   className={btnGhostCls}
-                  disabled={!sceneCut || rows.length >= ASSEMBLE_LIMITS.clipsMax}
-                  onClick={() => {
-                    if (!sceneCut) return;
-                    add(sceneVideo.id, sceneCut);
-                    // The next click starts a new choice instead of stretching this one.
-                    setSceneCut(null);
-                    setSceneClear((n) => n + 1);
-                  }}
+                  disabled={splitting}
+                  onClick={() => void splitAll()}
                 >
-                  {sceneCut
-                    ? `+ Thêm thành đoạn ${rows.length + 1}: ${clock(sceneCut.start)} đến ${sceneCut.end === null ? 'hết' : clock(sceneCut.end)}`
-                    : '+ Thêm cảnh đã chọn thành đoạn'}
+                  {splitting
+                    ? 'Đang gửi chia cảnh…'
+                    : `Chia cảnh các video đã tích (${sceneVideos.length} video)`}
                 </button>
-              )}
-            </div>
-            {sceneVideo ? (
-              <ScenePicker
-                key={sceneVideo.id}
-                asset={sceneVideo}
-                onPick={setSceneCut}
-                onPickMany={(cuts) => {
-                  // Every run of clean or easy scenes becomes a part, as many as there is room for.
-                  const room = ASSEMBLE_LIMITS.clipsMax - rows.length;
-                  const taken = cuts.slice(0, Math.max(0, room));
-                  setProblem(null);
-                  setRows((cur) => [
-                    ...cur,
-                    ...taken.map((cut, i) => ({
-                      key: next + i,
-                      assetId: sceneVideo.id,
-                      start: cut.start > 0 ? clock(cut.start) : '',
-                      end: cut.end !== null ? clock(cut.end) : '',
-                    })),
-                  ]);
-                  setNext((n) => n + taken.length);
-                  setSceneCut(null);
-                  setSceneClear((n) => n + 1);
-                }}
-                clearSignal={sceneClear}
-                onError={onError}
-                hint="Rồi bấm nút “Thêm thành đoạn” ở trên; làm lại để thêm đoạn khác. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."
-              />
-            ) : (
-              <p className="text-xs text-muted">
-                Không cần gõ thời điểm: chọn một video, bấm “Chia cảnh” nếu video chưa được chia,
-                rồi bấm vào cảnh muốn lấy.
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={tickedCuts.length === 0 || room === 0}
+                  onClick={addTicked}
+                >
+                  {tickedCuts.length > 0
+                    ? `+ Thêm các cảnh đã chọn (${tickedCuts.length} đoạn)`
+                    : '+ Thêm các cảnh đã chọn'}
+                </button>
+              </div>
+            )}
+            {splitNote && (
+              <p role="status" className="text-xs text-muted">
+                {splitNote}
               </p>
             )}
-            {sceneVideo && (
+            {sceneVideos.length > 0 ? (
+              sceneVideos.map((v, n) => (
+                <div key={v.id} className="grid gap-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="min-w-0 truncate font-medium">
+                      Video {n + 1}: {v.title}
+                    </span>
+                    <button
+                      type="button"
+                      className={btnGhostCls}
+                      onClick={() => dropSceneVideo(v.id)}
+                    >
+                      Bỏ video này
+                    </button>
+                  </div>
+                  <ScenePicker
+                    asset={v}
+                    onSelect={(cuts) => setSceneCuts((cur) => ({ ...cur, [v.id]: cuts }))}
+                    clearSignal={sceneClear}
+                    reload={sceneReload}
+                    onError={onError}
+                    hint="Tích cảnh ở một hay nhiều video, rồi bấm “Thêm các cảnh đã chọn” ở trên. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted">
+                Không cần gõ thời điểm: tích các video ở trên, bấm “Chia cảnh các video đã tích” nếu
+                video chưa được chia, rồi tích các cảnh muốn lấy.
+              </p>
+            )}
+            {draftVideo && (
               <div className="grid gap-2 border-t border-line pt-2">
                 <p className="text-xs text-muted">
                   Hoặc để AI chọn cảnh, xếp thứ tự và viết chữ giúp (cần bấm “AI mô tả các cảnh”
                   trước). AI chỉ điền vào biểu mẫu; anh/chị xem lại rồi mới dựng.
                 </p>
                 <div className="flex flex-wrap items-end gap-2">
+                  {sceneVideos.length > 1 && (
+                    <label className="min-w-40">
+                      <span className="mb-1 block text-xs">AI đề xuất từ video</span>
+                      <select
+                        className={inputCls}
+                        value={draftVideo.id}
+                        onChange={(e) => setDraftAsset(e.target.value)}
+                      >
+                        {sceneVideos.map((v, n) => (
+                          <option key={v.id} value={v.id}>
+                            Video {n + 1}: {v.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="min-w-40 flex-1">
                     <span className="mb-1 block text-xs">Mục tiêu của video (có thể bỏ trống)</span>
                     <input
@@ -646,7 +661,7 @@ export function AssemblePanel({
                     type="button"
                     className={btnGhostCls}
                     disabled={drafting}
-                    onClick={() => void draft(sceneVideo.id)}
+                    onClick={() => void draft(draftVideo.id)}
                   >
                     {drafting ? 'AI đang đề xuất…' : 'AI đề xuất bản dựng'}
                   </button>
@@ -663,248 +678,127 @@ export function AssemblePanel({
                 )}
               </div>
             )}
-          </fieldset>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label>
-              Khung hình
-              <select
-                className={`${inputCls} mt-1`}
-                value={preset}
-                onChange={(e) => setPreset(e.target.value as VideoPreset)}
-              >
-                {VIDEO_PRESETS.map((p) => (
-                  <option key={p} value={p}>
-                    {p === 'original'
-                      ? 'Theo khung của đoạn đầu tiên'
-                      : `${IMAGE_PRESET_INFO[p].label} (${IMAGE_PRESET_INFO[p].hint})`}
-                  </option>
+          </AssembleStep>
+          <AssembleStep n={2} title="Các đoạn sẽ nối thành video">
+            <p className="text-xs text-muted">
+              Các đoạn được nối theo thứ tự từ trên xuống. Để trống “Từ” là lấy từ đầu video, để
+              trống “Đến” là lấy tới hết. Tối đa {ASSEMBLE_LIMITS.clipsMax} đoạn, tổng dài không quá{' '}
+              {ASSEMBLE_LIMITS.totalMaxSec / 60} phút.
+            </p>
+            {rows.length > 0 && (
+              <ol className="grid gap-2">
+                {rows.map((r, i) => (
+                  <li
+                    key={r.key}
+                    className="flex flex-wrap items-center gap-2 rounded border border-line p-2"
+                  >
+                    <span className="w-14 text-xs text-muted">Đoạn {i + 1}</span>
+                    <select
+                      aria-label={`Video của đoạn ${i + 1}`}
+                      className={`${inputCls} !w-auto min-w-40 max-w-xs flex-1`}
+                      value={r.assetId}
+                      onChange={(e) => change(r.key, { assetId: e.target.value })}
+                    >
+                      <option value="">Chọn video…</option>
+                      {videos.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.title}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="flex items-center gap-1">
+                      Từ
+                      <input
+                        className={`${inputCls} !w-20`}
+                        placeholder="0:00"
+                        value={r.start}
+                        onChange={(e) => change(r.key, { start: e.target.value })}
+                      />
+                    </label>
+                    <label className="flex items-center gap-1">
+                      Đến
+                      <input
+                        className={`${inputCls} !w-20`}
+                        placeholder="hết"
+                        value={r.end}
+                        onChange={(e) => change(r.key, { end: e.target.value })}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className={`${btnGhostCls} px-2 py-0.5 text-xs`}
+                      onClick={() => move(i, -1)}
+                      disabled={i === 0}
+                      aria-label={`Đưa đoạn ${i + 1} lên`}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={`${btnGhostCls} px-2 py-0.5 text-xs`}
+                      onClick={() => move(i, 1)}
+                      disabled={i === rows.length - 1}
+                      aria-label={`Đưa đoạn ${i + 1} xuống`}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      className={`${btnGhostCls} px-2 py-0.5 text-xs`}
+                      onClick={() => setRows((cur) => cur.filter((x) => x.key !== r.key))}
+                    >
+                      Bỏ
+                    </button>
+                  </li>
                 ))}
-              </select>
-            </label>
-            <label>
-              Khi đoạn khác khung
-              <select
-                className={`${inputCls} mt-1`}
-                value={fit}
-                onChange={(e) => setFit(e.target.value as (typeof IMAGE_FITS)[number])}
-              >
-                {IMAGE_FITS.map((f) => (
-                  <option key={f} value={f}>
-                    {IMAGE_FIT_LABEL[f].replace(/ảnh/g, 'hình')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Nhạc nền (tệp âm thanh hoặc video trong kho này)
-              <select
-                className={`${inputCls} mt-1`}
-                value={music}
-                onChange={(e) => setMusic(e.target.value)}
-              >
-                <option value="">Không dùng nhạc nền</option>
-                {audios.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.title}
-                  </option>
-                ))}
-                {videos.length > 0 && (
-                  <optgroup label="Lấy tiếng của một video">
-                    {videos.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.title}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
-            <label>
-              Chất lượng
-              <select
-                className={`${inputCls} mt-1`}
-                value={quality}
-                onChange={(e) => setQuality(e.target.value as (typeof VIDEO_QUALITIES)[number])}
-              >
-                {VIDEO_QUALITIES.map((q) => (
-                  <option key={q} value={q}>
-                    {VIDEO_QUALITY_LABEL[q]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Tiếng gốc của các đoạn: {clipPct === 0 ? 'tắt' : `${clipPct}%`}
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                className="mt-1 w-full"
-                value={clipPct}
-                onChange={(e) => setClipPct(Number(e.target.value))}
-              />
-            </label>
-            {music && (
-              <label>
-                Âm lượng nhạc nền: {musicPct}%
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  className="mt-1 w-full"
-                  value={musicPct}
-                  onChange={(e) => setMusicPct(Number(e.target.value))}
-                />
-              </label>
+              </ol>
             )}
-            <label>
-              Giọng đọc (mục âm thanh trong kho thành phẩm)
-              <select
-                className={`${inputCls} mt-1`}
-                value={voice}
-                onChange={(e) => setVoice(e.target.value)}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={btnGhostCls}
+                onClick={() => add('')}
+                disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
               >
-                <option value="">Không lồng giọng đọc</option>
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {voice && (
-              <label>
-                Âm lượng giọng đọc: {voicePct}%
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  step={5}
-                  className="mt-1 w-full"
-                  value={voicePct}
-                  onChange={(e) => setVoicePct(Number(e.target.value))}
-                />
-              </label>
-            )}
-            {voice && (
-              <label>
-                Giọng đọc bắt đầu ở (giây hoặc phút:giây)
-                <input
-                  className={`${inputCls} mt-1`}
-                  placeholder="0:00 (đầu video)"
-                  value={voiceStart}
-                  onChange={(e) => {
-                    setProblem(null);
-                    setVoiceStart(e.target.value);
-                  }}
-                />
-              </label>
-            )}
-            <label>
-              Chuyển cảnh giữa các đoạn
-              <select
-                className={`${inputCls} mt-1`}
-                value={transition}
-                onChange={(e) => setTransition(e.target.value as AssembleTransition)}
-              >
-                {ASSEMBLE_TRANSITIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {ASSEMBLE_TRANSITION_LABEL[t]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <StillPicker
-              label="Ảnh mở đầu (ảnh bìa, trong kho nội dung gốc)"
-              none="Không có ảnh mở đầu"
-              images={images}
-              value={intro}
-              seconds={introSec}
-              onChange={(v, sec) => {
-                setIntro(v);
-                setIntroSec(sec);
-              }}
-            />
-            <StillPicker
-              label="Ảnh kết (khung cuối video, trong kho nội dung gốc)"
-              none="Không có ảnh kết"
-              images={images}
-              value={outro}
-              seconds={outroSec}
-              onChange={(v, sec) => {
-                setOutro(v);
-                setOutroSec(sec);
-              }}
-            />
-            <AssembleCovers
-              videos={partVideos}
-              on={hideText}
-              onToggle={setHideText}
-              band={band}
-              onBand={setBand}
-              onCovers={(c) => {
-                setCoversBy(c);
-                // What was wrong may have been a search that is done now.
-                setProblem(null);
-              }}
-              onError={onError}
-            />
-            <AssembleSubtitles
-              videos={partVideos}
-              language={subLanguage}
-              onLanguage={setSubLanguage}
-              onSubtitles={setSubtitlesBy}
-              hidesText={hideText}
-            />
-            <label className="sm:col-span-2">
-              Tên video mới (để trống thì đặt theo đoạn đầu tiên)
-              <input
-                className={`${inputCls} mt-1`}
-                maxLength={160}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </label>
-          </div>
-          {voice && (
-            <div className="grid gap-1 text-xs text-muted">
-              <p>
-                Giọng đọc phát từ đầu video, hoặc từ thời điểm ghi ở ô “Giọng đọc bắt đầu ở”, và bị
-                cắt ở chỗ video kết thúc. Muốn chỉ nghe giọng đọc thì kéo “Tiếng gốc của các đoạn”
-                về 0.
-              </p>
-              {music && (
-                <label className="flex items-center gap-2 text-sm text-inherit">
-                  <input
-                    type="checkbox"
-                    checked={duck}
-                    onChange={(e) => setDuck(e.target.checked)}
-                  />
-                  Nhạc nền tự nhỏ lại khi có giọng đọc
-                </label>
+                + Thêm đoạn
+              </button>
+              {canAddSelected && (
+                <button
+                  type="button"
+                  className={`${btnGhostCls} max-w-full truncate`}
+                  onClick={() => add(selected.id)}
+                  disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
+                >
+                  + Thêm video đang mở: {selected.title}
+                </button>
               )}
             </div>
-          )}
-          {(intro || outro) && (
-            <p className="text-xs text-muted">
-              Ảnh hiện đứng yên trước đoạn đầu tiên hoặc sau đoạn cuối, vừa khung như các đoạn. Chữ
-              “Mở đầu video” hiện trên ảnh mở đầu, chữ “Cuối video” hiện trên ảnh kết (ví dụ tên sản
-              phẩm, số điện thoại). Giọng đọc và nhạc nền tính từ đầu video, tức là từ ảnh mở đầu.
-            </p>
-          )}
-          {transition === 'fade' && (
-            <p className="text-xs text-muted">
-              Mỗi chỗ nối mờ dần trong {ASSEMBLE_LIMITS.transitionSec} giây (hai đoạn chồng lên
-              nhau), nên mỗi đoạn cần dài ít nhất {ASSEMBLE_LIMITS.transitionSec * 2} giây và video
-              ngắn đi một chút.
-            </p>
-          )}
-          <fieldset className="grid gap-2">
-            <legend className="mb-1">
-              Chữ trên video (tiêu đề mở đầu, lời kêu gọi cuối video)
-            </legend>
+          </AssembleStep>
+          <AssembleStep n={3} title="Che chữ cũ và phụ đề">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AssembleCovers
+                videos={partVideos}
+                on={hideText}
+                onToggle={setHideText}
+                band={band}
+                onBand={setBand}
+                onCovers={(c) => {
+                  setCoversBy(c);
+                  // What was wrong may have been a search that is done now.
+                  setProblem(null);
+                }}
+                onError={onError}
+              />
+              <AssembleSubtitles
+                videos={partVideos}
+                language={subLanguage}
+                onLanguage={setSubLanguage}
+                onSubtitles={setSubtitlesBy}
+                hidesText={hideText}
+              />
+            </div>
+          </AssembleStep>
+          <AssembleStep n={4} title="Chữ trên video (tiêu đề mở đầu, lời kêu gọi cuối video)">
             {texts.map((t, i) => {
               const set = (patch: Partial<TextRow>) =>
                 setTexts((cur) => cur.map((x) => (x.key === t.key ? { ...x, ...patch } : x)));
@@ -1028,13 +922,241 @@ export function AssemblePanel({
                   : 'Muốn chữ nằm trên vùng che thì đánh dấu “Che chữ cũ trong các đoạn” ở trên. Chưa đánh dấu thì chữ này nằm phía dưới.'}
               </p>
             )}
-          </fieldset>
-          {music && (
-            <p className="text-xs text-muted">
-              Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
-              sử dụng.
-            </p>
-          )}
+          </AssembleStep>
+          <AssembleStep n={5} title="Ảnh mở đầu, ảnh kết và chuyển cảnh">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <StillPicker
+                label="Ảnh mở đầu (ảnh bìa, trong kho nội dung gốc)"
+                none="Không có ảnh mở đầu"
+                images={images}
+                value={intro}
+                seconds={introSec}
+                onChange={(v, sec) => {
+                  setIntro(v);
+                  setIntroSec(sec);
+                }}
+              />
+              <StillPicker
+                label="Ảnh kết (khung cuối video, trong kho nội dung gốc)"
+                none="Không có ảnh kết"
+                images={images}
+                value={outro}
+                seconds={outroSec}
+                onChange={(v, sec) => {
+                  setOutro(v);
+                  setOutroSec(sec);
+                }}
+              />
+              <label>
+                Chuyển cảnh giữa các đoạn
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={transition}
+                  onChange={(e) => setTransition(e.target.value as AssembleTransition)}
+                >
+                  {ASSEMBLE_TRANSITIONS.map((t) => (
+                    <option key={t} value={t}>
+                      {ASSEMBLE_TRANSITION_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {(intro || outro) && (
+              <p className="text-xs text-muted">
+                Ảnh hiện đứng yên trước đoạn đầu tiên hoặc sau đoạn cuối, vừa khung như các đoạn.
+                Chữ “Mở đầu video” hiện trên ảnh mở đầu, chữ “Cuối video” hiện trên ảnh kết (ví dụ
+                tên sản phẩm, số điện thoại). Giọng đọc và nhạc nền tính từ đầu video, tức là từ ảnh
+                mở đầu.
+              </p>
+            )}
+            {transition === 'fade' && (
+              <p className="text-xs text-muted">
+                Mỗi chỗ nối mờ dần trong {ASSEMBLE_LIMITS.transitionSec} giây (hai đoạn chồng lên
+                nhau), nên mỗi đoạn cần dài ít nhất {ASSEMBLE_LIMITS.transitionSec * 2} giây và
+                video ngắn đi một chút.
+              </p>
+            )}
+          </AssembleStep>
+          <AssembleStep n={6} title="Âm thanh: tiếng gốc, nhạc nền, giọng đọc">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>
+                Tiếng gốc của các đoạn: {clipPct === 0 ? 'tắt' : `${clipPct}%`}
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  className="mt-1 w-full"
+                  value={clipPct}
+                  onChange={(e) => setClipPct(Number(e.target.value))}
+                />
+              </label>
+              <label>
+                Nhạc nền (tệp âm thanh hoặc video trong kho này)
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={music}
+                  onChange={(e) => setMusic(e.target.value)}
+                >
+                  <option value="">Không dùng nhạc nền</option>
+                  {audios.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+                  {videos.length > 0 && (
+                    <optgroup label="Lấy tiếng của một video">
+                      {videos.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
+              {music && (
+                <label>
+                  Âm lượng nhạc nền: {musicPct}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    className="mt-1 w-full"
+                    value={musicPct}
+                    onChange={(e) => setMusicPct(Number(e.target.value))}
+                  />
+                </label>
+              )}
+              <label>
+                Giọng đọc (mục âm thanh trong kho thành phẩm)
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={voice}
+                  onChange={(e) => setVoice(e.target.value)}
+                >
+                  <option value="">Không lồng giọng đọc</option>
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {voice && (
+                <label>
+                  Âm lượng giọng đọc: {voicePct}%
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    className="mt-1 w-full"
+                    value={voicePct}
+                    onChange={(e) => setVoicePct(Number(e.target.value))}
+                  />
+                </label>
+              )}
+              {voice && (
+                <label>
+                  Giọng đọc bắt đầu ở (giây hoặc phút:giây)
+                  <input
+                    className={`${inputCls} mt-1`}
+                    placeholder="0:00 (đầu video)"
+                    value={voiceStart}
+                    onChange={(e) => {
+                      setProblem(null);
+                      setVoiceStart(e.target.value);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {voice && (
+              <div className="grid gap-1 text-xs text-muted">
+                <p>
+                  Giọng đọc phát từ đầu video, hoặc từ thời điểm ghi ở ô “Giọng đọc bắt đầu ở”, và
+                  bị cắt ở chỗ video kết thúc. Muốn chỉ nghe giọng đọc thì kéo “Tiếng gốc của các
+                  đoạn” về 0.
+                </p>
+                {music && (
+                  <label className="flex items-center gap-2 text-sm text-inherit">
+                    <input
+                      type="checkbox"
+                      checked={duck}
+                      onChange={(e) => setDuck(e.target.checked)}
+                    />
+                    Nhạc nền tự nhỏ lại khi có giọng đọc
+                  </label>
+                )}
+              </div>
+            )}
+            {music && (
+              <p className="text-xs text-muted">
+                Nhạc ngắn hơn video thì tự lặp lại và nhỏ dần ở cuối. Chỉ dùng nhạc anh/chị có quyền
+                sử dụng.
+              </p>
+            )}
+          </AssembleStep>
+          <AssembleStep n={7} title="Khung hình, chất lượng và tên video">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>
+                Khung hình
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={preset}
+                  onChange={(e) => setPreset(e.target.value as VideoPreset)}
+                >
+                  {VIDEO_PRESETS.map((p) => (
+                    <option key={p} value={p}>
+                      {p === 'original'
+                        ? 'Theo khung của đoạn đầu tiên'
+                        : `${IMAGE_PRESET_INFO[p].label} (${IMAGE_PRESET_INFO[p].hint})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Khi đoạn khác khung
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={fit}
+                  onChange={(e) => setFit(e.target.value as (typeof IMAGE_FITS)[number])}
+                >
+                  {IMAGE_FITS.map((f) => (
+                    <option key={f} value={f}>
+                      {IMAGE_FIT_LABEL[f].replace(/ảnh/g, 'hình')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Chất lượng
+                <select
+                  className={`${inputCls} mt-1`}
+                  value={quality}
+                  onChange={(e) => setQuality(e.target.value as (typeof VIDEO_QUALITIES)[number])}
+                >
+                  {VIDEO_QUALITIES.map((q) => (
+                    <option key={q} value={q}>
+                      {VIDEO_QUALITY_LABEL[q]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="sm:col-span-2">
+                Tên video mới (để trống thì đặt theo đoạn đầu tiên)
+                <input
+                  className={`${inputCls} mt-1`}
+                  maxLength={160}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </label>
+            </div>
+          </AssembleStep>
           <fieldset className="grid gap-2 rounded border border-line p-2">
             <legend className="px-1">Làm nhiều biến thể để thử quảng cáo</legend>
             {!varOpen ? (
@@ -1202,6 +1324,26 @@ export function AssemblePanel({
 }
 
 /** A picture of the library shown still for a few seconds at one end of the video (Sprint 103). */
+/** One numbered step of the assembly form (Sprint 106): the steps go in the order work is done. */
+function AssembleStep({
+  n,
+  title,
+  children,
+}: {
+  n: number;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="grid gap-2 rounded border border-line p-3">
+      <h3 className="font-medium">
+        {n}. {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
 function StillPicker({
   label,
   none,

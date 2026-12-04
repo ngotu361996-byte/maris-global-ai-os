@@ -560,33 +560,6 @@ export default function ContentSourcePage() {
             )}
           </Panel>
 
-          <CreativeBrief
-            folderId={folder}
-            onOpen={(a, step) => {
-              setSelected(a);
-              // The frame of the tool fills in what it can and comes into view by itself.
-              setHint({
-                tool: step.tool,
-                label: step.label,
-                note: step.note,
-                seconds: step.seconds,
-                at: Date.now(),
-              });
-            }}
-            onError={fail}
-          />
-
-          <AssemblePanel
-            selected={selected}
-            hint={hint}
-            hintAssetId={selected?.id}
-            onDone={(m) => {
-              setError(null);
-              setOk(m);
-            }}
-            onError={fail}
-          />
-
           <div id="asset-detail" />
           {selected && (
             <Panel title={`Chi tiết: ${selected.title}`}>
@@ -847,6 +820,33 @@ export default function ContentSourcePage() {
               </form>
             </Panel>
           )}
+
+          <CreativeBrief
+            folderId={folder}
+            onOpen={(a, step) => {
+              setSelected(a);
+              // The frame of the tool fills in what it can and comes into view by itself.
+              setHint({
+                tool: step.tool,
+                label: step.label,
+                note: step.note,
+                seconds: step.seconds,
+                at: Date.now(),
+              });
+            }}
+            onError={fail}
+          />
+
+          <AssemblePanel
+            selected={selected}
+            hint={hint}
+            hintAssetId={selected?.id}
+            onDone={(m) => {
+              setError(null);
+              setOk(m);
+            }}
+            onError={fail}
+          />
         </div>
       </div>
     </Shell>
