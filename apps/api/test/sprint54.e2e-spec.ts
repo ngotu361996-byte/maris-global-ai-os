@@ -89,7 +89,7 @@ describe('Sprint 54 (e2e): a video job covers areas of the source picture', () =
     await bad([{ x: 60, y: 0, w: 50, h: 10 }]);
     await bad([{ x: 0, y: 95, w: 100, h: 10 }]);
     await bad([{ ...band, w: 0 }]);
-    await bad([{ ...band, mode: 'erase' }]);
+    await bad([{ ...band, mode: 'paint' }]);
     await bad([{ ...band, mode: 'color', color: 'red' }]);
     await bad([{ ...band, note: 'x' }]);
     await bad([band, band, band, band, band]);

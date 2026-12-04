@@ -98,6 +98,7 @@ import {
   outputSize,
   textFrameArgs,
   subtitlesOnCover,
+  surroundBusy,
   surroundColor,
   textFrameSize,
   videoArgs,
@@ -1177,12 +1178,14 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
           ...found,
           areas: found.areas.map((a) => {
             const color = surroundColor(frames, size, count, a);
+            // How plain the picture around it is, for the cleanest way to hide it (Sprint 102).
+            const busy = surroundBusy(frames, size, count, a);
             // When the text shows, in seconds (Sprint 96): Media AI says in which frames.
             const when =
               a.first !== undefined && a.last !== undefined
                 ? textAreaSeconds(a.first, a.last, count, probe.durationSec)
                 : {};
-            return { ...a, ...(color ? { color } : {}), ...when };
+            return { ...a, ...(color ? { color } : {}), ...(busy !== null ? { busy } : {}), ...when };
           }),
         };
         ctx.report(100, `Tìm thấy ${result.areas.length} vùng có chữ`);
@@ -1338,6 +1341,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.reframe',
   'media.video.music',
   'media.cover_times',
+  'media.cover_erase',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [

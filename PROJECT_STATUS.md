@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 101, AI viết chú thích cho TikTok và YouTube, tìm cả chữ hiện ngắn)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 102, xóa chữ cũ và vá nền)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -270,6 +270,16 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 102 – Xóa chữ cũ, vá nền; AI chọn cách che sạch nhất (Giai đoạn 15)
+
+- Chủ hệ thống thử bản sửa tìm tiêu đề trên máy (2026-12-04 11:34, có ảnh: thấy 2 dải, có tiêu đề "犀瓦力DC水滴轮" che lúc 0:00–0:00.2) và nói "được rồi nhưng không đẹp". Chủ hệ thống chọn "Cả hai" (xóa chữ, vá nền và chữ chuyển động; chia 2 sprint), dặn "thêm tính năng đi để yên dải màu" và "AI đề xuất cách làm sạch nhất". Thêm yêu cầu thay ảnh bìa và phần cuối video (Sprint 103); chữ có hiệu ứng, chuyển động để Sprint 104
+- Cách che mới `erase` ("Xóa chữ, vá nền", `VIDEO_COVER_MODES`): bộ lọc `delogo` của FFmpeg lấp vùng chữ từ các điểm ảnh quanh mép; vùng nới thêm 0,6 lần bề cao (ít nhất 4 điểm ảnh) để mép là hình chứ không phải viền hay vầng sáng của chữ. Dải màu và làm mờ vẫn giữ nguyên. Dải màu, làm mờ được vẽ trước, xóa chữ làm sau, để vùng xóa lấy mép từ dải bên cạnh. Tính năng Worker `media.cover_erase`: việc có vùng xóa chữ chỉ giao cho Worker đã cập nhật
+- AI chọn cách sạch nhất: khi tìm chữ, Worker đo độ lẫn của nền quanh từng vùng trong lúc chữ hiện (`surroundBusy`, độ lệch chuẩn độ sáng, 0 là nền trơn). Nền trơn (không quá `COVER_ERASE_BUSY_MAX` = 45) thì xóa chữ, vá nền; nền nhiều chi tiết (bàn tay, sản phẩm) thì dải màu giống nền như trước, vì vá nền ở đó để lại vệt. Ngưỡng đo trên video gốc của chủ hệ thống: dòng phụ đề dưới (38) vá sạch, tiêu đề đè lên bàn tay (72) để lại vệt
+- Web: Dựng video, "Cách che" có 4 lựa chọn: "Theo AI (cách sạch nhất cho từng vùng)" (mặc định), "Xóa chữ, vá nền", "Dải màu giống nền quanh chữ cũ", "Dải một màu tự chọn"; mỗi dải ghi AI chọn cách nào. Xử lý video: mỗi vùng có thêm cách "Xóa chữ, vá nền"
+- Kết quả tìm chữ trước bản này không có độ lẫn của nền nên vẫn là dải màu; muốn AI chọn thì bấm tìm lại. Không đổi `run.py`, **không cần cài lại Media AI**; Worker phải cập nhật và chạy lại. Không migration
+- Kiểm thử: hai bài cũ (Sprint 54, 91) dùng "erase" làm ví dụ cách che không có, nay đổi sang "paint"; bài Worker mới (bộ lọc, cách AI chọn, tính năng Worker, độ lẫn của nền, FFmpeg thật xóa một khối chữ trắng trên nền xám). Đã chạy mã Worker trên video gốc của chủ hệ thống: dòng phụ đề được xóa sạch, tiêu đề đè trên bàn tay thành dải màu tối; ảnh trước và sau ở `/mnt/project-files/sprint102/xoa-chu-va-nen-truoc-sau.png`
+- Giới hạn: vá nền lấy từ mép nên chỉ sạch trên nền trơn hoặc chuyển màu nhẹ; chưa có AI vẽ lại nền (inpainting) cho nền phức tạp
 
 ## Sprint 101 – AI viết chú thích cho TikTok và YouTube, tìm cả chữ hiện ngắn (Giai đoạn 15)
 
