@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ASSEMBLE_LIMITS,
   ASSEMBLE_TEXT_COLOR,
@@ -126,7 +126,18 @@ export function AssemblePanel({
   onError,
   hint,
   hintAssetId,
+  folderId = '',
+  folderName = '',
+  fresh = null,
 }: {
+  /**
+   * The folder open on the page (Sprint 107): work starts from its videos. They are listed first
+   * and ticked for scenes when the folder is opened.
+   */
+  folderId?: string;
+  folderName?: string;
+  /** Videos just uploaded (Sprint 107): the frame opens with them ticked for scenes. */
+  fresh?: { ids: string[]; at: number } | null;
   /** The content open on the page; a video can be added as a part with one click. */
   selected: AssetResponse | null;
   onDone: (msg: string) => void;
@@ -162,6 +173,9 @@ export function AssemblePanel({
   const [splitting, setSplitting] = useState(false);
   const [splitNote, setSplitNote] = useState<string | null>(null);
   const [sceneReload, setSceneReload] = useState(0);
+  /** Every video of the library in the list to tick, not only those of the open folder. */
+  const [allVideos, setAllVideos] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
   // An assembly proposed by AI from the described scenes (Sprint 67).
   const [draftGoal, setDraftGoal] = useState('');
   const [draftSec, setDraftSec] = useState<number>(ASSEMBLY_DRAFT.secDefault);
@@ -209,6 +223,26 @@ export function AssemblePanel({
         .catch(() => undefined),
     [],
   );
+  // Videos just uploaded open the frame and are ticked for scenes (Sprint 107).
+  useEffect(() => {
+    if (!fresh || fresh.ids.length === 0) return;
+    setOpen(true);
+    setSceneAssets((cur) => [...cur, ...fresh.ids.filter((id) => !cur.includes(id))]);
+    setSceneReload((n) => n + 1);
+    frame.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [fresh]);
+
+  // Opening a folder ticks its videos for scenes (Sprint 107), once per folder.
+  const ticked = useRef('');
+  useEffect(() => {
+    if (!folderId || ticked.current === folderId || !open || videos.length === 0) return;
+    ticked.current = folderId;
+    setAllVideos(false);
+    const mine = videos.filter((v) => v.folderId === folderId).map((v) => v.id);
+    setSceneAssets(mine);
+    setSceneCuts({});
+  }, [folderId, open, videos]);
+
   useEffect(() => {
     if (!open) return;
     void refresh();
@@ -233,7 +267,7 @@ export function AssemblePanel({
       .catch(() => undefined);
     // onError is a new function on every render of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, refresh]);
+  }, [open, refresh, fresh]);
 
   const moving = !!data?.assemblies.some((a) => MOVING.includes(a.status));
   useEffect(() => {
@@ -428,6 +462,8 @@ export function AssemblePanel({
 
   const online = data?.workers.filter((w) => w.online) ?? [];
   const canAddSelected = !!selected && selected.kind === 'video' && usable(selected);
+  /** The videos to tick: those of the open folder, unless all are asked for. */
+  const listed = folderId && !allVideos ? videos.filter((v) => v.folderId === folderId) : videos;
   const sceneVideos = sceneAssets.flatMap((id) => videos.filter((v) => v.id === id));
   const draftVideo = sceneVideos.find((v) => v.id === draftAsset) ?? sceneVideos[0] ?? null;
   /** Every part the ticked scenes make, video by video in the order they were added. */
@@ -498,6 +534,7 @@ export function AssemblePanel({
 
   return (
     <Panel title="Dựng video từ nhiều đoạn">
+      <div ref={frame} />
       <div ref={plan.ref} />
       {plan.mine && (
         <HintNote
@@ -511,7 +548,9 @@ export function AssemblePanel({
             Ghép các đoạn của một hay nhiều video thành một video mới, có thể thêm nhạc nền.
           </p>
           <button type="button" className={btnGhostCls} onClick={() => setOpen(true)}>
-            Mở phần dựng video
+            {folderId
+              ? `Mở phần dựng video với các video trong thư mục “${folderName}”`
+              : 'Mở phần dựng video'}
           </button>
         </div>
       ) : (
@@ -523,18 +562,45 @@ export function AssemblePanel({
             </p>
           )}
           <AssembleStep n={1} title="Chọn cảnh từ các video nguồn">
-            <p className="text-xs text-muted">
-              Tích một hay nhiều video nguồn để xem và chia cảnh cùng lúc:
-            </p>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span>
+                {folderId && !allVideos
+                  ? `Video trong thư mục “${folderName}” (${listed.length}). Tích video để xem và chia cảnh cùng lúc:`
+                  : 'Tích một hay nhiều video nguồn để xem và chia cảnh cùng lúc:'}
+              </span>
+              {folderId && (
+                <button type="button" className="underline" onClick={() => setAllVideos((x) => !x)}>
+                  {allVideos ? 'Chỉ hiện video trong thư mục này' : 'Hiện mọi video trong kho'}
+                </button>
+              )}
+              {listed.length > 1 && (
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() =>
+                    setSceneAssets((cur) => [
+                      ...cur,
+                      ...listed.map((v) => v.id).filter((id) => !cur.includes(id)),
+                    ])
+                  }
+                >
+                  Tích hết
+                </button>
+              )}
+            </div>
             <div
               role="group"
               aria-label="Video nguồn để chia cảnh"
               className="grid max-h-40 gap-1 overflow-y-auto rounded border border-line p-2 sm:grid-cols-2"
             >
-              {videos.length === 0 ? (
-                <span className="text-xs text-muted">Kho chưa có video nào.</span>
+              {listed.length === 0 ? (
+                <span className="text-xs text-muted">
+                  {folderId && !allVideos
+                    ? 'Thư mục này chưa có video. Tải video lên ở phần “Thêm nội dung gốc” phía trên.'
+                    : 'Kho chưa có video nào.'}
+                </span>
               ) : (
-                videos.map((v) => (
+                listed.map((v) => (
                   <label key={v.id} className="flex min-w-0 items-center gap-2 text-xs">
                     <input
                       type="checkbox"
