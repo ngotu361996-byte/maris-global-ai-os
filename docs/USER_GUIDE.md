@@ -140,16 +140,21 @@ việc chờ và danh sách ghi rõ lý do.
 cầm sản phẩm) thay vì luôn ở giữa; khung đứng yên khi chủ thể đứng yên và lướt nhẹ khi chủ thể đi xa. Tính năng này không dùng AI
 nhận dạng người nên có thể chưa đúng khi nền chuyển động nhiều hoặc có hai người ở hai phía: xem lại video trước khi dùng.
 
-**Thêm đoạn bằng cách chọn cảnh**: trong khung dựng video, ở phần **Thêm đoạn bằng cách chọn cảnh**, chọn một video (bấm
-**Chia cảnh** nếu video chưa được chia), bấm cảnh muốn lấy (bấm thêm một cảnh khác để lấy liền từ cảnh này đến cảnh kia) rồi bấm
-**+ Thêm thành đoạn**. Đoạn mới có sẵn "Từ" và "Đến", vẫn sửa tay được. Làm lại để thêm đoạn kế tiếp.
+**Các bước trong khung dựng video** (Sprint 106): khung chia thành 7 bước theo thứ tự làm: 1. Chọn cảnh từ các video nguồn,
+2. Các đoạn sẽ nối thành video, 3. Che chữ cũ và phụ đề, 4. Chữ trên video, 5. Ảnh mở đầu, ảnh kết và chuyển cảnh, 6. Âm thanh,
+7. Khung hình, chất lượng và tên video. Khung **Chi tiết** của nội dung đang chọn nằm ngay dưới danh sách **Nội dung**.
+
+**Thêm đoạn bằng cách chọn cảnh**: ở bước **1. Chọn cảnh từ các video nguồn**, tích một hay nhiều video, bấm **Chia cảnh các video
+đã tích** nếu video chưa được chia. Cảnh của mỗi video hiện dưới video trước; bấm từng cảnh để tích hoặc bỏ tích (không cần liền
+nhau, các cảnh liền nhau gộp thành một đoạn), hoặc bấm **Tích các cảnh sạch và dễ che**. Rồi bấm **+ Thêm các cảnh đã chọn**. Đoạn
+mới có sẵn "Từ" và "Đến", vẫn sửa tay được.
 
 **Nhiều biến thể để thử quảng cáo**: sau khi xếp xong các đoạn trong khung dựng video, bấm **Chọn các biến thể** ở phần **Làm
 nhiều biến thể để thử quảng cáo**. Đánh dấu những đoạn muốn thử làm cảnh mở đầu, gõ các chữ kêu gọi cuối video (mỗi dòng một
 chữ), đánh dấu các giọng đọc muốn thử. Mỗi cách kết hợp thành một video riêng tên "… · Biến thể 1, 2, 3…", tối đa 8 video một lần;
 dòng bên dưới báo sẽ dựng bao nhiêu video. Bấm **Dựng n biến thể**. Mọi thứ khác (khung hình, nhạc, chuyển cảnh) lấy theo bản dựng.
 
-**AI đề xuất bản dựng**: trong phần **Thêm đoạn bằng cách chọn cảnh**, chọn video, bấm **Chia cảnh** rồi **AI mô tả các cảnh**
+**AI đề xuất bản dựng**: ở bước **1. Chọn cảnh từ các video nguồn**, tích video (nhiều video thì chọn video ở ô **AI đề xuất từ video**), bấm **Chia cảnh** rồi **AI mô tả các cảnh**
 (cần một AI Provider đang bật). Sau đó gõ **Mục tiêu của video** (có thể bỏ trống), đặt **Dài tối đa (giây)** và bấm **AI đề xuất
 bản dựng**. AI chọn cảnh, xếp thứ tự, viết chữ mở đầu, chữ kêu gọi cuối video và tên video rồi điền vào biểu mẫu, kèm lý do. AI chưa
 dựng gì cả: xem lại các đoạn và chữ, sửa nếu cần, rồi bấm **Dựng video**. Đề xuất mới thay các đoạn đang có trong danh sách. AI chỉ
