@@ -93,6 +93,8 @@ export default function ContentSourcePage() {
   const [selected, setSelected] = useState<AssetResponse | null>(null);
   // The step of the Creative Director's plan being done, for the file that is open (Sprint 83).
   const [hint, setHint] = useState<ToolHint | null>(null);
+  /** Videos just uploaded, for the frame that makes videos to start from (Sprint 107). */
+  const [fresh, setFresh] = useState<{ ids: string[]; at: number } | null>(null);
   const [mode, setMode] = useState<'upload' | 'text' | 'product'>('upload');
   const [specs, setSpecs] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +126,8 @@ export default function ContentSourcePage() {
     setError(null);
     setOk(null);
     const done: string[] = [];
+    const videoIds: string[] = [];
+    const split = f.get('split') === 'on';
     try {
       for (const [i, file] of [...files].entries()) {
         setBusy(`Đang tải ${i + 1}/${files.length}: ${file.name}`);
@@ -133,10 +137,30 @@ export default function ContentSourcePage() {
         if (holder) p.set('rightsHolder', holder);
         const tags = String(f.get('tags') ?? '').trim();
         if (tags) p.set('tags', tags);
-        await uploadTo<AssetResponse>(`/content/assets/upload?${p}`, file);
+        const a = await uploadTo<AssetResponse>(`/content/assets/upload?${p}`, file);
         done.push(file.name);
+        if (a.kind === 'video') videoIds.push(a.id);
       }
-      setOk(`Đã thêm ${done.length} tệp vào kho.`);
+      // Each video is split into scenes right away, so work can start from them (Sprint 107).
+      let asked = 0;
+      if (split) {
+        for (const [i, id] of videoIds.entries()) {
+          setBusy(`Đang gửi chia cảnh ${i + 1}/${videoIds.length}`);
+          try {
+            await api(`/content/assets/${id}/analyze`, { method: 'POST', body: '{}' });
+            asked += 1;
+          } catch {
+            // The video is kept; its scenes can be asked for again in the frame below.
+          }
+        }
+      }
+      setOk(
+        `Đã thêm ${done.length} tệp vào kho.${
+          videoIds.length > 0
+            ? ` ${asked > 0 ? `Đã gửi chia cảnh ${asked} video. ` : ''}Các video mới đã được tích sẵn ở phần “Dựng video” bên dưới.`
+            : ''
+        }`,
+      );
       form.reset();
     } catch (err) {
       fail(err);
@@ -144,6 +168,7 @@ export default function ContentSourcePage() {
     } finally {
       setBusy(null);
       load();
+      if (videoIds.length > 0) setFresh({ ids: videoIds, at: Date.now() });
     }
   }
 
@@ -374,6 +399,15 @@ export default function ContentSourcePage() {
                     />
                   </label>
                 </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input name="split" type="checkbox" defaultChecked />
+                  Chia cảnh các video ngay khi tải xong, rồi tích sẵn chúng ở phần “Dựng video”
+                </label>
+                <p className="text-xs text-muted">
+                  {folder
+                    ? `Các tệp vào thư mục “${folderName(folder)}”. Chọn được nhiều tệp một lần.`
+                    : 'Muốn gom các video của một sản phẩm vào một chỗ: bấm “+ Thêm” ở cột Thư mục bên trái, chọn thư mục đó rồi mới tải lên. Chọn được nhiều tệp một lần.'}
+                </p>
                 <div className="flex items-center gap-3">
                   <button disabled={!!busy} className={btnCls}>
                     {busy ? 'Đang tải…' : 'Tải lên'}
@@ -841,6 +875,9 @@ export default function ContentSourcePage() {
             selected={selected}
             hint={hint}
             hintAssetId={selected?.id}
+            folderId={folder}
+            folderName={folder ? folderName(folder) : ''}
+            fresh={fresh}
             onDone={(m) => {
               setError(null);
               setOk(m);

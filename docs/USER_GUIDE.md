@@ -140,6 +140,11 @@ việc chờ và danh sách ghi rõ lý do.
 cầm sản phẩm) thay vì luôn ở giữa; khung đứng yên khi chủ thể đứng yên và lướt nhẹ khi chủ thể đi xa. Tính năng này không dùng AI
 nhận dạng người nên có thể chưa đúng khi nền chuyển động nhiều hoặc có hai người ở hai phía: xem lại video trước khi dùng.
 
+**Bắt đầu từ một thư mục video** (Sprint 107): ở cột **Thư mục**, bấm **+ Thêm** để tạo thư mục cho sản phẩm và chọn nó. Ở
+**Thêm nội dung gốc**, chọn nhiều video một lần, để nguyên ô **Chia cảnh các video ngay khi tải xong** rồi bấm **Tải lên**. Xong thì
+khung **Dựng video** tự mở, các video vừa tải đã được tích và đang chia cảnh. Lần sau chỉ cần chọn thư mục: bước 1 của khung dựng video
+chỉ hiện và tích sẵn các video trong thư mục đó (bấm **Hiện mọi video trong kho** để chọn thêm video khác).
+
 **Các bước trong khung dựng video** (Sprint 106): khung chia thành 7 bước theo thứ tự làm: 1. Chọn cảnh từ các video nguồn,
 2. Các đoạn sẽ nối thành video, 3. Che chữ cũ và phụ đề, 4. Chữ trên video, 5. Ảnh mở đầu, ảnh kết và chuyển cảnh, 6. Âm thanh,
 7. Khung hình, chất lượng và tên video. Khung **Chi tiết** của nội dung đang chọn nằm ngay dưới danh sách **Nội dung**.

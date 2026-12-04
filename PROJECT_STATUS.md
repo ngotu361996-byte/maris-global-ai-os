@@ -271,6 +271,14 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 107 – Làm việc từ một thư mục video (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-04 14:26, có ảnh phần chọn cảnh của Sprint 106): "nhầm rồi, tôi muốn ngay từ lúc tải file gốc lên trong thư mục có nhiều video và bắt đầu làm việc từ đó"
+- Thêm nội dung gốc: ô "Chia cảnh các video ngay khi tải xong, rồi tích sẵn chúng ở phần Dựng video" (bật sẵn). Tải nhiều video một lần vào thư mục đang chọn; xong thì mỗi video được gửi chia cảnh (`POST /content/assets/:id/analyze` sẵn có), khung Dựng video tự mở, các video mới được tích và trang cuộn tới đó. Dòng nhắc cách gom video của một sản phẩm vào một thư mục
+- Dựng video: khi đang mở một thư mục, danh sách video ở bước 1 chỉ hiện video của thư mục đó và tích sẵn tất cả (mỗi lần đổi thư mục); có nút "Hiện mọi video trong kho" và "Tích hết". Nút mở khung ghi "Mở phần dựng video với các video trong thư mục …"
+- Chỉ đổi Web: không migration, không thêm đường dẫn, không cần cập nhật Worker
+- Kiểm thử: `apps/api/test/sprint107.e2e-spec.ts` (tải nhiều video vào thư mục, lọc theo thư mục, mỗi video một việc chia cảnh)
+
 ## Sprint 106 – Tích nhiều cảnh, nhiều video nguồn khi dựng (Giai đoạn 15)
 
 - Chủ hệ thống (2026-12-04 13:46, có ảnh phần chọn cảnh): "không tích chọn nhiều cảnh được. Với muốn thêm nhiều video nguồn vào cùng chỗ tách cảnh này được không?". Trước đây bấm cảnh thứ hai là chọn cả dãy từ cảnh này đến cảnh kia, và chỉ xem được cảnh của một video
