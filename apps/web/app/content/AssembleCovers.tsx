@@ -11,6 +11,7 @@ import { btnGhostCls, inputCls } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { coverSheet } from '@/lib/video-frames';
 import { coverWhen } from './CoverPicker';
+import { shortTitle } from './AssembleSubtitles';
 
 /** The areas to cover in each video of an assembly, by the id of the video. */
 export type CoversByAsset = Record<string, VideoCover[]>;
@@ -218,7 +219,8 @@ export function AssembleCovers({
             <ul className="mt-1 list-none space-y-0.5">
               {videos.map((v) => (
                 <li key={v.id}>
-                  {v.title}: {v.id in searches ? searchNote(searches[v.id]) : 'đang xem…'}
+                  {shortTitle(v.title)}:{' '}
+                  {v.id in searches ? searchNote(searches[v.id]) : 'đang xem…'}
                   {(() => {
                     const s = searches[v.id];
                     const found = s?.status === 'completed' ? (s.covers ?? []) : [];
