@@ -579,6 +579,24 @@ export function AssemblePanel({
                 key={sceneVideo.id}
                 asset={sceneVideo}
                 onPick={setSceneCut}
+                onPickMany={(cuts) => {
+                  // Every run of clean or easy scenes becomes a part, as many as there is room for.
+                  const room = ASSEMBLE_LIMITS.clipsMax - rows.length;
+                  const taken = cuts.slice(0, Math.max(0, room));
+                  setProblem(null);
+                  setRows((cur) => [
+                    ...cur,
+                    ...taken.map((cut, i) => ({
+                      key: next + i,
+                      assetId: sceneVideo.id,
+                      start: cut.start > 0 ? clock(cut.start) : '',
+                      end: cut.end !== null ? clock(cut.end) : '',
+                    })),
+                  ]);
+                  setNext((n) => n + taken.length);
+                  setSceneCut(null);
+                  setSceneClear((n) => n + 1);
+                }}
                 clearSignal={sceneClear}
                 onError={onError}
                 hint="Rồi bấm nút “Thêm thành đoạn” ở trên; làm lại để thêm đoạn khác. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."

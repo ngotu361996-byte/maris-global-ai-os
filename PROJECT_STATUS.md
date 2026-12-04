@@ -271,6 +271,18 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 105 – AI chấm cảnh sạch, dễ che, khó che (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-04 12:48): "vẫn chưa được, có thể dùng AI tính lấy cảnh sạch và dễ che không". Video của chủ hệ thống có phụ đề suốt video, có lúc chữ nằm trên nền tối trơn, có lúc đè lên tay
+- Worker: khi tìm chữ, đo thêm độ lẫn của nền quanh từng dòng (mảnh của Sprint 104), `pieces[].busy`. Không đổi `run.py`
+- `textSpans` (contracts): các quãng có chữ cũ, theo từng dòng khi có, mỗi quãng "khó" khi nền lẫn hơn `COVER_ERASE_BUSY_MAX` (hoặc chưa đo, kết quả tìm trước Sprint 102). `sceneTextLevel`: mỗi cảnh là `clean` (Sạch), `easy` (Dễ che) hoặc `hard` (Khó che) theo chữ tệ nhất trong cảnh; chữ chỉ lấn vào cảnh dưới 0,3 giây (hoặc nửa độ dài của nó) không tính. `cleanSceneRuns`: các dãy cảnh liền nhau không khó che thành các đoạn
+- `GET /content/assets/:id/find-text` trả thêm `search.spans`
+- Web, phần chọn cảnh: mỗi cảnh ghi Sạch, Dễ che hoặc Khó che; dòng đếm số cảnh mỗi loại; trong Dựng video có nút "+ Chỉ lấy cảnh sạch và dễ che (N đoạn)" thêm các dãy cảnh đó thành đoạn
+- "AI đề xuất bản dựng": mỗi cảnh trong lời nhờ AI ghi mức chữ cũ; luật dặn ưu tiên Sạch và Dễ che, tránh Khó che trừ khi không còn cảnh nào cho ý đó
+- Đo trên video gốc của chủ hệ thống: 16 dòng phụ đề, 2 dòng đè lên tay (khoảng 20,5–23,5 giây và 26,5–29,5 giây) là khó che; tiêu đề đầu video đè lên tay cũng khó che
+- Không migration, không thêm đường dẫn, không cần cài lại Media AI; Worker phải cập nhật và bấm tìm lại chữ cũ
+- Kiểm thử: `apps/api/test/sprint105.e2e-spec.ts` (5 bài); bài mô hình thật trong CI kiểm mỗi dòng có độ lẫn của nền
+
 ## Sprint 104 – Xóa chữ cũ gọn theo từng dòng (Giai đoạn 15)
 
 - Chủ hệ thống (2026-12-04 12:07, có ảnh video dựng): "phần xóa chữ đè nền cũng dùng AI nhận diện và đo chính xác chỗ cần đè và che cho nhỏ gọn chứ". Ở Sprint 102 vùng xóa là cả dải phụ đề (rộng bằng dòng dài nhất), vá suốt video nên thấy một ô chữ nhật mờ quanh phụ đề mới

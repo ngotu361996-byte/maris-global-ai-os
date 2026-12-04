@@ -22,6 +22,10 @@ import {
   type AssemblyDraftInput,
   type AssemblyDraftResponse,
   type VideoAnalysisResponse,
+  sceneTextLevel,
+  textAreasResultSchema,
+  textSpans,
+  type TextLevel,
 } from '@maris/contracts';
 import type { ChatTurn } from '../ai/adapters';
 import { AiProvidersService } from '../ai/ai-providers.service';
@@ -275,14 +279,36 @@ export class ContentScenesService {
           code: 'NO_PROVIDER',
           message: 'Chưa có AI Provider nào đang bật',
         });
-      return { jobId: found.response.id, scenes: result.data.scenes, notes, candidates };
+      // How cleanly each scene's old text can be taken out (Sprint 105), when the video was searched.
+      const [search] = await this.jobs.findByInput(
+        tx,
+        ctx,
+        'media.find_text',
+        'assetId',
+        assetId,
+        1,
+      );
+      const text =
+        search?.response.status === 'completed'
+          ? textAreasResultSchema.safeParse(search.response.result)
+          : null;
+      const levels: TextLevel[] | null = text?.success
+        ? result.data.scenes.map((sc) => sceneTextLevel(sc, textSpans(text.data)))
+        : null;
+      return { jobId: found.response.id, scenes: result.data.scenes, notes, candidates, levels };
     });
 
     const messages: ChatTurn[] = [
       { role: 'system', content: ASSEMBLY_DRAFT_RULES },
       {
         role: 'user',
-        content: assemblyDraftPrompt(prepared.scenes, prepared.notes, input.goal, input.maxSec),
+        content: assemblyDraftPrompt(
+          prepared.scenes,
+          prepared.notes,
+          input.goal,
+          input.maxSec,
+          prepared.levels,
+        ),
       },
     ];
     const abort = new AbortController();

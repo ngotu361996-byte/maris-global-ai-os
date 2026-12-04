@@ -10,6 +10,8 @@ import {
   subtitleHasItsCover,
   workerJobInputSchemas,
   type AssembleStill,
+  type TextLevel,
+  type TextSpan,
   type AssembleTransition,
   type ImagePreset,
   type VideoCover,
@@ -832,6 +834,11 @@ export interface TextSearchResponse {
    * a worker without the reader reads nothing.
    */
   texts: string[] | null;
+  /**
+   * When old text shows in the video and whether it is hard to erase there (Sprint 105), for
+   * telling clean scenes from hard ones; null until the search is done.
+   */
+  spans: TextSpan[] | null;
 }
 export interface TextSearchesResponse {
   /** The latest search of this video, if any. */
@@ -1081,7 +1088,7 @@ export type AssemblyDraftInput = z.input<typeof assemblyDraftSchema>;
 
 /** What the AI is told when it proposes an assembly. */
 export const ASSEMBLY_DRAFT_RULES =
-  'Bạn là người dựng video bán hàng ngắn cho mạng xã hội. Từ danh sách các cảnh của một video (đã có mô tả), hãy chọn những cảnh nên dùng và xếp thứ tự: cảnh đầu tiên phải gây chú ý ngay, cảnh cuối là lúc kêu gọi hành động. Chỉ dùng số của những cảnh có trong danh sách, mỗi cảnh nhiều nhất một lần. Chữ mở đầu và chữ kêu gọi viết tiếng Việt, ngắn (dưới 60 ký tự), chỉ dựa trên những gì các mô tả nói tới: không bịa giá, khuyến mãi, tên thương hiệu hay công dụng. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+  'Bạn là người dựng video bán hàng ngắn cho mạng xã hội. Từ danh sách các cảnh của một video (đã có mô tả), hãy chọn những cảnh nên dùng và xếp thứ tự: cảnh đầu tiên phải gây chú ý ngay, cảnh cuối là lúc kêu gọi hành động. Khi cảnh có ghi mức chữ cũ, ưu tiên cảnh "Sạch" (không có chữ cũ) và "Dễ che" (chữ trên nền trơn, xóa sạch), tránh cảnh "Khó che" (chữ đè lên tay, sản phẩm) trừ khi không còn cảnh nào khác cho ý đó. Chỉ dùng số của những cảnh có trong danh sách, mỗi cảnh nhiều nhất một lần. Chữ mở đầu và chữ kêu gọi viết tiếng Việt, ngắn (dưới 60 ký tự), chỉ dựa trên những gì các mô tả nói tới: không bịa giá, khuyến mãi, tên thương hiệu hay công dụng. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
 
 /** The request: the scenes with their descriptions, the goal and the length to keep to. */
 export function assemblyDraftPrompt(
@@ -1089,10 +1096,20 @@ export function assemblyDraftPrompt(
   notes: { scenes: readonly string[]; summary: string },
   goal: string,
   maxSec: number,
+  /** How cleanly each scene's old text can be taken out (Sprint 105), when the video was searched. */
+  levels?: readonly TextLevel[] | null,
 ): string {
   const sec = (n: number) => Math.round(n * 10) / 10;
+  const LEVEL: Record<TextLevel, string> = {
+    clean: 'Sạch',
+    easy: 'Dễ che',
+    hard: 'Khó che',
+  };
   const list = scenes
-    .map((s, i) => `Cảnh ${i + 1} (${sec(s.end - s.start)} giây): ${notes.scenes[i] ?? ''}`)
+    .map(
+      (s, i) =>
+        `Cảnh ${i + 1} (${sec(s.end - s.start)} giây${levels?.[i] ? `, chữ cũ: ${LEVEL[levels[i]!]}` : ''}): ${notes.scenes[i] ?? ''}`,
+    )
     .join('\n');
   return `Video có ${scenes.length} cảnh.${notes.summary ? ` Tóm tắt: ${notes.summary}` : ''}\n${list}\nMục tiêu của người dùng: ${goal || 'video ngắn giới thiệu sản phẩm'}.\nTổng độ dài các cảnh được chọn không quá ${maxSec} giây.\nTrả lời đúng dạng: {"scenes": [số cảnh theo thứ tự dựng], "startText": "chữ mở đầu hoặc chuỗi rỗng", "endText": "chữ kêu gọi cuối video hoặc chuỗi rỗng", "title": "tên video", "why": "một hai câu vì sao chọn và xếp như vậy"}.`;
 }
