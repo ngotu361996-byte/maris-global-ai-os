@@ -122,6 +122,11 @@ export class ContentAssembleService {
       usableFile(asset, 'video', `Video của đoạn ${i + 1}`);
       titles.set(c.assetId, asset.title);
     }
+    // The opening and closing pictures (Sprint 103) are pictures of the library, free to use.
+    if (input.intro)
+      usableFile(await this.content.assetIn(tx, ctx, input.intro.assetId), 'image', 'Ảnh mở đầu');
+    if (input.outro)
+      usableFile(await this.content.assetIn(tx, ctx, input.outro.assetId), 'image', 'Ảnh kết');
     // A part's subtitles are those of its own video, ready and with lines.
     for (const c of input.clips)
       if (c.subtitleId) await this.media.subtitle(tx, ctx, c.subtitleId, c.assetId);
@@ -166,6 +171,8 @@ export class ContentAssembleService {
         voiceStartSec: input.voiceStartSec,
         transition: input.transition,
         texts: input.texts.map((t) => t.text),
+        intro: input.intro,
+        outro: input.outro,
         ...(variant ?? {}),
       },
       ip: ctx.ip,
@@ -302,6 +309,8 @@ export class ContentAssembleService {
         voiceItemId: input?.voiceItemId ?? null,
         transition: input?.transition ?? 'none',
         texts: input?.texts.length ?? 0,
+        intro: input?.intro ?? null,
+        outro: input?.outro ?? null,
         waitingNote: waitingNote(j),
         output: outputs.get(j.id) ?? null,
       };

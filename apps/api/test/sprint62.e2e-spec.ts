@@ -29,6 +29,13 @@ const beat = (capabilities: string[]) => ({
 const VIDEO_CAPS = ['diagnostics', 'media.video'];
 const NONE = '00000000-0000-4000-8000-000000000000';
 
+/** A job as a worker from before Sprint 103 sees it: without the opening and closing pictures. */
+const withoutStills = <T extends { intro?: unknown; outro?: unknown }>({
+  intro: _intro,
+  outro: _outro,
+  ...rest
+}: T) => rest;
+
 describe('Sprint 62: what an assembly may be asked', () => {
   const clips = [{ assetId: NONE }];
   it('joins the parts plainly and prints nothing unless asked', () => {
@@ -87,7 +94,7 @@ describe('Sprint 62: what an assembly may be asked', () => {
         'media.assemble.subtitles',
         'media.assemble.text_color',
       ]),
-    ).toEqual(full);
+    ).toEqual(withoutStills(full));
   });
 });
 

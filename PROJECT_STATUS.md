@@ -271,6 +271,17 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 103 – Ảnh mở đầu và ảnh kết cho video dựng (Giai đoạn 15)
+
+- Chủ hệ thống: "thay ảnh bìa và phần cuối video nữa" (2026-12-04). Hiểu là: một ảnh trong Kho nội dung gốc (ảnh bìa, ảnh sản phẩm) hiện đứng yên vài giây trước đoạn đầu, và một ảnh kết sau đoạn cuối; chữ mở đầu và lời kêu gọi cuối video in lên đó như các dòng chữ hiện có
+- `POST /content/assemble` (và `/content/assemble/variants`) nhận thêm `intro`, `outro`: `{ assetId, seconds }`, từ 1 đến 10 giây, mặc định 3 (`ASSEMBLE_LIMITS.stillSec*`). Máy chủ kiểm ảnh là ảnh của công ty, chưa lưu trữ, không bị đánh dấu Không được dùng (`usableFile`). Audit `content.media.requested` ghi thêm `intro`, `outro`; danh sách việc dựng trả thêm hai trường này. Video làm ra ghi nguồn gồm cả hai ảnh, ghi chú "có ảnh mở đầu, có ảnh kết"
+- Worker: ảnh được đọc lặp với tốc độ khung của video dựng (`-loop 1 -framerate 30 -t giây`), vừa khung như các đoạn (cắt hoặc thêm nền), tiếng im lặng; mờ dần sang đoạn bên cạnh như mọi đoạn (`withStills`). Phụ đề của các đoạn dời theo; giọng đọc và nhạc nền vẫn tính từ đầu video. Tính năng Worker `media.assemble.stills`: việc có ảnh chỉ giao cho Worker đã cập nhật; Worker cũ không thấy hai trường mới
+- Sửa thiếu của Sprint 102: máy chủ chưa kiểm tính năng `media.cover_erase` khi giao việc (chỉ báo "Worker cần cập nhật"), nên Worker cũ có thể nhận việc xóa chữ rồi báo lỗi. Nay việc có vùng xóa chữ chỉ giao cho Worker có tính năng đó
+- Web: Dựng video có "Ảnh mở đầu" và "Ảnh kết" (chọn ảnh trong kho nội dung gốc, thanh kéo số giây)
+- Không migration. Không đổi `run.py`, không cần cài lại Media AI
+- Kiểm thử: `apps/api/test/sprint103.e2e-spec.ts` (7 bài); bài Worker (tham số FFmpeg, giới hạn độ dài, FFmpeg thật: ảnh trắng 1,5 giây, đoạn xám 2 giây, ảnh đen 1 giây, có và không mờ dần); các bài cũ so đầu vào cho Worker cũ nay bỏ hai trường mới
+- Chủ hệ thống thử xóa chữ, vá nền trên máy (12:05, có ảnh): chỗ vá là một ô chữ nhật rộng bằng dòng phụ đề dài nhất, nằm suốt video; muốn AI tìm đúng chỗ và vá gọn. Làm ở Sprint 104 cùng chữ chuyển động: dò chữ theo từng khoảng ngắn, mỗi lúc chỉ xóa khung dòng chữ đang hiện
+
 ## Sprint 102 – Xóa chữ cũ, vá nền; AI chọn cách che sạch nhất (Giai đoạn 15)
 
 - Chủ hệ thống thử bản sửa tìm tiêu đề trên máy (2026-12-04 11:34, có ảnh: thấy 2 dải, có tiêu đề "犀瓦力DC水滴轮" che lúc 0:00–0:00.2) và nói "được rồi nhưng không đẹp". Chủ hệ thống chọn "Cả hai" (xóa chữ, vá nền và chữ chuyển động; chia 2 sprint), dặn "thêm tính năng đi để yên dải màu" và "AI đề xuất cách làm sạch nhất". Thêm yêu cầu thay ảnh bìa và phần cuối video (Sprint 103); chữ có hiệu ứng, chuyển động để Sprint 104
