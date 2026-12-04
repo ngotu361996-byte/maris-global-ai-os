@@ -16,6 +16,7 @@ import {
   SUBTITLE_LIMITS,
   textAreasResultSchema,
   textAreaSeconds,
+  textFrameCount,
   toSrt,
   transcriptResultSchema,
   VIDEO_COVER,
@@ -1130,12 +1131,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const size = textFrameSize(probe, FIND_TEXT.maxSide);
       const frameBytes = size.width * size.height * 3;
       ctx.report(10, 'Lấy các khung hình');
+      const wanted = textFrameCount(probe.durationSec);
       let frames: Buffer;
       try {
         frames = await captureFfmpeg(
           ff.ffmpeg,
-          textFrameArgs(source, size, probe.durationSec, FIND_TEXT.frames),
-          { signal: ctx.signal, maxBytes: frameBytes * FIND_TEXT.frames, timeoutMs: 5 * 60_000 },
+          textFrameArgs(source, size, probe.durationSec, wanted),
+          { signal: ctx.signal, maxBytes: frameBytes * wanted, timeoutMs: 5 * 60_000 },
         );
       } catch (e) {
         if (ctx.signal.aborted) throw cancelled();

@@ -485,7 +485,9 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Chữ trên vùng che của video dựng (Sprint 92): vị trí `cover` của `texts`, tính năng Worker `media.assemble.text_on_cover`;
   `assembleSpots` cho biết từng đoạn chiếu lúc nào và vùng che của nó rơi vào đâu, `assembleTexts` in chữ vào đó
 - AI viết chú thích khi đăng (Sprint 100): `ContentCaptionService`, `POST content/items/:id/caption-draft` dùng tên, ghi chú,
-  tên tệp nguồn, phụ đề tiếng Việt và sản phẩm đã xác minh; chỉ trả bản nháp, cảnh báo số liệu bằng `factWarnings`
+  tên tệp nguồn, phụ đề tiếng Việt và sản phẩm đã xác minh; chỉ trả bản nháp, cảnh báo số liệu bằng `factWarnings`.
+  Sprint 101: `platform` (meta, tiktok, youtube) chọn `captionRules`; YouTube trả tiêu đề, mô tả, thẻ qua `parseYoutubeDraft`
+- Tìm chữ cũ (Sprint 101): Worker xem 2 khung mỗi giây (`textFrameCount`, 24 đến 120 khung); có mô hình đọc chữ thì chữ thấy ở 2 khung là đủ
 - AI xem lại vùng che (Sprint 98): trình duyệt tạo ảnh khoanh từng vùng (`coverSheet`), `POST content/assets/:id/review-covers`
   hỏi AI có xem ảnh vùng nào là chữ chèn đè cần che, vùng nào là chữ của cảnh quay; web bỏ dấu vùng không cần che
 - Phụ đề gọn trong dải che và AI đọc chữ cũ (Sprint 97): `fitToBand` thu nhỏ chữ cho nằm trọn trong dải (không nới dải),

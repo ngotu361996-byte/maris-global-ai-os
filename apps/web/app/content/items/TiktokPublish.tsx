@@ -17,6 +17,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { CaptionWriter } from './CaptionWriter';
 import { postTime } from './MetaPublish';
 
 const toLocalInput = (d: Date) => {
@@ -208,6 +209,7 @@ export function TiktokPublish({ detail }: { detail: ItemDetailResponse }) {
           )}
           {mode === 'direct' && (
             <>
+              <CaptionWriter itemId={detail.id} platform="tiktok" onCaption={setTitle} />
               <label>
                 <span className="text-muted">
                   Chú thích ({title.length}/{TIKTOK_RULES.titleMaxChars}), có thể kèm #hashtag và
@@ -215,7 +217,7 @@ export function TiktokPublish({ detail }: { detail: ItemDetailResponse }) {
                 </span>
                 <textarea
                   className={inputCls}
-                  rows={3}
+                  rows={5}
                   value={title}
                   maxLength={TIKTOK_RULES.titleMaxChars}
                   onChange={(e) => setTitle(e.target.value)}
