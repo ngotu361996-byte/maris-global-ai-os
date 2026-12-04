@@ -425,18 +425,29 @@ def find_text(raw, width, height, model=None, reader=None):
         shots[i] = prob[:height, :width] > 0.3
         print(f"progress {i + 1}", file=sys.stderr, flush=True)
     heat = shots.mean(axis=0, dtype=np.float32)
-    if model is None or reader is not None:
-        # With the reader (Sprint 101): text in two frames is enough, so a title that shows for a
-        # second or two is found too; the reader drops what only looks like letters. More places
-        # are looked at, and the strongest of those with letters are kept.
-        share = min(2, count) / count
-        areas = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
-        areas = read_areas(frames, areas, TextReader(reader), shots)[:TEXT_AREAS_MAX]
-        return {"frames": count, "areas": areas}
-    # Without it, printed text stays in place: in two frames at least, and in a seventh of them (a
-    # picture that moves gives the detector a false word here and there, in a frame or two).
+    # Printed text stays in place: in two frames at least, and in a seventh of them (a picture that
+    # moves gives the detector a false word here and there, in a frame or two).
     share = max(min(2, count) / count, 1 / 7)
-    return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
+    if model is not None and reader is None:
+        return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
+    # With the reader (Sprint 101), text seen in two frames only is looked at too, so a title that
+    # shows for a second or two is found; the reader drops what only looks like letters. Such a
+    # place counts only away from the steady ones, whose boxes stay as tight as before.
+    steady = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
+    brief = text_areas(heat, min(2, count) / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
+    areas = steady + [b for b in brief if not any(overlap(b, a) for a in steady)]
+    areas = read_areas(frames, areas, TextReader(reader), shots)[:TEXT_AREAS_MAX]
+    return {"frames": count, "areas": areas}
+
+
+def overlap(a, b):
+    """Whether two areas (in percent) share some of the picture."""
+    return (
+        a["x"] < b["x"] + b["w"]
+        and b["x"] < a["x"] + a["w"]
+        and a["y"] < b["y"] + b["h"]
+        and b["y"] < a["y"] + a["h"]
+    )
 
 
 def selftest():
