@@ -8,7 +8,7 @@ import { z } from 'zod';
  * The limits are MARIS's own product limits, not promises from Google.
  */
 export const WEB_LIMITS = {
-  sites: 20,
+  sites: 100,
   /** Days of GA4 and Search Console numbers read each time. */
   days: 28,
   /** Rows kept for each top list. */

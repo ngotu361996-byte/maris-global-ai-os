@@ -13,27 +13,27 @@ import {
 describe('API Governor rules', () => {
   const budgets = budgetsOf({});
 
-  it('uses the budgets of spec Part 15, 3,000 calls in all, and takes overrides', () => {
-    expect(Object.values(budgets).reduce((a, b) => a + b, 0)).toBe(3000);
+  it('uses five times the budgets of spec Part 15, 15,000 calls in all, and takes overrides', () => {
+    expect(Object.values(budgets).reduce((a, b) => a + b, 0)).toBe(15000);
     expect(budgetsOf({ reply: 600, nope: 5 }).reply).toBe(600);
   });
 
   it('goes through the thresholds as the whole budget fills', () => {
     const at = (n: number) =>
-      governorStatus({ budgets, used: { page_insights: 680, reserve: n }, platformPct: null });
+      governorStatus({ budgets, used: { page_insights: 3400, reserve: n }, platformPct: null });
     expect(at(0).groups.reply.state).toBe('ok');
-    // 680 + 1,570 = 2,250 = 75%
-    expect(at(1570).groups.reply.state).toBe('no_background');
-    expect(at(1870).groups.reply.state).toBe('essential_only'); // 85%
-    expect(at(2020).groups.reply.state).toBe('paused'); // 90%
-    expect(levelLabel(at(1570).levelPct)).toBe('Hoãn đồng bộ không cần thiết');
+    // 3,400 + 7,850 = 11,250 = 75%
+    expect(at(7850).groups.reply.state).toBe('no_background');
+    expect(at(9350).groups.reply.state).toBe('essential_only'); // 85%
+    expect(at(10100).groups.reply.state).toBe('paused'); // 90%
+    expect(levelLabel(at(7850).levelPct)).toBe('Hoãn đồng bộ không cần thiết');
   });
 
   it('lets a group go past its own share while the reserve lasts, then stops it', () => {
-    const borrowing = governorStatus({ budgets, used: { sync: 150 }, platformPct: null });
-    expect(borrowing.reserveLeft).toBe(750);
+    const borrowing = governorStatus({ budgets, used: { sync: 750 }, platformPct: null });
+    expect(borrowing.reserveLeft).toBe(3750);
     expect(borrowing.groups.sync.state).toBe('ok');
-    const spent = governorStatus({ budgets, used: { sync: 100, reply: 1200 }, platformPct: null });
+    const spent = governorStatus({ budgets, used: { sync: 500, reply: 6000 }, platformPct: null });
     expect(spent.reserveLeft).toBe(0);
     expect(spent.groups.reply.state).toBe('paused');
     expect(spent.groups.sync.state).toBe('paused'); // used its whole share and nothing is left

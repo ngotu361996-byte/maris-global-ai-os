@@ -4,6 +4,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   ADS_MULTI_LIMITS,
+  ADS_PLATFORM_LABEL,
   GOOGLE_SERVICES,
   type AddGoogleAdsAccount,
   type AddTiktokAdsAccount,
@@ -660,8 +661,12 @@ export class AdsMultiService {
       .where(and(eq(adsAccounts.tenantId, tenantId), isNull(adsAccounts.removedAt)));
     if (live.some((a) => a.platform === platform && a.externalId === externalId))
       throw fail(409, 'ADS_ACCOUNT_EXISTS', 'Tài khoản quảng cáo này đã có trong danh sách');
-    if (live.length >= ADS_MULTI_LIMITS.accounts)
-      throw fail(409, 'ADS_ACCOUNT_LIMIT', `Tối đa ${ADS_MULTI_LIMITS.accounts} tài khoản Google Ads và TikTok Ads`);
+    if (live.filter((a) => a.platform === platform).length >= ADS_MULTI_LIMITS.accountsPerPlatform)
+      throw fail(
+        409,
+        'ADS_ACCOUNT_LIMIT',
+        `Tối đa ${ADS_MULTI_LIMITS.accountsPerPlatform} tài khoản ${ADS_PLATFORM_LABEL[platform]}`,
+      );
   }
 
   private async account(tx: Tx, tenantId: string, id: string): Promise<AdsAccountRow> {

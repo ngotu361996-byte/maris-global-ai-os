@@ -10,9 +10,9 @@ import { z } from 'zod';
  */
 export const GOOGLE_LIMITS = {
   /** Google accounts signed in at once (one per YouTube channel or brand account). */
-  connections: 10,
+  connections: 100,
   /** YouTube channels turned on. */
-  channels: 10,
+  channels: 100,
 } as const;
 
 /** Sign-in scopes asked every time, so MARIS knows which Google account signed in. */

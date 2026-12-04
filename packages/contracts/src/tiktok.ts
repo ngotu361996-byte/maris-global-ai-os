@@ -13,7 +13,7 @@ import { z } from 'zod';
  */
 export const TIKTOK_LIMITS = {
   /** TikTok accounts signed in at once. */
-  accounts: 10,
+  accounts: 100,
   /**
    * Posts MARIS sends to one account in 24 hours. TikTok caps posts made through the API per
    * creator (about 15 a day, varying by creator); MARIS stops before that.

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  META_LIMITS,
   META_POST_FORMAT_LABEL,
   META_POST_SLOTS,
   META_POST_STATUS_LABEL,
@@ -225,7 +226,7 @@ export function MetaPublish({ detail }: { detail: ItemDetailResponse }) {
             {when === 'now' ? 'Đăng ngay' : 'Lên lịch đăng'}
           </button>
           <p className="mt-1 text-xs text-muted">
-            Tối đa 3 bài mỗi ngày cho mỗi Page hoặc tài khoản, 60 bài mỗi ngày cho cả công ty.
+            Tối đa {META_LIMITS.postsPerPagePerDay} bài mỗi ngày cho mỗi Page hoặc tài khoản, {META_LIMITS.postsPerDay} bài mỗi ngày cho cả công ty.
           </p>
         </>
       )}

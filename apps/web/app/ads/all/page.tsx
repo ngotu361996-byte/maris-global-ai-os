@@ -407,7 +407,9 @@ export default function AdsAllPage() {
         )}
       </Panel>
 
-      <Panel title={`Tài khoản Google Ads và TikTok Ads (${accounts.length}/${ADS_MULTI_LIMITS.accounts})`}>
+      <Panel
+        title={`Tài khoản Google Ads và TikTok Ads (${accounts.filter((a) => a.platform === 'google_ads').length} + ${accounts.filter((a) => a.platform === 'tiktok_ads').length}, tối đa ${ADS_MULTI_LIMITS.accountsPerPlatform} mỗi nền tảng)`}
+      >
         {!accounts.length && <p className="mb-2 text-sm text-muted">Chưa có tài khoản nào.</p>}
         <div className="space-y-2">
           {accounts.map((a) => (
