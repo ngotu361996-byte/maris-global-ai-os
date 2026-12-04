@@ -510,6 +510,82 @@ export const generateSchema = z.object({
 });
 export type Generate = z.input<typeof generateSchema>;
 
+/**
+ * A caption written by AI for posting a video or image item (Sprint 100): from the item's title
+ * and note, the titles of its sources, the Vietnamese subtitles of its source videos and verified
+ * product facts. It is only a draft put in the caption box; nothing is kept.
+ */
+export const CAPTION_LIMITS = {
+  /** Instagram's limit, the stricter of the two places it is posted to. */
+  maxChars: 2200,
+  hashtagsMax: 30,
+  hintMax: 500,
+  /** Subtitle text sent to the AI, in total. */
+  subtitleChars: 3000,
+  timeoutSec: 120,
+} as const;
+export const captionDraftSchema = z
+  .object({
+    /** Verified product facts the caption may use, besides those the item was made from. */
+    productAssetIds: z
+      .array(z.uuid())
+      .max(CONTENT_AI_LIMITS.productsMax)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+    /** What the person wants said, in a few words: an offer, a tone, a call to action. */
+    hint: z.string().trim().max(CAPTION_LIMITS.hintMax).default(''),
+  })
+  .strict();
+export type CaptionDraft = z.input<typeof captionDraftSchema>;
+export interface CaptionDraftResponse {
+  caption: string;
+  /** Numbers or claims that are not in the facts given, for the person to check. */
+  warnings: string[];
+  model: string;
+  costUsd: number | null;
+}
+/** What the AI is told when it writes a caption. */
+export const CAPTION_RULES = [
+  'Bạn là người viết nội dung bán hàng trên Facebook và Instagram cho một cửa hàng ở Việt Nam.',
+  'Viết MỘT chú thích tiếng Việt có dấu, tự nhiên, dễ đọc trên điện thoại, cho video hoặc ảnh được mô tả: một câu mở đầu gây chú ý, 2 đến 4 câu ngắn nói điều người xem thấy trong video và lợi ích của sản phẩm, một lời kêu gọi (nhắn tin, bình luận, đặt hàng), rồi một dòng 5 đến 10 hashtag liên quan, tiếng Việt không dấu hoặc tiếng Anh.',
+  'Tên tệp và phụ đề có thể bằng tiếng nước ngoài (ví dụ tiếng Trung): chỉ lấy ý, không chép nguyên văn, không giữ chữ nước ngoài.',
+  'Chỉ dùng thông số, giá, chất liệu, kích thước có trong DỮ LIỆU SẢN PHẨM ĐÃ XÁC MINH hoặc GỢI Ý. Không tự thêm con số, chứng nhận, giải thưởng. Không dùng “tốt nhất”, “số 1”, “rẻ nhất”, “cam kết”, “chính hãng” nếu dữ liệu không nói vậy.',
+  `Tối đa ${CAPTION_LIMITS.maxChars} ký tự và ${CAPTION_LIMITS.hashtagsMax} hashtag. Có thể dùng vài biểu tượng cảm xúc, không lạm dụng.`,
+  'Chỉ trả về chú thích để đăng, không giải thích, không tiêu đề, không bọc trong khối mã.',
+].join('\n');
+/** The request: everything known about the item. */
+export function captionPrompt(o: {
+  title: string;
+  note: string;
+  sources: readonly string[];
+  subtitles: string;
+  facts: string;
+  hint: string;
+}): string {
+  return [
+    `TÊN THÀNH PHẨM: ${o.title}`,
+    o.note ? `GHI CHÚ CỦA NGƯỜI LÀM: ${o.note.slice(0, 600)}` : '',
+    o.sources.length ? `NGUỒN (tên tệp gốc): ${o.sources.map((t) => t.slice(0, 200)).join(' | ')}` : '',
+    o.subtitles ? `PHỤ ĐỀ TIẾNG VIỆT CỦA VIDEO:\n${o.subtitles}` : '',
+    `DỮ LIỆU SẢN PHẨM ĐÃ XÁC MINH:\n${o.facts}`,
+    o.hint ? `GỢI Ý CỦA NGƯỜI ĐĂNG: ${o.hint}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+/**
+ * The AI's caption made ready for the box: no code fence or quotes around it, at most
+ * `hashtagsMax` hashtags (the later ones dropped) and `maxChars` characters.
+ */
+export function tidyCaption(answer: string): string {
+  let t = answer.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
+  if (/^["“].*["”]$/s.test(t)) t = t.slice(1, -1).trim();
+  let tags = 0;
+  t = t.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, (m) => (++tags > CAPTION_LIMITS.hashtagsMax ? '' : m));
+  t = t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t.length > CAPTION_LIMITS.maxChars ? t.slice(0, CAPTION_LIMITS.maxChars).trimEnd() : t;
+}
+
 /** Make a new item from this one's current text, in another language, market or platform. */
 export const variantSchema = z.object({
   language,

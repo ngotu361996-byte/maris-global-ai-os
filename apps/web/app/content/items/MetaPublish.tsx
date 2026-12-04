@@ -13,6 +13,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { CaptionWriter } from './CaptionWriter';
 
 /** yyyy-MM-ddTHH:mm in the browser's time, for a datetime-local input. */
 const toLocalInput = (d: Date) => {
@@ -171,16 +172,18 @@ export function MetaPublish({ detail }: { detail: ItemDetailResponse }) {
               />
             </label>
           ) : (
-            <label className="mb-2 block text-sm">
+            <div className="mb-2 block text-sm">
               <span className="text-muted">Chú thích</span>
+              <CaptionWriter itemId={detail.id} onCaption={setCaption} />
               <textarea
+                aria-label="Chú thích"
                 className={inputCls}
-                rows={3}
+                rows={6}
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}
                 placeholder="Nội dung đi kèm ảnh hoặc video; Instagram tối đa 2.200 ký tự và 30 hashtag"
               />
-            </label>
+            </div>
           )}
           <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-1.5">

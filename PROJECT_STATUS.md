@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 99, AI xem lại vùng che trong Xử lý video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 100, AI viết chú thích khi đăng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -260,6 +260,16 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 100 – AI viết chú thích khi đăng (Giai đoạn 15)
+
+- Theo yêu cầu của chủ hệ thống ngày 2026-12-04 (có ảnh khung "Đăng lên Facebook và Instagram"): "phần chú thích này tôi muốn AI đề xuất viết bài cho tôi". Phần AI viết bài sẵn có (Sprint 17) chỉ tạo phiên bản cho thành phẩm dạng chữ, chưa nối với ô Chú thích khi đăng video hay ảnh
+- Đường dẫn mới `POST /content/items/:id/caption-draft` (quyền `content.generate`, 20 lần mỗi phút): `hint` (gợi ý, tối đa 500 ký tự), `productAssetIds` (thông tin sản phẩm đã xác minh, thêm vào những sản phẩm thành phẩm đã dùng). AI nhận tên thành phẩm, ghi chú phiên bản, tên các tệp nguồn, phụ đề tiếng Việt mới nhất của video nguồn (tối đa 3.000 ký tự) và dữ liệu sản phẩm đã xác minh; viết một chú thích tiếng Việt kèm 5 đến 10 hashtag, tối đa 2.200 ký tự và 30 hashtag (`CAPTION_RULES`, `captionPrompt`, `tidyCaption`)
+- Chỉ trả về bản nháp, không lưu. Số liệu không có trong dữ liệu được nêu thành cảnh báo (`factWarnings` như Sprint 17). Đi qua Emergency Stop, Cost Governor, AI Router (ưu tiên model có khả năng "chat" trong Model Registry); ghi `ai.provider_calls` và audit `content.item.caption_drafted`
+- Web: trong khung "Đăng lên Facebook và Instagram", trên ô Chú thích có ô "Gợi ý cho AI" và nút "AI viết chú thích"; bài AI viết thay chữ trong ô, kèm tên model, chi phí và cảnh báo; ô Chú thích cao hơn (6 dòng)
+- Không migration, không đổi Worker
+- Kiểm thử: `apps/api/test/sprint100.e2e-spec.ts` (4 bài, với OpenAI giả); `docs/API.md` và `api-contract.json` thêm đường dẫn mới
+- Giới hạn: chưa có nút này ở phần đăng TikTok và YouTube; chưa gọi OpenAI thật trong môi trường phát triển
 
 ## Sprint 99 – AI xem lại vùng che trong Xử lý video (Giai đoạn 15)
 

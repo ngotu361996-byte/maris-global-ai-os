@@ -9,6 +9,7 @@ import { ContentCreativeService } from './content-creative.service';
 import { ContentScenesService } from './content-scenes.service';
 import { ContentVideoGenService } from './content-video-gen.service';
 import { ContentVisualCheckService } from './content-visual-check.service';
+import { ContentCaptionService } from './content-caption.service';
 import { ContentAgentController, ContentController } from './content.controller';
 import { EditPlansService } from './edit-plans.service';
 import { SubtitlesService } from './subtitles.service';
@@ -22,7 +23,7 @@ import { SecretsModule } from '../secrets/secrets.module';
 @Module({
   imports: [AiModule, DevicesModule, SecretsModule],
   controllers: [ContentController, ContentAgentController],
-  providers: [ContentService, ContentAiService, ContentImageEditService, ContentAssembleService, ContentCreativeService, ContentLocalizeService, ContentMediaService, ContentScenesService, ContentVideoGenService, ContentVisualCheckService, ContentVoiceService, EditPlansService, SubtitlesService],
+  providers: [ContentService, ContentCaptionService, ContentAiService, ContentImageEditService, ContentAssembleService, ContentCreativeService, ContentLocalizeService, ContentMediaService, ContentScenesService, ContentVideoGenService, ContentVisualCheckService, ContentVoiceService, EditPlansService, SubtitlesService],
   exports: [ContentService],
 })
 export class ContentModule {}
