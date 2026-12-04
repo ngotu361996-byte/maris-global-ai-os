@@ -1136,6 +1136,73 @@ test('covers: an area in percent of the frame is blurred or filled before scalin
   );
 });
 
+test('old text is erased and filled in from around it, the AI picks the cleanest way (Sprint 102)', async (t) => {
+  const { coverFilters, surroundBusy, findFfmpeg } = await import('./video');
+  const { coversFromTextAreas, jobFeatures, jobInputFor, COVER_ERASE_BUSY_MAX } = await import(
+    '@maris/contracts'
+  );
+  // The filter: delogo over the area grown by 0.6 of its height, a pixel inside the frame.
+  const g = coverFilters([{ x: 25, y: 50, w: 50, h: 10, mode: 'erase', color: '#000000', toSec: 2 }], 640, 360)!;
+  assert.deepEqual(g.graph, ["[0:v]delogo=x=138:y=158:w=364:h=80:enable='between(t,0.000,2.000)'[cv0]"]);
+  const edge = coverFilters([{ x: 0, y: 90, w: 100, h: 10, mode: 'erase', color: '#000000' }], 640, 360)!;
+  assert.equal(edge.graph[0], '[0:v]delogo=x=1:y=302:w=638:h=57[cv0]');
+  // A plain surround is erased, a busy one gets a band of its colour.
+  const found = coversFromTextAreas({
+    frames: 24,
+    areas: [
+      { x: 10, y: 80, w: 80, h: 4, share: 1, color: '#101010', busy: 30 },
+      { x: 10, y: 60, w: 80, h: 6, share: 0.1, color: '#202020', busy: COVER_ERASE_BUSY_MAX + 1 },
+      { x: 10, y: 10, w: 30, h: 4, share: 1, busy: 2 },
+      { x: 50, y: 10, w: 30, h: 4, share: 1, color: '#303030' },
+    ],
+  });
+  assert.deepEqual(
+    found.map((c) => [c.mode, c.color]),
+    [['erase', '#101010'], ['color', '#202020'], ['erase', '#000000'], ['color', '#303030']],
+  );
+  // Only a worker that knows how gets a job with an erased area; nothing is taken out for others.
+  assert.deepEqual(jobFeatures('media.video', { covers: [found[0]] }), ['media.video.covers', 'media.cover_erase']);
+  assert.deepEqual(jobFeatures('media.video', { covers: [found[1]] }), ['media.video.covers']);
+  assert.ok(jobFeatures('media.assemble', { clips: [{ covers: [found[0]] }] }).includes('media.cover_erase'));
+  assert.deepEqual(jobInputFor('media.video', { covers: [found[0]] }, ['media.video.covers', 'media.cover_erase']), {
+    covers: [found[0]],
+  });
+  // The spread of brightness around an area, in the frames its text shows.
+  const W = 40;
+  const H = 40;
+  const frames = Buffer.alloc(W * H * 3 * 2, 100);
+  for (let i = W * H * 3; i < frames.length; i += 6) frames[i] = frames[i + 1] = frames[i + 2] = 250;
+  const area = { x: 25, y: 40, w: 50, h: 20 };
+  assert.equal(surroundBusy(frames, { width: W, height: H }, 2, { ...area, first: 0, last: 0 }), 0);
+  assert.ok(surroundBusy(frames, { width: W, height: H }, 2, { ...area, first: 1, last: 1 })! > 60);
+
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { execFileSync } = await import('node:child_process');
+  // A grey picture with a white block of "text" in the middle: erased, the area is grey again.
+  const raw = execFileSync(ff.ffmpeg, [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x404040:size=640x360:rate=25:duration=1,drawbox=x=200:y=170:w=240:h=20:color=white:t=fill',
+    '-filter_complex',
+    `[0:v]${g.graph[0]!.slice('[0:v]'.length, g.graph[0]!.lastIndexOf('['))}`,
+    '-frames:v',
+    '1',
+    '-f',
+    'rawvideo',
+    '-pix_fmt',
+    'gray',
+    '-',
+  ]);
+  let worst = 0;
+  for (let y = 170; y < 190; y++)
+    for (let x = 200; x < 440; x++) worst = Math.max(worst, Math.abs(raw[y * 640 + x]! - 0x40));
+  assert.ok(worst < 12, `the text is gone (${worst})`);
+});
+
 test('covers hide old text printed in the video (FFmpeg)', async (t) => {
   const { findFfmpeg, runFfmpeg, videoArgs } = await import('./video');
   const ff = await findFfmpeg();
@@ -2988,7 +3055,10 @@ test('real models: text printed in a video is found in the Media AI container', 
         return 1;
       },
     },
-  )) as { frames: number; areas: { x: number; y: number; w: number; h: number; share: number }[] };
+  )) as {
+    frames: number;
+    areas: { x: number; y: number; w: number; h: number; share: number; busy?: number }[];
+  };
   assert.equal(result.frames, 24);
   const covers = coversFromTextAreas(result);
   // The line's letters are at 22.6–77.4% across and 80.0–82.1% down; the area holds them closely.
@@ -3005,9 +3075,11 @@ test('real models: text printed in a video is found in the Media AI container', 
   assert.ok(title, `the brief title is found: ${JSON.stringify(result.areas)}`);
   assert.ok(title.fromSec === undefined && title.toSec !== undefined && title.toSec <= 1.5, JSON.stringify(title));
   assert.ok(covers.length <= 4, 'the moving picture itself is not text');
-  // Each area comes with the colour of the picture around it, and is covered with that colour.
+  // Each area comes with the colour of the picture around it and how busy that picture is: a calm
+  // background is erased and patched, a busy one is covered with that colour.
+  assert.ok(result.areas.every((a) => typeof a.busy === 'number'), JSON.stringify(result.areas));
   for (const c of [line, mark, title]) {
-    assert.equal(c.mode, 'color', JSON.stringify(c));
+    assert.ok(c.mode === 'erase' || c.mode === 'color', JSON.stringify(c));
     assert.match(c.color, /^#[0-9a-f]{6}$/);
   }
   assert.ok(notes.some((n) => /khung hình/.test(n)));

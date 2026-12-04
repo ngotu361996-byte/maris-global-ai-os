@@ -438,6 +438,56 @@ export function surroundColor(
   return `#${hist.map((h) => median(h).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/**
+ * How varied the picture around an area is while its text shows (Sprint 102): the median, over
+ * the frames from `first` to `last`, of the spread (standard deviation) of the brightness on the
+ * ring around the area that `surroundColor` reads. Null when the area leaves no room around it.
+ */
+export function surroundBusy(
+  frames: Buffer,
+  size: { width: number; height: number },
+  count: number,
+  area: { x: number; y: number; w: number; h: number; first?: number; last?: number },
+): number | null {
+  const { width: W, height: H } = size;
+  const x0 = Math.max(0, Math.floor((area.x / 100) * W));
+  const y0 = Math.max(0, Math.floor((area.y / 100) * H));
+  const x1 = Math.min(W, Math.ceil(((area.x + area.w) / 100) * W));
+  const y1 = Math.min(H, Math.ceil(((area.y + area.h) / 100) * H));
+  const t = Math.max(2, Math.round((y1 - y0) * 0.4));
+  const ox0 = Math.max(0, x0 - t);
+  const oy0 = Math.max(0, y0 - t);
+  const ox1 = Math.min(W, x1 + t);
+  const oy1 = Math.min(H, y1 + t);
+  const from = Math.max(0, Math.min(count - 1, area.first ?? 0));
+  const to = Math.max(from, Math.min(count - 1, area.last ?? count - 1));
+  const spreads: number[] = [];
+  for (let f = from; f <= to; f++) {
+    const base = f * W * H * 3;
+    let n = 0;
+    let sum = 0;
+    let sq = 0;
+    for (let y = oy0; y < oy1; y++) {
+      const inRows = y >= y0 && y < y1;
+      for (let x = ox0; x < ox1; x++) {
+        if (inRows && x >= x0 && x < x1) {
+          x = x1 - 1;
+          continue;
+        }
+        const i = base + (y * W + x) * 3;
+        const l = 0.299 * frames[i]! + 0.587 * frames[i + 1]! + 0.114 * frames[i + 2]!;
+        sum += l;
+        sq += l * l;
+        n++;
+      }
+    }
+    if (n > 0) spreads.push(Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)));
+  }
+  if (spreads.length === 0) return null;
+  spreads.sort((a, b) => a - b);
+  return Math.round(spreads[Math.floor(spreads.length / 2)]! * 10) / 10;
+}
+
 /** The size of the frames a text search looks at: at most `maxSide`, both sides multiples of 32. */
 export function textFrameSize(probe: Pick<Probe, 'width' | 'height'>, maxSide: number) {
   const s = maxSide / Math.max(probe.width, probe.height);
@@ -1137,7 +1187,10 @@ export function coverFilters(
             : `:enable='between(t,${a.toFixed(3)},${b.toFixed(3)})'`,
       };
     })
-    .filter((x): x is { c: VideoCover; enable: string } => x !== null);
+    .filter((x): x is { c: VideoCover; enable: string } => x !== null)
+    // Bands and blurs first, erasing last (Sprint 102): an erased area is filled in from its
+    // edges, which should be a band next to it rather than the old text the band hides.
+    .sort((a, b) => Number(a.c.mode === 'erase') - Number(b.c.mode === 'erase'));
   if (shown.length === 0) return null;
   let label = from;
   shown.forEach(({ c, enable }, i) => {
@@ -1146,7 +1199,17 @@ export function coverFilters(
     const w = Math.max(8, Math.min(srcW - x, even((srcW * c.w) / 100)));
     const h = Math.max(8, Math.min(srcH - y, even((srcH * c.h) / 100)));
     const out = `${prefix}cv${i}`;
-    if (c.mode === 'color')
+    if (c.mode === 'erase') {
+      // Sprint 102: FFmpeg's delogo fills the area in from its edges. The edges must be the
+      // picture, not the outline or glow of the letters: the area grows by 0.6 of its height
+      // (4 pixels at least), and stays a pixel inside the frame as delogo asks.
+      const m = Math.max(4, Math.round(h * 0.6));
+      const ex = Math.max(1, x - m);
+      const ey = Math.max(1, y - m);
+      const ew = Math.max(4, Math.min(srcW - 1, x + w + m) - ex);
+      const eh = Math.max(4, Math.min(srcH - 1, y + h + m) - ey);
+      graph.push(`[${label}]delogo=x=${ex}:y=${ey}:w=${ew}:h=${eh}${enable}[${out}]`);
+    } else if (c.mode === 'color')
       graph.push(
         `[${label}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x${c.color.slice(1)}@1:t=fill${enable}[${out}]`,
       );

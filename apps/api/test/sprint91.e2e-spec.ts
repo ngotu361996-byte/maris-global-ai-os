@@ -150,7 +150,7 @@ describe('Sprint 91 (e2e): an assembly that hides old text goes to a worker that
   it('refuses areas outside the picture or too many of them, and queues nothing', async () => {
     for (const covers of [
       [{ ...BAND, w: 95 }],
-      [{ ...BAND, mode: 'erase' }],
+      [{ ...BAND, mode: 'paint' }],
       Array.from({ length: VIDEO_COVERS_MAX + 1 }, () => BAND),
     ])
       await http

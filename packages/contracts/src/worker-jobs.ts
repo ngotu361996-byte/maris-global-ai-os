@@ -460,10 +460,12 @@ const seconds = z.number().min(0).max(MEDIA_LIMITS.videoMaxSec);
 
 /** Most areas of the source picture one video job may cover (Sprint 54). */
 export const VIDEO_COVERS_MAX = 4;
-export const VIDEO_COVER_MODES = ['blur', 'color'] as const;
+/** `erase` (Sprint 102): the text is taken out and the picture filled in from around it. */
+export const VIDEO_COVER_MODES = ['blur', 'color', 'erase'] as const;
 export const VIDEO_COVER_MODE_LABEL: Record<(typeof VIDEO_COVER_MODES)[number], string> = {
   blur: 'Làm mờ',
   color: 'Phủ màu',
+  erase: 'Xóa chữ, vá nền',
 };
 const pct = z.number().min(0).max(100);
 /**
@@ -936,6 +938,7 @@ export const WORKER_FEATURES = [
   'media.assemble.subtitles',
   'media.assemble.text_color',
   'media.cover_times',
+  'media.cover_erase',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -959,6 +962,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.subtitles': 'in phụ đề lên video dựng',
   'media.assemble.text_color': 'đổi màu chữ trên video dựng',
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
+  'media.cover_erase': 'xóa chữ cũ và vá nền',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -973,6 +977,8 @@ const usesSubtitleOnCover = (i: Loose) =>
   usesSubtitles(i) && (i.subtitleStyle as Loose | undefined)?.position === 'cover';
 
 /** Some area is covered only while its text shows (Sprint 96). */
+const erases = (covers: unknown) =>
+  Array.isArray(covers) && covers.some((c) => (c as Loose | null)?.mode === 'erase');
 const timed = (covers: unknown) =>
   Array.isArray(covers) &&
   covers.some((c) => {
@@ -1018,6 +1024,8 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (textColoured(i)) need.push('media.assemble.text_color');
     if (Array.isArray(i.clips) && i.clips.some((c) => timed((c as Loose | null)?.covers)))
       need.push('media.cover_times');
+    if (Array.isArray(i.clips) && i.clips.some((c) => erases((c as Loose | null)?.covers)))
+      need.push('media.cover_erase');
     return need;
   }
   if (kind === 'media.ai.image') {
@@ -1041,6 +1049,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (i.reframe === true) need.push('media.video.reframe');
   if (typeof i.musicAssetId === 'string') need.push('media.video.music');
   if (timed(i.covers)) need.push('media.cover_times');
+  if (erases(i.covers)) need.push('media.cover_erase');
   return need;
 }
 
@@ -1156,16 +1165,29 @@ export const textAreasResultSchema = z.object({
          */
         text: z.string().max(200).optional(),
         sure: z.number().finite().min(0).max(1).optional(),
+        /**
+         * How varied the picture around the text is while it shows (Sprint 102): the spread of
+         * its brightness, 0 for a plain colour up to about 128. A plain surround is filled in
+         * cleanly when the text is erased.
+         */
+        busy: z.number().finite().min(0).max(255).optional(),
       }),
     )
     .max(16),
 });
+/**
+ * At most this spread of brightness around an area (`busy`), the AI's cleanest way is to erase
+ * the text and fill it in from around it; above it, filling it in leaves streaks of what is around
+ * (a hand, a product), and a band of the surrounding colour is cleaner (Sprint 102, measured on
+ * the owner's video: 38 below a subtitle line filled in cleanly, 71 over a hand did not).
+ */
+export const COVER_ERASE_BUSY_MAX = 45;
 export type TextAreasResult = z.infer<typeof textAreasResultSchema>;
 
 /**
- * The areas a search found, as areas to cover: inside the frame, at most four. An area whose
- * surrounding colour is known is filled with it, a plain band the new subtitles read well on; the
- * others are blurred.
+ * The areas a search found, as areas to cover: inside the frame, at most four. An area on a plain
+ * surround is erased and filled in (Sprint 102); otherwise one whose surrounding colour is known
+ * is filled with it, a plain band the new subtitles read well on, and the others are blurred.
  */
 /**
  * When a text seen in frames `first` to `last` of `count` frames taken evenly from a video of
@@ -1210,10 +1232,12 @@ function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string
       ...(a.fromSec !== undefined ? { fromSec: a.fromSec } : {}),
       ...(a.toSec !== undefined ? { toSec: a.toSec } : {}),
     };
+    // The cleanest way (Sprint 102): erased on a plain surround, a band of its colour otherwise.
+    const plain = a.busy !== undefined && a.busy <= COVER_ERASE_BUSY_MAX;
     out.push({
       cover: a.color
-        ? { x, y, w, h, mode: 'color', color: a.color.toLowerCase(), ...when }
-        : { x, y, w, h, mode: 'blur', color: '#000000', ...when },
+        ? { x, y, w, h, mode: plain ? 'erase' : 'color', color: a.color.toLowerCase(), ...when }
+        : { x, y, w, h, mode: plain ? 'erase' : 'blur', color: '#000000', ...when },
       text: a.text?.trim() ?? '',
     });
     if (out.length === FIND_TEXT.areasMax) break;

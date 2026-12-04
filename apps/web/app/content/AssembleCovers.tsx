@@ -19,24 +19,29 @@ const moving = (s: TextSearchResponse | null | undefined) =>
   s?.status === 'queued' || s?.status === 'running';
 
 /**
- * The areas with one colour for every band (Sprint 94), or as the search found them (`null`:
- * each area keeps the colour the AI read beside the old text).
+ * How the old text is hidden in every video (Sprint 94, Sprint 102): `null` as the AI found
+ * cleanest for each area (erased on a plain surround, a band of the surrounding colour
+ * otherwise), 'band' a band of the colour the AI read beside each text, 'erase' every text erased
+ * and filled in, or one colour (#rrggbb) for every band.
  */
-export function bandCovers(covers: CoversByAsset, band: string | null): CoversByAsset {
+export type CoverLook = null | 'band' | 'erase' | string;
+export function bandCovers(covers: CoversByAsset, band: CoverLook): CoversByAsset {
   if (!band) return covers;
-  return Object.fromEntries(
-    Object.entries(covers).map(([id, list]) => [
-      id,
-      list.map((c) => ({ ...c, mode: 'color' as const, color: band })),
-    ]),
-  );
+  const look = (c: VideoCover): VideoCover =>
+    band === 'erase'
+      ? { ...c, mode: 'erase' }
+      : band === 'band'
+        ? { ...c, mode: c.mode === 'blur' ? 'blur' : 'color' }
+        : { ...c, mode: 'color', color: band };
+  return Object.fromEntries(Object.entries(covers).map(([id, list]) => [id, list.map(look)]));
 }
 
 /** Where an area is in the picture, in the words of the list (Sprint 95). */
 export function bandPlace(c: VideoCover): string {
   const mid = c.y + c.h / 2;
   const where = mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
-  return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình${coverWhen(c)})`;
+  const how = c.mode === 'erase' ? ', AI chọn xóa chữ, vá nền' : c.mode === 'color' ? ', AI chọn dải màu' : '';
+  return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình${coverWhen(c)}${how})`;
 }
 
 /** The found areas without those the user turned off, by their place in the list. */
@@ -75,9 +80,9 @@ export function AssembleCovers({
   onToggle: (on: boolean) => void;
   /** The areas of every video whose search is done; a video missing here is not ready. */
   onCovers: (covers: CoversByAsset) => void;
-  /** One colour for every band, or null to keep what the search found. */
-  band: string | null;
-  onBand: (band: string | null) => void;
+  /** How the old text is hidden: see `CoverLook`. */
+  band: CoverLook;
+  onBand: (band: CoverLook) => void;
   onError?: (e: unknown) => void;
 }) {
   const [searches, setSearches] = useState<Record<string, TextSearchResponse | null>>({});
@@ -266,17 +271,22 @@ export function AssembleCovers({
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
-              Màu dải che
+              Cách che
               <select
                 className={`${inputCls} !w-auto`}
-                value={band === null ? 'ai' : 'own'}
-                onChange={(e) => onBand(e.target.value === 'ai' ? null : '#000000')}
+                value={band === null || band === 'band' || band === 'erase' ? (band ?? 'ai') : 'own'}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  onBand(v === 'ai' ? null : v === 'own' ? '#000000' : v);
+                }}
               >
-                <option value="ai">Theo AI (giống nền quanh chữ cũ)</option>
-                <option value="own">Tự chọn một màu</option>
+                <option value="ai">Theo AI (cách sạch nhất cho từng vùng)</option>
+                <option value="erase">Xóa chữ, vá nền</option>
+                <option value="band">Dải màu giống nền quanh chữ cũ</option>
+                <option value="own">Dải một màu tự chọn</option>
               </select>
             </label>
-            {band !== null && (
+            {band !== null && band !== 'band' && band !== 'erase' && (
               <input
                 type="color"
                 aria-label="Màu dải che tự chọn"
