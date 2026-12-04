@@ -3055,7 +3055,10 @@ test('real models: text printed in a video is found in the Media AI container', 
         return 1;
       },
     },
-  )) as { frames: number; areas: { x: number; y: number; w: number; h: number; share: number }[] };
+  )) as {
+    frames: number;
+    areas: { x: number; y: number; w: number; h: number; share: number; busy?: number }[];
+  };
   assert.equal(result.frames, 24);
   const covers = coversFromTextAreas(result);
   // The line's letters are at 22.6–77.4% across and 80.0–82.1% down; the area holds them closely.
@@ -3072,9 +3075,11 @@ test('real models: text printed in a video is found in the Media AI container', 
   assert.ok(title, `the brief title is found: ${JSON.stringify(result.areas)}`);
   assert.ok(title.fromSec === undefined && title.toSec !== undefined && title.toSec <= 1.5, JSON.stringify(title));
   assert.ok(covers.length <= 4, 'the moving picture itself is not text');
-  // Each area comes with the colour of the picture around it, and is covered with that colour.
+  // Each area comes with the colour of the picture around it and how busy that picture is: a calm
+  // background is erased and patched, a busy one is covered with that colour.
+  assert.ok(result.areas.every((a) => typeof a.busy === 'number'), JSON.stringify(result.areas));
   for (const c of [line, mark, title]) {
-    assert.equal(c.mode, 'color', JSON.stringify(c));
+    assert.ok(c.mode === 'erase' || c.mode === 'color', JSON.stringify(c));
     assert.match(c.color, /^#[0-9a-f]{6}$/);
   }
   assert.ok(notes.some((n) => /khung hình/.test(n)));
