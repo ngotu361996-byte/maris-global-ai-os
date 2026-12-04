@@ -193,7 +193,7 @@ TEXT_READ_FRAMES = 4
 TEXT_READ_LETTERS = 2
 TEXT_READ_SURE = 0.5
 TEXT_MAX_SIDE = 960
-TEXT_MAX_FRAMES = 48
+TEXT_MAX_FRAMES = 120
 TEXT_AREAS_MAX = 4
 TEXT_CELL = 8
 
@@ -217,11 +217,11 @@ def text_session(model=None, name=TEXT_MODEL):
     return ort.InferenceSession(model, opts, providers=["CPUExecutionProvider"])
 
 
-def text_areas(heat, share, shots=None):
+def text_areas(heat, share, shots=None, limit=TEXT_AREAS_MAX):
     """Boxes around the places of a heat map (share of frames with text there), in percent.
 
     Places with text in at least `share` of the frames are joined when they are close (the letters
-    and words of a line, lines of one block); the strongest TEXT_AREAS_MAX boxes are returned.
+    and words of a line, lines of one block); the strongest `limit` boxes are returned.
     With `shots` (frames x height x width, true where a frame has text), each box also says in
     which frames its text shows: the first and the last of them, counted from 0.
     """
@@ -261,7 +261,7 @@ def text_areas(heat, share, shots=None):
             boxes.append((weight, left, top, right + 1, bottom + 1))
     boxes.sort(reverse=True)
     out = []
-    for weight, left, top, right, bottom in boxes[:TEXT_AREAS_MAX]:
+    for weight, left, top, right, bottom in boxes[:limit]:
         # The exact pixels with text inside the box of cells.
         part = heat[top * c : bottom * c, left * c : right * c] >= share
         rows = np.nonzero(part.any(axis=1))[0]
@@ -425,13 +425,18 @@ def find_text(raw, width, height, model=None, reader=None):
         shots[i] = prob[:height, :width] > 0.3
         print(f"progress {i + 1}", file=sys.stderr, flush=True)
     heat = shots.mean(axis=0, dtype=np.float32)
-    # Printed text stays in place: in two frames at least, and in a seventh of them (a picture that
-    # moves gives the detector a false word here and there, in a frame or two).
-    share = max(min(2, count) / count, 1 / 7)
-    areas = text_areas(heat, share - 1e-6, shots)
     if model is None or reader is not None:
-        areas = read_areas(frames, areas, TextReader(reader), shots)
-    return {"frames": count, "areas": areas}
+        # With the reader (Sprint 101): text in two frames is enough, so a title that shows for a
+        # second or two is found too; the reader drops what only looks like letters. More places
+        # are looked at, and the strongest of those with letters are kept.
+        share = min(2, count) / count
+        areas = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
+        areas = read_areas(frames, areas, TextReader(reader), shots)[:TEXT_AREAS_MAX]
+        return {"frames": count, "areas": areas}
+    # Without it, printed text stays in place: in two frames at least, and in a seventh of them (a
+    # picture that moves gives the detector a false word here and there, in a frame or two).
+    share = max(min(2, count) / count, 1 / 7)
+    return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
 
 
 def selftest():
@@ -556,6 +561,13 @@ def selftest():
     assert text == "ab" and sure > 0.9, f"reader {text} {sure}"
     read = find_text(frames.tobytes(), 96, 160, det, rec.SerializeToString())["areas"]
     assert [a["text"] for a in read] == ["ab", "ab"] and all(a["sure"] > 0.9 for a in read), f"read {read}"
+    # With the reader, a title in 2 frames of 24 is found too (a seventh would be 4 frames).
+    short = np.zeros((24, 160, 96, 3), dtype=np.uint8)
+    short[0:2, 8:24, 16:80] = 255
+    short[:, 128:144, 16:80] = 255
+    both = sorted(find_text(short.tobytes(), 96, 160, det, rec.SerializeToString())["areas"], key=lambda a: a["y"])
+    assert [(a["first"], a["last"]) for a in both] == [(0, 1), (0, 23)], f"short title {both}"
+    assert len(find_text(short.tobytes(), 96, 160, det)["areas"]) == 1, "short title without the reader"
     # Two rows of an area are read one by one, and a place with no letters is dropped.
     mask = np.zeros((40, 64), dtype=bool)
     mask[4:10, :] = mask[24:30, :] = True

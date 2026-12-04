@@ -1109,11 +1109,27 @@ export function jobInputFor(
 // ------------------------------------------------------------------ text in a video (Sprint 55)
 
 /** Finding the text printed in a video: frames looked at, their largest side, areas returned. */
-export const FIND_TEXT = { frames: 24, maxSide: 960, areasMax: VIDEO_COVERS_MAX } as const;
+export const FIND_TEXT = {
+  /** Frames looked at: two a second (Sprint 101), at least `frames` and at most `framesMax`. */
+  frames: 24,
+  framesMax: 120,
+  perSec: 2,
+  maxSide: 960,
+  areasMax: VIDEO_COVERS_MAX,
+} as const;
+/**
+ * How many frames a text search looks at in a video (Sprint 101): two a second, so a title that
+ * shows for a second or two is in a few of them; 24 at least, 120 at most (a video over a minute
+ * is looked at more thinly).
+ */
+export function textFrameCount(durationSec: number): number {
+  const n = Math.round((Number.isFinite(durationSec) ? durationSec : 0) * FIND_TEXT.perSec);
+  return Math.min(FIND_TEXT.framesMax, Math.max(FIND_TEXT.frames, n));
+}
 const areaPct = z.number().finite().min(0).max(100);
 /** What a media.find_text job returns: areas in percent of the frame, strongest first. */
 export const textAreasResultSchema = z.object({
-  frames: z.number().int().min(1).max(FIND_TEXT.frames),
+  frames: z.number().int().min(1).max(FIND_TEXT.framesMax),
   areas: z
     .array(
       z.object({

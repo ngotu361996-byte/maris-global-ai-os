@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 101, AI viết chú thích cho TikTok và YouTube)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 101, AI viết chú thích cho TikTok và YouTube, tìm cả chữ hiện ngắn)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -261,15 +261,18 @@ Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
-## Sprint 101 – AI viết chú thích cho TikTok và YouTube (Giai đoạn 15)
+## Sprint 101 – AI viết chú thích cho TikTok và YouTube, tìm cả chữ hiện ngắn (Giai đoạn 15)
 
 - Chủ hệ thống bảo làm tiếp ("làm tiếp nào", 2026-12-04 10:07) sau khi cập nhật máy với Sprint 99 và 100. Sprint này gỡ giới hạn "chưa có nút này ở phần đăng TikTok và YouTube" của Sprint 100
 - `POST /content/items/:id/caption-draft` nhận thêm `platform` (`meta`, `tiktok`, `youtube`; mặc định `meta` như Sprint 100). Mỗi nơi có lời dặn riêng cho AI (`captionRules`): TikTok là chú thích ngắn, 3 đến 6 hashtag; YouTube là tiêu đề, mô tả và thẻ theo mẫu "TIÊU ĐỀ / MÔ TẢ / THẺ"
 - YouTube: câu trả lời được tách và cắt cho vừa luật YouTube (`parseYoutubeDraft`): tiêu đề không có hashtag, tối đa 100 ký tự; mô tả tối đa 5.000 byte; thẻ bỏ dấu #, bỏ trùng, tổng tối đa 500 ký tự. Kết quả có thêm `title`, `tags`; số liệu trong tiêu đề cũng được kiểm. Audit `content.item.caption_drafted` ghi thêm `platform`
 - Web: khung "Đăng lên TikTok" có ô gợi ý và nút "AI viết chú thích" trên ô Chú thích (ô cao hơn, 5 dòng); khung "Đăng lên YouTube" có nút "AI viết tiêu đề, mô tả, thẻ" điền cả ba ô (ô Mô tả 6 dòng)
-- Không migration, không đổi Worker, không thêm đường dẫn
+- Không migration, không thêm đường dẫn
 - Kiểm thử: `apps/api/test/sprint101.e2e-spec.ts` (6 bài, với OpenAI giả); `docs/API.md` ghi thêm `platform`
 - Giới hạn: chưa gọi OpenAI thật trong môi trường phát triển; chú thích TikTok ở chế độ "gửi vào hộp nháp" không có ô nên không có nút
+- **Tìm cả chữ hiện ngắn** (báo lỗi của chủ hệ thống 2026-12-04 10:15, có ảnh video dựng lúc 10:12): dòng tiêu đề tiếng Trung to "犀瓦力DC水滴轮" chỉ hiện khoảng 1,5 giây đầu video gốc nên không bị che. Nguyên nhân đọc từ mã: AI tìm chữ chỉ xem 24 khung hình (video 35 giây là 1,5 giây một khung) và chỉ giữ chữ thấy ở ít nhất một phần bảy số khung (4 khung)
+- Worker: xem 2 khung mỗi giây (`textFrameCount`: ít nhất 24, nhiều nhất 120 khung; video trên 1 phút xem thưa hơn). Media AI (`run.py find_text`): khi có mô hình đọc chữ, chữ thấy ở 2 khung là đủ; xét tới 12 chỗ, bỏ chỗ không đọc ra chữ, giữ 4 chỗ mạnh nhất. Giờ che chính xác hơn (khoảng nửa giây). **Cần chạy lại `pnpm worker media-ai setup`** vì `run.py` đổi, rồi bấm tìm lại chữ cũ cho video đã tìm trước đây
+- Kiểm thử thêm: bài Worker cho số khung; selftest Media AI có tiêu đề chỉ hiện ở 2 trong 24 khung (có mô hình đọc chữ thì tìm thấy, không có thì bỏ như trước). Giới hạn: có thể tìm thêm chữ in trên sản phẩm hiện thoáng qua; bấm "AI xem lại vùng che" hoặc bỏ dấu dải đó. Tìm chữ lâu hơn khoảng 3 lần với video 35 giây
 
 ## Sprint 100 – AI viết chú thích khi đăng (Giai đoạn 15)
 

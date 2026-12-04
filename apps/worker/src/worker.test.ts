@@ -3551,6 +3551,21 @@ test('assembling: text on a covered area fits inside it and goes on the widest a
   assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs23\\bord1\.8\}[^\\]+$/);
 });
 
+test('a text search looks at two frames a second, so a short title is seen (Sprint 101)', async () => {
+  const { textFrameCount, textAreaSeconds, textAreasResultSchema, FIND_TEXT } = await import(
+    '@maris/contracts'
+  );
+  assert.equal(textFrameCount(5), FIND_TEXT.frames);
+  assert.equal(textFrameCount(35.5), 71);
+  assert.equal(textFrameCount(600), FIND_TEXT.framesMax);
+  assert.equal(textFrameCount(Number.NaN), FIND_TEXT.frames);
+  // A title seen in frames 0 to 2 of 71 of a 35.5 s video (one every half second): covered
+  // from the start to halfway to the next frame.
+  assert.deepEqual(textAreaSeconds(0, 2, 71, 35.5), { toSec: 1.3 });
+  assert.equal(textAreasResultSchema.safeParse({ frames: 71, areas: [] }).success, true);
+  assert.equal(textAreasResultSchema.safeParse({ frames: 121, areas: [] }).success, false);
+});
+
 test('old text is covered only while it shows (FFmpeg)', async (t) => {
   const { coverFilters, coverSpot, assembleArgs, findFfmpeg } = await import('./video');
   const { textAreaSeconds, coversFromTextAreas, jobFeatures } = await import('@maris/contracts');
