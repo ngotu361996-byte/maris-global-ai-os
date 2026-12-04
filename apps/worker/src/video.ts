@@ -445,15 +445,17 @@ export function textFrameSize(probe: Pick<Probe, 'width' | 'height'>, maxSide: n
   return { width: fit(probe.width), height: fit(probe.height) };
 }
 
-/** FFmpeg arguments that write `count` frames spread over the video as raw RGB to stdout. */
+/** FFmpeg arguments that write `count` frames spread over the video as raw RGB to stdout, from the first. */
 export function textFrameArgs(
   source: string,
   size: { width: number; height: number },
   durationSec: number,
   count: number,
 ): string[] {
-  // One frame per equal part of the video, from the middle of each part.
-  const fps = count / Math.max(durationSec, 0.1);
+  // The first frame of each equal part, so the very first frame of the video too (the picture a
+  // player shows before it plays, where a title may flash for a tenth of a second; Sprint 101).
+  // Before, FFmpeg's fps filter kept the last frame of each part and missed such a title.
+  const step = Math.max(durationSec, 0.1) / count;
   return [
     '-hide_banner',
     '-nostdin',
@@ -463,7 +465,9 @@ export function textFrameArgs(
     source,
     '-an',
     '-vf',
-    `fps=${fps.toFixed(6)}:round=near,scale=${size.width}:${size.height}`,
+    `select='isnan(prev_selected_t)+gt(floor(t/${step.toFixed(6)}),floor(prev_selected_t/${step.toFixed(6)}))',scale=${size.width}:${size.height}`,
+    '-fps_mode',
+    'passthrough',
     '-frames:v',
     String(count),
     '-f',
