@@ -23,6 +23,7 @@ import {
   scenesResultSchema,
   textAreasResultSchema,
   textsFromTextAreas,
+  textSpans,
   VIDEO_COLOR_LABEL,
   VIDEO_COVER,
   VIDEO_ASSEMBLED,
@@ -83,6 +84,7 @@ function textSearch(j: WorkerJobResponse): TextSearchResponse {
     finishedAt: j.finishedAt,
     covers: result?.success ? coversFromTextAreas(result.data) : null,
     texts: result?.success ? textsFromTextAreas(result.data) : null,
+    spans: result?.success ? textSpans(result.data) : null,
   };
 }
 /**

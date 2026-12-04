@@ -3277,7 +3277,15 @@ test('real models: text printed in a video is found in the Media AI container', 
       h: number;
       share: number;
       busy?: number;
-      pieces?: { x: number; y: number; w: number; h: number; first: number; last: number }[];
+      pieces?: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        first: number;
+        last: number;
+        busy?: number;
+      }[];
     }[];
   };
   assert.equal(result.frames, 24);
@@ -3301,6 +3309,11 @@ test('real models: text printed in a video is found in the Media AI container', 
   assert.ok(result.areas.every((a) => typeof a.busy === 'number'), JSON.stringify(result.areas));
   // And where its text is line by line (Sprint 104), within the frames it shows in.
   assert.ok(result.areas.every((a) => a.pieces?.length), JSON.stringify(result.areas));
+  // Each line comes with how busy the picture around it is (Sprint 105).
+  assert.ok(
+    result.areas.every((a) => a.pieces!.every((p) => typeof p.busy === 'number')),
+    JSON.stringify(result.areas),
+  );
   for (const c of [line, mark, title]) {
     assert.ok(c.mode === 'erase' || c.mode === 'color', JSON.stringify(c));
     assert.match(c.color, /^#[0-9a-f]{6}$/);

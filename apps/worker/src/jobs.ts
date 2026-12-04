@@ -1198,10 +1198,15 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
                 ? textAreaSeconds(a.first, a.last, count, probe.durationSec)
                 : {};
             // Each line's piece, in seconds (Sprint 104).
-            const pieces = a.pieces?.map((p) => ({
-              ...p,
-              ...textPieceSeconds(p.first, p.last, count, probe.durationSec),
-            }));
+            // How plain the picture around each line is (Sprint 105), for telling clean scenes.
+            const pieces = a.pieces?.map((p) => {
+              const around = surroundBusy(frames, size, count, p);
+              return {
+                ...p,
+                ...textPieceSeconds(p.first, p.last, count, probe.durationSec),
+                ...(around !== null ? { busy: around } : {}),
+              };
+            });
             return {
               ...a,
               ...(color ? { color } : {}),

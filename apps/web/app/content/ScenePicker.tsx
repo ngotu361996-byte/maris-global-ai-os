@@ -1,7 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { AssetResponse, VideoAnalysesResponse, VideoAnalysisResponse } from '@maris/contracts';
+import {
+  cleanSceneRuns,
+  sceneTextLevel,
+  TEXT_LEVEL_LABEL,
+  type AssetResponse,
+  type TextLevel,
+  type TextSearchesResponse,
+  type VideoAnalysesResponse,
+  type VideoAnalysisResponse,
+} from '@maris/contracts';
 import { btnGhostCls } from '@/components/ui';
 import { api, fileUrl } from '@/lib/api';
 
@@ -24,6 +33,12 @@ export function pickScenes(
   return { from: Math.min(chosen.from, clicked), to: Math.max(chosen.from, clicked) };
 }
 
+const LEVEL_CLS: Record<TextLevel, string> = {
+  clean: 'text-green-500',
+  easy: 'text-amber-500',
+  hard: 'text-danger',
+};
+
 /**
  * The scenes of the source video (Sprint 58): a Worker finds where the picture changes and makes
  * one sheet with a picture of every scene. Clicking scenes fills in the part of the video to keep.
@@ -34,8 +49,14 @@ export function ScenePicker({
   onError,
   hint = 'Ô “Cắt từ” và “Đến” bên dưới tự điền theo.',
   clearSignal = 0,
+  onPickMany,
 }: {
   asset: AssetResponse;
+  /**
+   * Adds several parts at once (Sprint 105): every run of scenes that are clean or easy to
+   * clean. Without it there is no such button.
+   */
+  onPickMany?: (cuts: { start: number; end: number | null }[]) => void;
   /** What a click on scenes does on the page that shows them. */
   hint?: string;
   /** Changing this number forgets the scenes clicked, e.g. once they have been used. */
@@ -73,6 +94,16 @@ export function ScenePicker({
   }, [running, path]);
 
   useEffect(() => setChosen(null), [clearSignal]);
+
+  // When old text shows, from the latest search for it (Sprint 105): scenes are marked clean,
+  // easy or hard to clean.
+  const [spans, setSpans] = useState<TextSearchesResponse['search'] | null>(null);
+  useEffect(() => {
+    setSpans(null);
+    api<TextSearchesResponse>(`/content/assets/${asset.id}/find-text`)
+      .then((r) => setSpans(r.search))
+      .catch(() => undefined);
+  }, [asset.id]);
 
   const sheetItem = analysis?.sheet?.itemId ?? null;
   useEffect(() => {
@@ -118,6 +149,9 @@ export function ScenePicker({
   };
 
   const scenes = analysis?.scenes ?? null;
+  const levels =
+    scenes && spans?.spans ? scenes.map((sc) => sceneTextLevel(sc, spans.spans!)) : null;
+  const runs = scenes && levels ? cleanSceneRuns(scenes, levels) : [];
   const notes = analysis?.notes ?? null;
   const sheet = analysis?.sheet ?? null;
   const click = (i: number) => {
@@ -179,6 +213,31 @@ export function ScenePicker({
             {scenes.length} cảnh. Bấm một cảnh để giữ riêng cảnh đó; bấm thêm một cảnh khác để giữ
             từ cảnh này đến cảnh kia. {hint}
           </p>
+          {levels ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-muted">
+                Theo chữ cũ AI tìm thấy: {levels.filter((l) => l === 'clean').length} cảnh sạch,{' '}
+                {levels.filter((l) => l === 'easy').length} cảnh dễ che (nền trơn, xóa sạch),{' '}
+                {levels.filter((l) => l === 'hard').length} cảnh khó che (chữ đè lên tay, sản phẩm).
+              </span>
+              {onPickMany && runs.length > 0 ? (
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={() => {
+                    setChosen(null);
+                    onPickMany(runs);
+                  }}
+                >
+                  + Chỉ lấy cảnh sạch và dễ che ({runs.length} đoạn)
+                </button>
+              ) : null}
+            </div>
+          ) : spans === null || spans?.status === 'completed' ? (
+            <p className="mt-2 text-xs text-muted">
+              Bấm “AI tìm chữ cũ” cho video này để biết cảnh nào sạch, dễ che hay khó che.
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-wrap gap-2">
             {scenes.map((s, i) => {
               const on = !!chosen && i >= chosen.from && i <= chosen.to;
@@ -213,6 +272,11 @@ export function ScenePicker({
                   <span className="block text-muted">
                     {Math.round((s.end - s.start) * 10) / 10} giây
                   </span>
+                  {levels ? (
+                    <span className={`block ${LEVEL_CLS[levels[i]!]}`}>
+                      {TEXT_LEVEL_LABEL[levels[i]!]}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}

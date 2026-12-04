@@ -1254,6 +1254,8 @@ export const textAreasResultSchema = z.object({
               last: z.number().int().min(0),
               fromSec: z.number().finite().min(0).optional(),
               toSec: z.number().finite().min(0).optional(),
+              /** How varied the picture around this line is while it shows (Sprint 105). */
+              busy: z.number().finite().min(0).max(255).optional(),
             }),
           )
           .max(COVER_PIECES_MAX)
@@ -1314,6 +1316,86 @@ export function textPieceSeconds(
     ...(first > 0 ? { fromSec: r2(Math.max(0, (first - 1) * step)) } : {}),
     ...(last < count - 1 ? { toSec: r2(Math.min(durationSec, (last + 1) * step)) } : {}),
   };
+}
+
+/**
+ * How cleanly old text can be taken out of a scene (Sprint 105): `clean` has none, `easy` has text
+ * on a plain surround only (erased and filled in cleanly), `hard` has text over a busy picture
+ * (a hand, the product), where erasing leaves streaks.
+ */
+export const TEXT_LEVELS = ['clean', 'easy', 'hard'] as const;
+export type TextLevel = (typeof TEXT_LEVELS)[number];
+export const TEXT_LEVEL_LABEL: Record<TextLevel, string> = {
+  clean: 'Sạch',
+  easy: 'Dễ che',
+  hard: 'Khó che',
+};
+/** A stretch of the video with old text, and whether erasing it there is hard. */
+export interface TextSpan {
+  fromSec: number;
+  /** null: to the end of the video. */
+  toSec: number | null;
+  hard: boolean;
+}
+
+/**
+ * When old text shows in the video, line by line where the search says so (Sprint 105). A surround
+ * the worker did not measure (a search from before Sprint 102) counts as hard.
+ */
+export function textSpans(result: TextAreasResult): TextSpan[] {
+  const hard = (busy: number | undefined) => busy === undefined || busy > COVER_ERASE_BUSY_MAX;
+  const out: TextSpan[] = [];
+  for (const a of result.areas)
+    if (a.pieces?.length)
+      for (const p of a.pieces)
+        out.push({ fromSec: p.fromSec ?? 0, toSec: p.toSec ?? null, hard: hard(p.busy ?? a.busy) });
+    else out.push({ fromSec: a.fromSec ?? 0, toSec: a.toSec ?? null, hard: hard(a.busy) });
+  return out.sort((x, y) => x.fromSec - y.fromSec);
+}
+
+/**
+ * How cleanly a scene can be used (Sprint 105): the worst text that shows in it. A span counts
+ * when it overlaps the scene for 0.3 s, or half its own length (a title that flashes for a moment).
+ */
+export function sceneTextLevel(
+  scene: { start: number; end: number },
+  spans: readonly TextSpan[],
+): TextLevel {
+  let level: TextLevel = 'clean';
+  for (const s of spans) {
+    const to = s.toSec ?? Infinity;
+    const overlap = Math.min(scene.end, to) - Math.max(scene.start, s.fromSec);
+    const own = to - s.fromSec;
+    if (overlap <= 0 || overlap < Math.min(0.3, own / 2)) continue;
+    if (s.hard) return 'hard';
+    level = 'easy';
+  }
+  return level;
+}
+
+/**
+ * The stretches of scenes to keep when only clean and easy scenes are wanted (Sprint 105): each
+ * run of scenes next to each other that are not hard to clean is one part, `end` null for a run
+ * that reaches the end of the video.
+ */
+export function cleanSceneRuns(
+  scenes: readonly { start: number; end: number }[],
+  levels: readonly TextLevel[],
+): { start: number; end: number | null }[] {
+  const out: { start: number; end: number | null }[] = [];
+  let from = -1;
+  for (let i = 0; i <= scenes.length; i++) {
+    const ok = i < scenes.length && levels[i] !== 'hard';
+    if (ok && from < 0) from = i;
+    if (!ok && from >= 0) {
+      out.push({
+        start: scenes[from]!.start,
+        end: i === scenes.length ? null : scenes[i - 1]!.end,
+      });
+      from = -1;
+    }
+  }
+  return out;
 }
 
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
