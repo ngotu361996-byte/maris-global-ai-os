@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 98, AI xem lại vùng che)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 99, AI xem lại vùng che trong Xử lý video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -260,6 +260,13 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 99 – AI xem lại vùng che trong Xử lý video (Giai đoạn 15)
+
+- Chủ hệ thống chạy Sprint 98 trên máy (2026-12-04 09:38, có ảnh): nút "AI xem lại vùng che" hiện trong Dựng video, danh sách dải ghi chữ máy đọc được; chủ hệ thống tự bỏ dấu dải chữ trên hộp sản phẩm rồi bảo làm tiếp. Sprint này gỡ giới hạn "chưa có nút trong Xử lý video" của Sprint 98
+- Web (khung "Che chữ cũ trên video" của Xử lý video): nút "AI xem lại vùng che" khi có vùng che, gửi mọi vùng đang có (kể cả vùng tự vẽ) qua `POST content/assets/:id/review-covers` của Sprint 98. Vùng AI nói không cần che được bỏ khỏi danh sách, hiện lý do và nút "Che lại"; vùng còn lại ghi chữ máy đọc được và lời AI
+- Không đổi API, Worker, cơ sở dữ liệu. Chỉ cần cập nhật và build lại
+- Kiểm thử: build, typecheck, lint. Chưa thử trên trình duyệt với AI thật
 
 ## Sprint 98 – AI xem lại vùng che (Giai đoạn 15)
 
