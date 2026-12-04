@@ -1374,7 +1374,11 @@ test('text search: frames sized for the detector, found areas become covers, sub
   assert.deepEqual(textFrameSize({ width: 1920, height: 1080 }, 960), { width: 960, height: 544 });
   assert.deepEqual(textFrameSize({ width: 4000, height: 40 }, 960), { width: 960, height: 32 });
   const fa = textFrameArgs('s.mp4', { width: 544, height: 960 }, 12, 24);
-  assert.match(fa[fa.indexOf('-vf') + 1]!, /^fps=2\.000000:round=near,scale=544:960$/);
+  assert.equal(
+    fa[fa.indexOf('-vf') + 1],
+    "select='isnan(prev_selected_t)+gt(floor(t/0.500000),floor(prev_selected_t/0.500000))',scale=544:960",
+  );
+  assert.equal(fa[fa.indexOf('-fps_mode') + 1], 'passthrough');
   assert.equal(fa[fa.indexOf('-frames:v') + 1], '24');
 
   const a = mediaAiArgs('find_text', 'x', undefined, { width: 544, height: 960 });
@@ -2951,8 +2955,8 @@ test('real models: text printed in a video is found in the Media AI container', 
   const dir = mkdtempSync(join(tmpdir(), 'maris-text-test-'));
   const src = join(dir, 'src.mp4');
   // A moving picture with a subtitle line near the bottom (on three seconds out of four), a
-  // watermark in the top left corner and, in the first 0.8 s only, a title just above the line
-  // (Sprint 101: seen in two frames of 24, next to the line).
+  // watermark in the top left corner and, in the first two frames only, a title just above the
+  // line (Sprint 101: a title that flashes at the start, seen in the first frame looked at).
   execFileSync(ff.ffmpeg, [
     '-v',
     'error',
@@ -2963,7 +2967,7 @@ test('real models: text printed in a video is found in the Media AI container', 
     '-t',
     '8',
     '-vf',
-    `drawtext=fontfile=${font}:text='Old subtitle line one':fontsize=26:fontcolor=white:borderw=2:x=(w-tw)/2:y=h*0.80:enable='lt(mod(t,4),3)',drawtext=fontfile=${font}:text='@watermark':fontsize=20:fontcolor=white@0.8:x=20:y=30,drawtext=fontfile=${font}:text='BIG SALE':fontsize=48:fontcolor=yellow:borderw=3:x=(w-tw)/2:y=h*0.80-th-6:enable='lt(t,0.8)'`,
+    `drawtext=fontfile=${font}:text='Old subtitle line one':fontsize=26:fontcolor=white:borderw=2:x=(w-tw)/2:y=h*0.80:enable='lt(mod(t,4),3)',drawtext=fontfile=${font}:text='@watermark':fontsize=20:fontcolor=white@0.8:x=20:y=30,drawtext=fontfile=${font}:text='BIG SALE':fontsize=48:fontcolor=yellow:borderw=3:x=(w-tw)/2:y=h*0.80-th-6:enable='lt(t,0.15)'`,
     '-c:v',
     'libx264',
     '-pix_fmt',

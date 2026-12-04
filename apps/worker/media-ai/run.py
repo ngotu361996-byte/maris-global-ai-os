@@ -436,8 +436,8 @@ def find_text(raw, width, height, model=None, reader=None):
     share = max(min(2, count) / count, 1 / 7)
     if model is not None and reader is None:
         return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
-    # With the reader (Sprint 101), text seen in two frames only is looked at too, so a title that
-    # shows for a second or two is found; the reader drops what only looks like letters. It is
+    # With the reader (Sprint 101), text seen in one frame only is looked at too, so a title that
+    # shows for a moment (one that flashes in the first frames) is found; the reader drops what only looks like letters. It is
     # looked for outside the boxes of the steady text, which stay as tight as before: a title just
     # above a subtitle line would otherwise join it into one tall box.
     steady = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
@@ -447,7 +447,10 @@ def find_text(raw, width, height, model=None, reader=None):
         x2 = int(np.ceil((a["x"] + a["w"]) / 100 * width))
         y2 = int(np.ceil((a["y"] + a["h"]) / 100 * height))
         rest[y1:y2, x1:x2] = 0
-    brief = text_areas(rest, min(2, count) / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
+    brief = text_areas(rest, 1 / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
+    # Brief means at one stretch of the video: a place lit here and there all along is the
+    # picture's own (a reflection, a box turned about), not a title.
+    brief = [b for b in brief if b["last"] - b["first"] + 1 <= max(2, count / 7)]
     # A moving picture gives the detector false words in a few frames: brief text must read as
     # three letters at least, surely.
     read = TextReader(reader)
