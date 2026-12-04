@@ -5,6 +5,16 @@ import { useRouter } from 'next/navigation';
 import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api, ApiRequestError, session } from '@/lib/api';
 
+/** Fragment first (`/invite#<token>`); `?token=` is accepted for links rewritten by chat apps. */
+function readInviteToken(loc: Location): string {
+  const raw = loc.hash.replace(/^#/, '') || new URLSearchParams(loc.search).get('token') || '';
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
 /** The token travels in the URL fragment, which browsers never send to any server or put in logs. */
 export default function InvitePage() {
   const router = useRouter();
@@ -14,7 +24,12 @@ export default function InvitePage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    setToken(window.location.hash.slice(1));
+    // Re-read on hashchange too: pasting a new invite link into a tab that already shows
+    // /invite only changes the fragment, so the page is not reloaded.
+    const read = () => setToken(readInviteToken(window.location));
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
   }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
