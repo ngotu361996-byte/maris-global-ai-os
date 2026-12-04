@@ -1,20 +1,23 @@
 'use client';
 
 import { useState } from 'react';
-import { CAPTION_LIMITS, type CaptionDraftResponse } from '@maris/contracts';
+import { CAPTION_LIMITS, type CaptionDraftResponse, type CaptionPlatform } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
 import { api } from '@/lib/api';
 
 /**
  * "AI viết chú thích" beside a caption box (Sprint 100): the AI writes a caption from what is
  * known of the item, which replaces what is in the box; the person edits it before posting.
+ * Sprint 101: also for TikTok, and for YouTube, where the title and tags come with it.
  */
 export function CaptionWriter({
   itemId,
+  platform = 'meta',
   onCaption,
 }: {
   itemId: string;
-  onCaption: (caption: string) => void;
+  platform?: CaptionPlatform;
+  onCaption: (caption: string, draft: CaptionDraftResponse) => void;
 }) {
   const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,9 +30,9 @@ export function CaptionWriter({
     try {
       const r = await api<CaptionDraftResponse>(`/content/items/${itemId}/caption-draft`, {
         method: 'POST',
-        body: JSON.stringify({ hint }),
+        body: JSON.stringify({ hint, platform }),
       });
-      onCaption(r.caption);
+      onCaption(r.caption, r);
       setNote({
         warnings: r.warnings,
         text: `AI (${r.model}) đã viết${r.costUsd != null ? `, tốn ${r.costUsd.toFixed(4)} USD` : ''}. Hãy đọc và sửa lại trước khi đăng; bấm lần nữa để có bài khác.`,
@@ -52,7 +55,11 @@ export function CaptionWriter({
           placeholder="Gợi ý cho AI (không bắt buộc): ưu đãi, giọng văn, lời kêu gọi…"
         />
         <button type="button" className={btnGhostCls} disabled={busy} onClick={write}>
-          {busy ? 'AI đang viết…' : 'AI viết chú thích'}
+          {busy
+            ? 'AI đang viết…'
+            : platform === 'youtube'
+              ? 'AI viết tiêu đề, mô tả, thẻ'
+              : 'AI viết chú thích'}
         </button>
       </div>
       {note && (

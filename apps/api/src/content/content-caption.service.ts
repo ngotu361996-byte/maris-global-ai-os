@@ -3,8 +3,9 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   CAPTION_LIMITS,
-  CAPTION_RULES,
   captionPrompt,
+  captionRules,
+  parseYoutubeDraft,
   tidyCaption,
   type CaptionDraft,
   type CaptionDraftResponse,
@@ -32,7 +33,8 @@ const bad = (code: string, message: string) => new BadRequestException({ code, m
  * videos and the verified product facts it was made from or the person picked. The call goes
  * through the Emergency Stop, the Cost Governor and the AI Router and is recorded with them; the
  * caption is only returned, for the person to edit before posting, and numbers or claims not in
- * the facts are listed as warnings.
+ * the facts are listed as warnings. Since Sprint 101 it is written for Facebook and Instagram,
+ * TikTok or YouTube (where a title and tags come with it).
  */
 @Injectable()
 export class ContentCaptionService {
@@ -116,7 +118,7 @@ export class ContentCaptionService {
       routed = await this.router.route({
         candidates: prepared.candidates,
         messages: [
-          { role: 'system', content: CAPTION_RULES },
+          { role: 'system', content: captionRules(body.platform) },
           { role: 'user', content: prepared.prompt },
         ],
         signal: abort.signal,
@@ -130,8 +132,12 @@ export class ContentCaptionService {
       clearTimeout(timer);
       unwatch();
     }
-    const caption = routed.status === 'complete' ? tidyCaption(routed.content) : '';
-    const warnings = caption ? factWarnings(caption, prepared.allowed) : [];
+    const answer = routed.status === 'complete' ? routed.content : '';
+    const youtube = body.platform === 'youtube' ? parseYoutubeDraft(answer) : null;
+    const caption = youtube ? youtube.description : tidyCaption(answer);
+    const warnings = caption
+      ? factWarnings([youtube?.title ?? '', caption].join('\n'), prepared.allowed)
+      : [];
 
     await this.db.withContext(ctx, async (tx) => {
       if (routed.calls.length) {
@@ -160,6 +166,7 @@ export class ContentCaptionService {
         targetType: 'content_item',
         targetId: itemId,
         metadata: {
+          platform: body.platform,
           products: prepared.products,
           hint: body.hint.length > 0,
           chars: caption.length,
@@ -183,7 +190,13 @@ export class ContentCaptionService {
         },
         502,
       );
-    return { caption, warnings, model: routed.model ?? '', costUsd: routed.costUsd ?? null };
+    return {
+      caption,
+      ...(youtube ? { title: youtube.title, tags: youtube.tags } : {}),
+      warnings,
+      model: routed.model ?? '',
+      costUsd: routed.costUsd ?? null,
+    };
   }
 
   /** Product facts the person picked: each must be a verified product of this company. */

@@ -272,7 +272,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | PATCH | `/content/items/:id` | content.manage | `title?`: string, `market?`: string hoặc null, `platform?`: facebook/instagram/tiktok/youtube/google/website/shopify/email/other hoặc null, `folderId?`: uuid hoặc null, `tags?`: string[] |
 | POST | `/content/items/:id/approve` | content.approve | `note?`: string hoặc null |
 | POST | `/content/items/:id/archive` | content.manage |  |
-| POST | `/content/items/:id/caption-draft` | content.generate | `productAssetIds?`: uuid[], `hint?`: string |
+| POST | `/content/items/:id/caption-draft` | content.generate | `productAssetIds?`: uuid[], `hint?`: string, `platform?`: meta/tiktok/youtube |
 | POST | `/content/items/:id/generate` | content.generate | `productAssetIds?`: uuid[], `sourceAssetIds?`: uuid[], `brief?`: string hoặc null, `tone?`: string hoặc null, `budgetUsd?`: number, `agentId?`: uuid hoặc null |
 | POST | `/content/items/:id/publish` | content.approve | `url?`: string hoặc null |
 | POST | `/content/items/:id/reject` | content.approve | `note?`: string hoặc null |

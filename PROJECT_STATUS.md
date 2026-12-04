@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint 100, AI viết chú thích khi đăng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 101, AI viết chú thích cho TikTok và YouTube)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -260,6 +260,16 @@ Cập nhật: 2026-12-03 · Giai đoạn hiện tại: **15 – Media AI (Sprint
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 101 – AI viết chú thích cho TikTok và YouTube (Giai đoạn 15)
+
+- Chủ hệ thống bảo làm tiếp ("làm tiếp nào", 2026-12-04 10:07) sau khi cập nhật máy với Sprint 99 và 100. Sprint này gỡ giới hạn "chưa có nút này ở phần đăng TikTok và YouTube" của Sprint 100
+- `POST /content/items/:id/caption-draft` nhận thêm `platform` (`meta`, `tiktok`, `youtube`; mặc định `meta` như Sprint 100). Mỗi nơi có lời dặn riêng cho AI (`captionRules`): TikTok là chú thích ngắn, 3 đến 6 hashtag; YouTube là tiêu đề, mô tả và thẻ theo mẫu "TIÊU ĐỀ / MÔ TẢ / THẺ"
+- YouTube: câu trả lời được tách và cắt cho vừa luật YouTube (`parseYoutubeDraft`): tiêu đề không có hashtag, tối đa 100 ký tự; mô tả tối đa 5.000 byte; thẻ bỏ dấu #, bỏ trùng, tổng tối đa 500 ký tự. Kết quả có thêm `title`, `tags`; số liệu trong tiêu đề cũng được kiểm. Audit `content.item.caption_drafted` ghi thêm `platform`
+- Web: khung "Đăng lên TikTok" có ô gợi ý và nút "AI viết chú thích" trên ô Chú thích (ô cao hơn, 5 dòng); khung "Đăng lên YouTube" có nút "AI viết tiêu đề, mô tả, thẻ" điền cả ba ô (ô Mô tả 6 dòng)
+- Không migration, không đổi Worker, không thêm đường dẫn
+- Kiểm thử: `apps/api/test/sprint101.e2e-spec.ts` (6 bài, với OpenAI giả); `docs/API.md` ghi thêm `platform`
+- Giới hạn: chưa gọi OpenAI thật trong môi trường phát triển; chú thích TikTok ở chế độ "gửi vào hộp nháp" không có ô nên không có nút
 
 ## Sprint 100 – AI viết chú thích khi đăng (Giai đoạn 15)
 

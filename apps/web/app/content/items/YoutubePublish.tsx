@@ -19,6 +19,7 @@ import {
 } from '@maris/contracts';
 import { btnCls, inputCls, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
+import { CaptionWriter } from './CaptionWriter';
 import { postTime } from './MetaPublish';
 
 const toLocalInput = (d: Date) => {
@@ -178,6 +179,15 @@ export function YoutubePublish({ detail }: { detail: ItemDetailResponse }) {
               </label>
             ))}
           </div>
+          <CaptionWriter
+            itemId={detail.id}
+            platform="youtube"
+            onCaption={(caption, r) => {
+              setDescription(caption);
+              if (r.title) setTitle(r.title);
+              if (r.tags?.length) setTags(r.tags.join(', '));
+            }}
+          />
           <label>
             <span className="text-muted">
               Tiêu đề ({[...title].length}/{YOUTUBE_RULES.titleMaxChars})
@@ -195,7 +205,7 @@ export function YoutubePublish({ detail }: { detail: ItemDetailResponse }) {
             </span>
             <textarea
               className={inputCls}
-              rows={4}
+              rows={6}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Giới thiệu video, đường dẫn mua hàng, hashtag"

@@ -513,17 +513,27 @@ export type Generate = z.input<typeof generateSchema>;
 /**
  * A caption written by AI for posting a video or image item (Sprint 100): from the item's title
  * and note, the titles of its sources, the Vietnamese subtitles of its source videos and verified
- * product facts. It is only a draft put in the caption box; nothing is kept.
+ * product facts. It is only a draft put in the caption box; nothing is kept. Since Sprint 101 it
+ * is written for the place it is posted to: Facebook and Instagram, TikTok, or YouTube (a title,
+ * a description and tags).
  */
 export const CAPTION_LIMITS = {
-  /** Instagram's limit, the stricter of the two places it is posted to. */
+  /** Instagram's and TikTok's limit. */
   maxChars: 2200,
   hashtagsMax: 30,
   hintMax: 500,
   /** Subtitle text sent to the AI, in total. */
   subtitleChars: 3000,
   timeoutSec: 120,
+  /** YouTube (Sprint 101): its upload rules, as in `YOUTUBE_RULES`. */
+  youtubeTitleChars: 100,
+  youtubeDescriptionBytes: 5000,
+  youtubeTagsChars: 500,
+  youtubeTagChars: 100,
+  youtubeTagsMax: 50,
 } as const;
+export const CAPTION_PLATFORMS = ['meta', 'tiktok', 'youtube'] as const;
+export type CaptionPlatform = (typeof CAPTION_PLATFORMS)[number];
 export const captionDraftSchema = z
   .object({
     /** Verified product facts the caption may use, besides those the item was made from. */
@@ -534,25 +544,54 @@ export const captionDraftSchema = z
       .transform((ids) => [...new Set(ids)]),
     /** What the person wants said, in a few words: an offer, a tone, a call to action. */
     hint: z.string().trim().max(CAPTION_LIMITS.hintMax).default(''),
+    /** Where it is posted (Sprint 101); Facebook and Instagram when left out. */
+    platform: z.enum(CAPTION_PLATFORMS).default('meta'),
   })
   .strict();
 export type CaptionDraft = z.input<typeof captionDraftSchema>;
 export interface CaptionDraftResponse {
+  /** The caption; for YouTube, the description. */
   caption: string;
+  /** YouTube only: the video's title and tags. */
+  title?: string;
+  tags?: string[];
   /** Numbers or claims that are not in the facts given, for the person to check. */
   warnings: string[];
   model: string;
   costUsd: number | null;
 }
-/** What the AI is told when it writes a caption. */
-export const CAPTION_RULES = [
-  'Bạn là người viết nội dung bán hàng trên Facebook và Instagram cho một cửa hàng ở Việt Nam.',
-  'Viết MỘT chú thích tiếng Việt có dấu, tự nhiên, dễ đọc trên điện thoại, cho video hoặc ảnh được mô tả: một câu mở đầu gây chú ý, 2 đến 4 câu ngắn nói điều người xem thấy trong video và lợi ích của sản phẩm, một lời kêu gọi (nhắn tin, bình luận, đặt hàng), rồi một dòng 5 đến 10 hashtag liên quan, tiếng Việt không dấu hoặc tiếng Anh.',
+const CAPTION_FACT_RULES = [
   'Tên tệp và phụ đề có thể bằng tiếng nước ngoài (ví dụ tiếng Trung): chỉ lấy ý, không chép nguyên văn, không giữ chữ nước ngoài.',
   'Chỉ dùng thông số, giá, chất liệu, kích thước có trong DỮ LIỆU SẢN PHẨM ĐÃ XÁC MINH hoặc GỢI Ý. Không tự thêm con số, chứng nhận, giải thưởng. Không dùng “tốt nhất”, “số 1”, “rẻ nhất”, “cam kết”, “chính hãng” nếu dữ liệu không nói vậy.',
-  `Tối đa ${CAPTION_LIMITS.maxChars} ký tự và ${CAPTION_LIMITS.hashtagsMax} hashtag. Có thể dùng vài biểu tượng cảm xúc, không lạm dụng.`,
-  'Chỉ trả về chú thích để đăng, không giải thích, không tiêu đề, không bọc trong khối mã.',
-].join('\n');
+];
+/** What the AI is told when it writes a caption for each place. */
+export function captionRules(platform: CaptionPlatform): string {
+  if (platform === 'youtube')
+    return [
+      'Bạn là người viết nội dung bán hàng trên YouTube cho một cửa hàng ở Việt Nam.',
+      'Viết tiếng Việt có dấu cho video được mô tả: một tiêu đề hấp dẫn, rõ sản phẩm, dễ tìm kiếm; một phần mô tả gồm 2 đến 4 đoạn ngắn (video có gì, lợi ích của sản phẩm, lời kêu gọi đăng ký kênh, bình luận hay nhắn tin đặt hàng) và cuối mô tả một dòng 3 đến 5 hashtag; rồi 5 đến 15 thẻ là từ khóa người xem hay tìm.',
+      ...CAPTION_FACT_RULES,
+      `Tiêu đề tối đa ${CAPTION_LIMITS.youtubeTitleChars} ký tự, không có hashtag. Mô tả tối đa 4000 ký tự. Mỗi thẻ tối đa 30 ký tự, không có dấu #.`,
+      'Trả lời đúng theo mẫu sau, không giải thích, không bọc trong khối mã:',
+      'TIÊU ĐỀ: <tiêu đề>',
+      'MÔ TẢ:',
+      '<mô tả, có thể nhiều dòng>',
+      'THẺ: <thẻ 1>, <thẻ 2>, <thẻ 3>',
+    ].join('\n');
+  return [
+    platform === 'tiktok'
+      ? 'Bạn là người viết nội dung bán hàng trên TikTok cho một cửa hàng ở Việt Nam.'
+      : 'Bạn là người viết nội dung bán hàng trên Facebook và Instagram cho một cửa hàng ở Việt Nam.',
+    platform === 'tiktok'
+      ? 'Viết MỘT chú thích tiếng Việt có dấu, ngắn gọn, bắt trend, cho video được mô tả: một câu mở đầu gây tò mò, 1 đến 2 câu ngắn nói điều người xem thấy trong video, một lời kêu gọi (bình luận, bấm giỏ hàng, nhắn tin), rồi một dòng 3 đến 6 hashtag liên quan, tiếng Việt không dấu hoặc tiếng Anh. Cả chú thích nên dưới 300 ký tự.'
+      : 'Viết MỘT chú thích tiếng Việt có dấu, tự nhiên, dễ đọc trên điện thoại, cho video hoặc ảnh được mô tả: một câu mở đầu gây chú ý, 2 đến 4 câu ngắn nói điều người xem thấy trong video và lợi ích của sản phẩm, một lời kêu gọi (nhắn tin, bình luận, đặt hàng), rồi một dòng 5 đến 10 hashtag liên quan, tiếng Việt không dấu hoặc tiếng Anh.',
+    ...CAPTION_FACT_RULES,
+    `Tối đa ${CAPTION_LIMITS.maxChars} ký tự và ${CAPTION_LIMITS.hashtagsMax} hashtag. Có thể dùng vài biểu tượng cảm xúc, không lạm dụng.`,
+    'Chỉ trả về chú thích để đăng, không giải thích, không tiêu đề, không bọc trong khối mã.',
+  ].join('\n');
+}
+/** The Facebook and Instagram rules (Sprint 100). */
+export const CAPTION_RULES = captionRules('meta');
 /** The request: everything known about the item. */
 export function captionPrompt(o: {
   title: string;
@@ -573,17 +612,90 @@ export function captionPrompt(o: {
     .filter(Boolean)
     .join('\n\n');
 }
+const unwrap = (answer: string) => {
+  const t = answer.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
+  return /^["“].*["”]$/s.test(t) ? t.slice(1, -1).trim() : t;
+};
+const tidyLines = (t: string) => t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 /**
  * The AI's caption made ready for the box: no code fence or quotes around it, at most
  * `hashtagsMax` hashtags (the later ones dropped) and `maxChars` characters.
  */
 export function tidyCaption(answer: string): string {
-  let t = answer.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
-  if (/^["“].*["”]$/s.test(t)) t = t.slice(1, -1).trim();
   let tags = 0;
-  t = t.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, (m) => (++tags > CAPTION_LIMITS.hashtagsMax ? '' : m));
-  t = t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const t = tidyLines(
+    unwrap(answer).replace(/(^|\s)#[\p{L}\p{N}_]+/gu, (m) =>
+      ++tags > CAPTION_LIMITS.hashtagsMax ? '' : m,
+    ),
+  );
   return t.length > CAPTION_LIMITS.maxChars ? t.slice(0, CAPTION_LIMITS.maxChars).trimEnd() : t;
+}
+/** Cut text to a number of UTF-8 bytes without splitting a character. */
+function cutBytes(t: string, max: number): string {
+  const enc = new TextEncoder();
+  if (enc.encode(t).length <= max) return t;
+  let out = '';
+  let used = 0;
+  for (const ch of t) {
+    const n = enc.encode(ch).length;
+    if (used + n > max) break;
+    out += ch;
+    used += n;
+  }
+  return out.trimEnd();
+}
+/**
+ * The AI's YouTube answer (Sprint 101), "TIÊU ĐỀ: …", "MÔ TẢ:" and "THẺ: …", made to fit
+ * YouTube's rules: a title without hashtags of at most 100 characters, a description of at most
+ * 5000 bytes, and tags without "#" of at most 500 characters in all. An answer without the
+ * headings is taken as the description.
+ */
+export function parseYoutubeDraft(answer: string): {
+  title: string;
+  description: string;
+  tags: string[];
+} {
+  const t = unwrap(answer);
+  const head = (name: string) =>
+    new RegExp(`^\\s*\\**\\s*${name}\\s*\\**\\s*:\\s*\\**`, 'imu');
+  const at = (name: string) => {
+    const m = head(name).exec(t);
+    return m ? { start: m.index, end: m.index + m[0].length } : null;
+  };
+  const marks = [
+    ['title', at('TIÊU ĐỀ')],
+    ['description', at('MÔ TẢ')],
+    ['tags', at('THẺ')],
+  ] as const;
+  const found = marks.filter((m) => m[1] !== null) as [string, { start: number; end: number }][];
+  const part = (key: string) => {
+    const i = found.findIndex((m) => m[0] === key);
+    if (i < 0) return null;
+    const next = found
+      .map((m) => m[1].start)
+      .filter((s) => s > found[i]![1].start)
+      .sort((a, b) => a - b)[0];
+    return t.slice(found[i]![1].end, next ?? t.length).trim();
+  };
+  const rawTitle = part('title') ?? '';
+  const rawDescription = found.length ? (part('description') ?? '') : t;
+  const title = [...rawTitle.split('\n')[0]!.replace(/(^|\s)#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim()]
+    .slice(0, CAPTION_LIMITS.youtubeTitleChars)
+    .join('')
+    .trim();
+  const description = cutBytes(tidyLines(rawDescription), CAPTION_LIMITS.youtubeDescriptionBytes);
+  const tags: string[] = [];
+  let chars = 0;
+  for (const raw of (part('tags') ?? '').split(/[,\n]/)) {
+    const tag = raw.replace(/^[\s#*-]+/, '').replace(/[\s*]+$/, '').replace(/\s+/g, ' ');
+    if (!tag || tag.length > CAPTION_LIMITS.youtubeTagChars) continue;
+    if (tags.some((x) => x.toLowerCase() === tag.toLowerCase())) continue;
+    if (tags.length >= CAPTION_LIMITS.youtubeTagsMax) break;
+    if (chars + tag.length > CAPTION_LIMITS.youtubeTagsChars) break;
+    tags.push(tag);
+    chars += tag.length;
+  }
+  return { title, description, tags };
 }
 
 /** Make a new item from this one's current text, in another language, market or platform. */
