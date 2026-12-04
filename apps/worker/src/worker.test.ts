@@ -2950,8 +2950,9 @@ test('real models: text printed in a video is found in the Media AI container', 
   const { join } = await import('node:path');
   const dir = mkdtempSync(join(tmpdir(), 'maris-text-test-'));
   const src = join(dir, 'src.mp4');
-  // A moving picture with a subtitle line near the bottom (on three seconds out of four) and a
-  // watermark in the top left corner.
+  // A moving picture with a subtitle line near the bottom (on three seconds out of four), a
+  // watermark in the top left corner and, in the first 0.8 s only, a title just above the line
+  // (Sprint 101: seen in two frames of 24, next to the line).
   execFileSync(ff.ffmpeg, [
     '-v',
     'error',
@@ -2962,7 +2963,7 @@ test('real models: text printed in a video is found in the Media AI container', 
     '-t',
     '8',
     '-vf',
-    `drawtext=fontfile=${font}:text='Old subtitle line one':fontsize=26:fontcolor=white:borderw=2:x=(w-tw)/2:y=h*0.80:enable='lt(mod(t,4),3)',drawtext=fontfile=${font}:text='@watermark':fontsize=20:fontcolor=white@0.8:x=20:y=30`,
+    `drawtext=fontfile=${font}:text='Old subtitle line one':fontsize=26:fontcolor=white:borderw=2:x=(w-tw)/2:y=h*0.80:enable='lt(mod(t,4),3)',drawtext=fontfile=${font}:text='@watermark':fontsize=20:fontcolor=white@0.8:x=20:y=30,drawtext=fontfile=${font}:text='BIG SALE':fontsize=48:fontcolor=yellow:borderw=3:x=(w-tw)/2:y=h*0.80-th-6:enable='lt(t,0.8)'`,
     '-c:v',
     'libx264',
     '-pix_fmt',
@@ -2995,9 +2996,13 @@ test('real models: text printed in a video is found in the Media AI container', 
   const mark = covers.find((c) => c.y <= 3.1 && c.x <= 3.9);
   assert.ok(mark, `the watermark is found: ${JSON.stringify(result.areas)}`);
   assert.ok(mark.x + mark.w >= 30 && mark.y + mark.h >= 5 && mark.h < 5, JSON.stringify(mark));
-  assert.ok(covers.length <= 3, 'the moving picture itself is not text');
+  // The title is a box of its own, above the line's, covered only at the start.
+  const title = covers.find((c) => c.y < 77 && c.y + c.h > 77 && c.y + c.h <= 80.5);
+  assert.ok(title, `the brief title is found: ${JSON.stringify(result.areas)}`);
+  assert.ok(title.fromSec === undefined && title.toSec !== undefined && title.toSec <= 1.5, JSON.stringify(title));
+  assert.ok(covers.length <= 4, 'the moving picture itself is not text');
   // Each area comes with the colour of the picture around it, and is covered with that colour.
-  for (const c of [line, mark]) {
+  for (const c of [line, mark, title]) {
     assert.equal(c.mode, 'color', JSON.stringify(c));
     assert.match(c.color, /^#[0-9a-f]{6}$/);
   }
