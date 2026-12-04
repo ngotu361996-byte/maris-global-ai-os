@@ -40,7 +40,14 @@ export function bandCovers(covers: CoversByAsset, band: CoverLook): CoversByAsse
 export function bandPlace(c: VideoCover): string {
   const mid = c.y + c.h / 2;
   const where = mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
-  const how = c.mode === 'erase' ? ', AI chọn xóa chữ, vá nền' : c.mode === 'color' ? ', AI chọn dải màu' : '';
+  // Sprint 104: an erased area with pieces is erased line by line, just where each line is.
+  const lines = c.pieces?.length ? ` gọn theo từng dòng (${c.pieces.length} lần)` : '';
+  const how =
+    c.mode === 'erase'
+      ? `, AI chọn xóa chữ, vá nền${lines}`
+      : c.mode === 'color'
+        ? ', AI chọn dải màu'
+        : '';
   return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình${coverWhen(c)}${how})`;
 }
 
@@ -274,7 +281,9 @@ export function AssembleCovers({
               Cách che
               <select
                 className={`${inputCls} !w-auto`}
-                value={band === null || band === 'band' || band === 'erase' ? (band ?? 'ai') : 'own'}
+                value={
+                  band === null || band === 'band' || band === 'erase' ? (band ?? 'ai') : 'own'
+                }
                 onChange={(e) => {
                   const v = e.target.value;
                   onBand(v === 'ai' ? null : v === 'own' ? '#000000' : v);

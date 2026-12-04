@@ -472,6 +472,23 @@ export const VIDEO_COVER_MODE_LABEL: Record<(typeof VIDEO_COVER_MODES)[number], 
   erase: 'Xóa chữ, vá nền',
 };
 const pct = z.number().min(0).max(100);
+/** Most pieces of one area's text, line by line over time (Sprint 104). */
+export const COVER_PIECES_MAX = 60;
+/**
+ * Where an area's text is while one line of it shows (Sprint 104): an erased area is erased just
+ * there and then, so a short line leaves a small patch and no patch shows between lines.
+ */
+export const coverPieceSchema = z
+  .object({
+    x: pct,
+    y: pct,
+    w: z.number().min(0.5).max(100),
+    h: z.number().min(0.5).max(100),
+    fromSec: seconds.optional(),
+    toSec: seconds.optional(),
+  })
+  .strict();
+export type CoverPiece = z.output<typeof coverPieceSchema>;
 /**
  * An area of the source picture to hide (old subtitles printed in the video, a watermark), in
  * percent of the picture as shown: blurred or filled with a colour before anything is added.
@@ -493,6 +510,8 @@ export const videoCoverSchema = z
      */
     fromSec: seconds.optional(),
     toSec: seconds.optional(),
+    /** Where the text is line by line (Sprint 104); an erased area is erased only there. */
+    pieces: z.array(coverPieceSchema).max(COVER_PIECES_MAX).optional(),
   })
   .strict()
   .refine((c) => c.x + c.w <= 100.001 && c.y + c.h <= 100.001, {
@@ -963,6 +982,7 @@ export const WORKER_FEATURES = [
   'media.assemble.stills',
   'media.cover_times',
   'media.cover_erase',
+  'media.cover_pieces',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -988,6 +1008,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.stills': 'thêm ảnh mở đầu và ảnh kết cho video dựng',
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.cover_erase': 'xóa chữ cũ và vá nền',
+  'media.cover_pieces': 'xóa chữ cũ gọn theo từng dòng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -1028,6 +1049,19 @@ const textColoured = (i: Loose) =>
     (typeof i.textOutline === 'string' && i.textOutline.toLowerCase() !== ASSEMBLE_TEXT_OUTLINE));
 const textsOnCover = (i: Loose) =>
   Array.isArray(i.texts) && i.texts.some((t) => (t as Loose | null)?.position === 'cover');
+
+/**
+ * Areas without their pieces (Sprint 104), for a worker from before: it erases each whole area
+ * instead, as it did, rather than refuse the job.
+ */
+const withoutPieces = (covers: unknown) =>
+  Array.isArray(covers)
+    ? covers.map((c) => {
+        if (!c || typeof c !== 'object' || !('pieces' in c)) return c;
+        const { pieces: _pieces, ...rest } = c as Loose;
+        return rest;
+      })
+    : covers;
 
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
@@ -1113,11 +1147,13 @@ export function jobInputFor(
     // job for either.
     const noCovers = !capabilities.includes('media.assemble.covers');
     const noSubtitles = !capabilities.includes('media.assemble.subtitles');
-    if ((noCovers || noSubtitles) && Array.isArray(out.clips))
+    const noPieces = !capabilities.includes('media.cover_pieces');
+    if ((noCovers || noSubtitles || noPieces) && Array.isArray(out.clips))
       out.clips = out.clips.map((c) => {
         if (!c || typeof c !== 'object') return c;
         const rest = { ...(c as Loose) };
         if (noCovers) delete rest.covers;
+        else if (noPieces) rest.covers = withoutPieces(rest.covers);
         if (noSubtitles) delete rest.subtitleId;
         return rest;
       });
@@ -1125,6 +1161,7 @@ export function jobInputFor(
   }
   if (kind !== 'media.video') return input;
   const out = { ...(input as Loose) };
+  if (!capabilities.includes('media.cover_pieces')) out.covers = withoutPieces(out.covers);
   if (!capabilities.includes('media.video.covers')) {
     delete out.covers;
     const style = out.subtitleStyle as Loose | undefined;
@@ -1202,6 +1239,25 @@ export const textAreasResultSchema = z.object({
          * cleanly when the text is erased.
          */
         busy: z.number().finite().min(0).max(255).optional(),
+        /**
+         * Where the text is line by line (Sprint 104): the frames it holds still in, its box then,
+         * and when that is in seconds, as the worker worked it out.
+         */
+        pieces: z
+          .array(
+            z.object({
+              x: areaPct,
+              y: areaPct,
+              w: areaPct,
+              h: areaPct,
+              first: z.number().int().min(0),
+              last: z.number().int().min(0),
+              fromSec: z.number().finite().min(0).optional(),
+              toSec: z.number().finite().min(0).optional(),
+            }),
+          )
+          .max(COVER_PIECES_MAX)
+          .optional(),
       }),
     )
     .max(16),
@@ -1241,6 +1297,25 @@ export function textAreaSeconds(
   return out;
 }
 
+/**
+ * When one piece of an area's text (Sprint 104) seen in frames `first` to `last` shows, in
+ * seconds: from the frame before it to the frame after it, so no part of a line is left between
+ * two looks (a line erased a little early or late is not seen; old text left is).
+ */
+export function textPieceSeconds(
+  first: number,
+  last: number,
+  count: number,
+  durationSec: number,
+): { fromSec?: number; toSec?: number } {
+  const step = durationSec / Math.max(1, count);
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    ...(first > 0 ? { fromSec: r2(Math.max(0, (first - 1) * step)) } : {}),
+    ...(last < count - 1 ? { toSec: r2(Math.min(durationSec, (last + 1) * step)) } : {}),
+  };
+}
+
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
   return foundCovers(result).map((f) => f.cover);
 }
@@ -1265,10 +1340,35 @@ function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string
     };
     // The cleanest way (Sprint 102): erased on a plain surround, a band of its colour otherwise.
     const plain = a.busy !== undefined && a.busy <= COVER_ERASE_BUSY_MAX;
+    // Where the text is line by line (Sprint 104), for erasing just there.
+    const pieces = (a.pieces ?? [])
+      .map((p) => {
+        const px = Math.min(99.5, r1(p.x));
+        const py = Math.min(99.5, r1(p.y));
+        return {
+          x: px,
+          y: py,
+          w: r1(Math.max(0.5, Math.min(p.w, 100 - px))),
+          h: r1(Math.max(0.5, Math.min(p.h, 100 - py))),
+          ...(p.fromSec !== undefined ? { fromSec: p.fromSec } : {}),
+          ...(p.toSec !== undefined ? { toSec: p.toSec } : {}),
+        };
+      })
+      .filter((p) => p.fromSec === undefined || p.toSec === undefined || p.fromSec < p.toSec);
+    const lines = pieces.length ? { pieces } : {};
     out.push({
       cover: a.color
-        ? { x, y, w, h, mode: plain ? 'erase' : 'color', color: a.color.toLowerCase(), ...when }
-        : { x, y, w, h, mode: plain ? 'erase' : 'blur', color: '#000000', ...when },
+        ? {
+            x,
+            y,
+            w,
+            h,
+            mode: plain ? 'erase' : 'color',
+            color: a.color.toLowerCase(),
+            ...when,
+            ...lines,
+          }
+        : { x, y, w, h, mode: plain ? 'erase' : 'blur', color: '#000000', ...when, ...lines },
       text: a.text?.trim() ?? '',
     });
     if (out.length === FIND_TEXT.areasMax) break;

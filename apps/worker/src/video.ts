@@ -1173,7 +1173,19 @@ export function coverFilters(
   const graph: string[] = [];
   // An area with times is covered while its text shows only; one whose text never shows in
   // this picture is left out.
+  // An erased area with pieces (Sprint 104) is erased piece by piece: each line where and while
+  // it shows, so a short line leaves a small patch and nothing is patched between lines.
+  const tight = new Set<VideoCover>();
   const shown = covers
+    .flatMap((c): VideoCover[] =>
+      c.mode === 'erase' && c.pieces?.length
+        ? c.pieces.map((p) => {
+            const piece: VideoCover = { ...p, mode: 'erase', color: c.color };
+            tight.add(piece);
+            return piece;
+          })
+        : [c],
+    )
     .map((c) => {
       if (c.fromSec === undefined && c.toSec === undefined) return { c, enable: '' };
       const a = Math.max(0, (c.fromSec ?? 0) - shift);
@@ -1202,8 +1214,10 @@ export function coverFilters(
     if (c.mode === 'erase') {
       // Sprint 102: FFmpeg's delogo fills the area in from its edges. The edges must be the
       // picture, not the outline or glow of the letters: the area grows by 0.6 of its height
-      // (4 pixels at least), and stays a pixel inside the frame as delogo asks.
-      const m = Math.max(4, Math.round(h * 0.6));
+      // (4 pixels at least), and stays a pixel inside the frame as delogo asks. A piece of one
+      // line (Sprint 104) holds its letters closely, and grows by 0.3 of its height only: a
+      // smaller patch shows less (measured on the owner's video, where 0.3 left no letters).
+      const m = Math.max(4, Math.round(h * (tight.has(c) ? 0.3 : 0.6)));
       const ex = Math.max(1, x - m);
       const ey = Math.max(1, y - m);
       const ew = Math.max(4, Math.min(srcW - 1, x + w + m) - ex);

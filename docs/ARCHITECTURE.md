@@ -489,6 +489,7 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
   Sprint 101: `platform` (meta, tiktok, youtube) chọn `captionRules`; YouTube trả tiêu đề, mô tả, thẻ qua `parseYoutubeDraft`
 - Che chữ cũ (Sprint 102): cách `erase` dùng `delogo` của FFmpeg (vùng nới 0,6 bề cao); Worker đo độ lẫn nền `surroundBusy`, `foundCovers` chọn xóa chữ khi nền trơn (≤ `COVER_ERASE_BUSY_MAX`), dải màu khi nền nhiều chi tiết; tính năng Worker `media.cover_erase`
 - Ảnh mở đầu, ảnh kết (Sprint 103): `intro`/`outro` của `media.assemble`; Worker thêm phần ảnh đứng yên (`withStills`, `-loop 1`) trước và sau các đoạn; tính năng `media.assemble.stills`. Máy chủ chọn việc cho Worker theo tính năng bằng SQL trong `worker-jobs.service.ts`, nhớ thêm điều kiện ở đó cho mỗi tính năng mới
+- Xóa chữ theo dòng (Sprint 104): `run.py text_pieces` trả `pieces` (khung chữ theo từng quãng khung hình) cho mỗi vùng; Worker đổi ra giây (`textPieceSeconds`); `coverFilters` xóa từng mảnh với `enable`; `jobInputFor` bỏ `pieces` cho Worker thiếu `media.cover_pieces`
 - Tìm chữ cũ (Sprint 101): Worker xem 2 khung mỗi giây (`textFrameCount`, 24 đến 120 khung); có mô hình đọc chữ thì chữ thấy ở 2 khung là đủ
 - AI xem lại vùng che (Sprint 98): trình duyệt tạo ảnh khoanh từng vùng (`coverSheet`), `POST content/assets/:id/review-covers`
   hỏi AI có xem ảnh vùng nào là chữ chèn đè cần che, vùng nào là chữ của cảnh quay; web bỏ dấu vùng không cần che

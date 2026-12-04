@@ -16,6 +16,7 @@ import {
   SUBTITLE_LIMITS,
   textAreasResultSchema,
   textAreaSeconds,
+  textPieceSeconds,
   textFrameCount,
   toSrt,
   transcriptResultSchema,
@@ -1196,7 +1197,18 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
               a.first !== undefined && a.last !== undefined
                 ? textAreaSeconds(a.first, a.last, count, probe.durationSec)
                 : {};
-            return { ...a, ...(color ? { color } : {}), ...(busy !== null ? { busy } : {}), ...when };
+            // Each line's piece, in seconds (Sprint 104).
+            const pieces = a.pieces?.map((p) => ({
+              ...p,
+              ...textPieceSeconds(p.first, p.last, count, probe.durationSec),
+            }));
+            return {
+              ...a,
+              ...(color ? { color } : {}),
+              ...(busy !== null ? { busy } : {}),
+              ...when,
+              ...(pieces ? { pieces } : {}),
+            };
           }),
         };
         ctx.report(100, `Tìm thấy ${result.areas.length} vùng có chữ`);
@@ -1353,6 +1365,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.video.music',
   'media.cover_times',
   'media.cover_erase',
+  'media.cover_pieces',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [

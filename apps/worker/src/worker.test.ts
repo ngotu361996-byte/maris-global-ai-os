@@ -1203,6 +1203,73 @@ test('old text is erased and filled in from around it, the AI picks the cleanest
   assert.ok(worst < 12, `the text is gone (${worst})`);
 });
 
+test('old text is erased line by line, just where and while each line shows (Sprint 104)', async (t) => {
+  const { coverFilters, findFfmpeg } = await import('./video');
+  const { coversFromTextAreas, jobInputFor, textPieceSeconds } = await import('@maris/contracts');
+  // Frames 2 a second (10 s, 20 frames): a line seen in frames 4–7 shows between the frame
+  // before and the frame after; from the start or to the end, no time is given.
+  assert.deepEqual(textPieceSeconds(4, 7, 20, 10), { fromSec: 1.5, toSec: 4 });
+  assert.deepEqual(textPieceSeconds(0, 19, 20, 10), {});
+  // The area holds the longest line; each piece holds one line, and only erasing uses them.
+  const pieces = [
+    { x: 10, y: 80, w: 80, h: 4, first: 0, last: 3, toSec: 2 },
+    { x: 40, y: 80.1, w: 20, h: 3.9, first: 4, last: 7, fromSec: 1.5, toSec: 4 },
+  ];
+  const [erased, banded] = coversFromTextAreas({
+    frames: 20,
+    areas: [
+      { x: 10, y: 80, w: 80, h: 4, share: 1, color: '#101010', busy: 10, pieces },
+      { x: 10, y: 20, w: 80, h: 4, share: 1, color: '#202020', busy: 90, pieces },
+    ],
+  });
+  assert.deepEqual(erased!.pieces, [
+    { x: 10, y: 80, w: 80, h: 4, toSec: 2 },
+    { x: 40, y: 80.1, w: 20, h: 3.9, fromSec: 1.5, toSec: 4 },
+  ]);
+  assert.equal(banded!.mode, 'color');
+  // Each piece is erased on its own, from its own time, with a smaller margin (0.3 of its height).
+  const g = coverFilters([erased!], 640, 360)!;
+  assert.deepEqual(g.graph, [
+    "[0:v]delogo=x=60:y=284:w=520:h=22:enable='between(t,0.000,2.000)'[cv0]",
+    "[cv0]delogo=x=252:y=284:w=136:h=22:enable='between(t,1.500,4.000)'[cv1]",
+  ]);
+  // A band does not use the pieces: it is a background for the new subtitles.
+  assert.equal(coverFilters([banded!], 640, 360)!.graph.length, 1);
+  // A worker from before is not shown the pieces, and erases the whole area as it did.
+  const video = { covers: [erased] };
+  assert.deepEqual(jobInputFor('media.video', video, ['media.video.covers', 'media.cover_erase']), {
+    covers: [{ ...erased, pieces: undefined }].map(({ pieces: _p, ...c }) => c),
+  });
+  assert.deepEqual(jobInputFor('media.video', video, ['media.video.covers', 'media.cover_erase', 'media.cover_pieces']), video);
+  const assembly = jobInputFor('media.assemble', { clips: [{ covers: [erased] }] }, [
+    'media.assemble.covers',
+    'media.assemble.subtitles',
+  ]) as { clips: { covers: Record<string, unknown>[] }[] };
+  assert.ok(!('pieces' in assembly.clips[0]!.covers[0]!));
+
+  const ff = await findFfmpeg();
+  if (!ff) return t.skip('FFmpeg is not installed on this machine');
+  const { execFileSync } = await import('node:child_process');
+  // A long white line for 1 s, then a short one: each is erased; the short line's patch is small,
+  // so the picture beside it (a lighter grey on the right) is left alone then.
+  const lines = execFileSync(ff.ffmpeg, [
+    '-v', 'error', '-f', 'lavfi', '-i',
+    'color=c=0x404040:size=640x360:rate=10:duration=2,drawbox=x=560:y=0:w=80:h=360:color=0x808080:t=fill,' +
+      "drawbox=x=70:y=290:w=500:h=10:color=white:t=fill:enable='lt(t,1)'," +
+      "drawbox=x=262:y=290:w=116:h=10:color=white:t=fill:enable='gte(t,1)'",
+    '-filter_complex',
+    `[0:v]${coverFilters([{ ...erased!, pieces: [{ ...erased!.pieces![0]!, toSec: 1 }, { ...erased!.pieces![1]!, fromSec: 1, toSec: undefined }] }], 640, 360)!.graph.join(';').slice('[0:v]'.length).replace(/\[cv1\]$/, '')}`,
+    '-f', 'rawvideo', '-pix_fmt', 'gray', '-',
+  ], { maxBuffer: 64 * 1024 * 1024 });
+  const at = (frame: number, x: number, y: number) => lines[frame * 640 * 360 + y * 640 + x]!;
+  let worst = 0;
+  for (const frame of [3, 15])
+    for (let x = 262; x < 378; x++) worst = Math.max(worst, Math.abs(at(frame, x, 295) - 0x40));
+  assert.ok(worst < 12, `both lines are gone (${worst})`);
+  assert.ok(Math.abs(at(3, 100, 295) - 0x40) < 12, 'the long line is gone');
+  assert.ok(Math.abs(at(15, 580, 295) - 0x80) < 4, 'beside the short line, the picture is as it was');
+});
+
 test('covers hide old text printed in the video (FFmpeg)', async (t) => {
   const { findFfmpeg, runFfmpeg, videoArgs } = await import('./video');
   const ff = await findFfmpeg();
@@ -3203,7 +3270,15 @@ test('real models: text printed in a video is found in the Media AI container', 
     },
   )) as {
     frames: number;
-    areas: { x: number; y: number; w: number; h: number; share: number; busy?: number }[];
+    areas: {
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      share: number;
+      busy?: number;
+      pieces?: { x: number; y: number; w: number; h: number; first: number; last: number }[];
+    }[];
   };
   assert.equal(result.frames, 24);
   const covers = coversFromTextAreas(result);
@@ -3224,6 +3299,8 @@ test('real models: text printed in a video is found in the Media AI container', 
   // Each area comes with the colour of the picture around it and how busy that picture is: a calm
   // background is erased and patched, a busy one is covered with that colour.
   assert.ok(result.areas.every((a) => typeof a.busy === 'number'), JSON.stringify(result.areas));
+  // And where its text is line by line (Sprint 104), within the frames it shows in.
+  assert.ok(result.areas.every((a) => a.pieces?.length), JSON.stringify(result.areas));
   for (const c of [line, mark, title]) {
     assert.ok(c.mode === 'erase' || c.mode === 'color', JSON.stringify(c));
     assert.match(c.color, /^#[0-9a-f]{6}$/);

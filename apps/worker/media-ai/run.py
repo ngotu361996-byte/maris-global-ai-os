@@ -199,6 +199,11 @@ TEXT_AREAS_MAX = 4
 TEXT_BRIEF_LETTERS = 3
 TEXT_BRIEF_SURE = 0.8
 TEXT_CELL = 8
+# Where the text of an area is in each frame (Sprint 104), so it is erased just where and while
+# it shows: at most this many pieces an area; a box that moves less than this share of the frame's
+# width (or 8 pixels) is the same text.
+TEXT_PIECES_MAX = 60
+TEXT_PIECE_SAME = 0.03
 
 
 def text_session(model=None, name=TEXT_MODEL):
@@ -407,6 +412,80 @@ def read_areas(frames, areas, reader, shots=None, letters_min=None, sure_min=Non
     return kept
 
 
+def text_pieces(shots, area):
+    """The text of an area frame by frame (Sprint 104): runs of frames where its letters stay in
+    one place, each with the box they take then, in percent of the frame, as tight as the area.
+
+    A line of subtitles is replaced by the next every few seconds: the area holds the longest of
+    them, a piece holds one. Frames without text in the area start a new piece.
+    """
+    count, h, w = shots.shape
+    x1, y1 = int(area["x"] / 100 * w), int(area["y"] / 100 * h)
+    x2 = int(np.ceil((area["x"] + area["w"]) / 100 * w))
+    y2 = int(np.ceil((area["y"] + area["h"]) / 100 * h))
+    first, last = area.get("first", 0), area.get("last", count - 1)
+    same = max(8.0, TEXT_PIECE_SAME * w)
+    pieces, run = [], None
+    for i in range(first, last + 1):
+        mask = shots[i, y1:y2, x1:x2]
+        box = None
+        if mask.sum() >= 8:
+            rows = text_rows(mask) or [(int(np.nonzero(mask.any(axis=1))[0][0]), int(np.nonzero(mask.any(axis=1))[0][-1]) + 1)]
+            cols = np.nonzero(mask.any(axis=0))[0]
+            # The letters reach about 0.8 of a line's core further than the detector marks it.
+            grow = min(0.8 * max(b - t for t, b in rows), 0.02 * max(h, w)) + 1
+            box = (
+                max(x1, x1 + cols[0] - grow),
+                max(y1, y1 + rows[0][0] - grow),
+                min(x2, x1 + cols[-1] + 1 + grow),
+                min(y2, y1 + rows[-1][1] + grow),
+            )
+        if box is not None and run is not None and run["end"] == i - 1 and all(
+            abs(a - b) <= same for a, b in zip(box, run["box"])
+        ):
+            run["end"] = i
+            run["union"] = (
+                min(run["union"][0], box[0]),
+                min(run["union"][1], box[1]),
+                max(run["union"][2], box[2]),
+                max(run["union"][3], box[3]),
+            )
+            continue
+        if run is not None:
+            pieces.append(run)
+            run = None
+        if box is not None:
+            run = {"start": i, "end": i, "box": box, "union": box}
+    if run is not None:
+        pieces.append(run)
+    # Too many pieces: the closest neighbours in time are joined.
+    while len(pieces) > TEXT_PIECES_MAX:
+        j = min(range(len(pieces) - 1), key=lambda k: pieces[k + 1]["start"] - pieces[k]["end"])
+        a, b = pieces[j], pieces.pop(j + 1)
+        a["end"] = b["end"]
+        a["union"] = (
+            min(a["union"][0], b["union"][0]),
+            min(a["union"][1], b["union"][1]),
+            max(a["union"][2], b["union"][2]),
+            max(a["union"][3], b["union"][3]),
+        )
+    out = []
+    for p in pieces:
+        bx1, by1, bx2, by2 = p["union"]
+        x, y = round(bx1 / w * 100, 1), round(by1 / h * 100, 1)
+        out.append(
+            {
+                "x": x,
+                "y": y,
+                "w": round(min(100.0, bx2 / w * 100) - x, 1),
+                "h": round(min(100.0, by2 / h * 100) - y, 1),
+                "first": int(p["start"]),
+                "last": int(p["end"]),
+            }
+        )
+    return out
+
+
 def find_text(raw, width, height, model=None, reader=None):
     """Where text is printed in the frames of a video: the same place in several frames.
 
@@ -435,7 +514,8 @@ def find_text(raw, width, height, model=None, reader=None):
     # moves gives the detector a false word here and there, in a frame or two).
     share = max(min(2, count) / count, 1 / 7)
     if model is not None and reader is None:
-        return {"frames": count, "areas": text_areas(heat, share - 1e-6, shots)}
+        areas = text_areas(heat, share - 1e-6, shots)
+        return {"frames": count, "areas": [{**a, "pieces": text_pieces(shots, a)} for a in areas]}
     # With the reader (Sprint 101), text seen in one frame only is looked at too, so a title that
     # shows for a moment (one that flashes in the first frames) is found; the reader drops what only looks like letters. It is
     # looked for outside the boxes of the steady text, which stay as tight as before: a title just
@@ -457,6 +537,8 @@ def find_text(raw, width, height, model=None, reader=None):
     areas = read_areas(frames, steady, read, shots)
     areas += read_areas(frames, brief, read, shots, TEXT_BRIEF_LETTERS, TEXT_BRIEF_SURE)
     areas = areas[:TEXT_AREAS_MAX]
+    # Each area also says where its text is frame by frame (Sprint 104).
+    areas = [{**a, "pieces": text_pieces(shots, a)} for a in areas]
     return {"frames": count, "areas": areas}
 
 
@@ -564,6 +646,16 @@ def selftest():
     frames[4:8, 128:144, 16:80] = 255
     timed = sorted(find_text(frames.tobytes(), 96, 160, det)["areas"], key=lambda a: a["y"])
     assert [(a["first"], a["last"]) for a in timed] == [(1, 2), (4, 7)], f"find_text times {timed}"
+    # A long line, then a short one in the same place, then none (Sprint 104): one area, a piece
+    # for each line, each as wide as its own letters.
+    lines = np.zeros((8, 160, 96, 3), dtype=np.uint8)
+    lines[0:4, 128:144, 8:88] = 255
+    lines[4:6, 128:144, 36:60] = 255
+    (line,) = find_text(lines.tobytes(), 96, 160, det)["areas"]
+    pieces = line["pieces"]
+    assert [(p["first"], p["last"]) for p in pieces] == [(0, 3), (4, 5)], f"pieces {pieces}"
+    assert pieces[0]["w"] > 80 and 25 < pieces[1]["w"] < 40 and pieces[1]["x"] > 30, f"pieces {pieces}"
+    assert all(line["y"] <= p["y"] and p["y"] + p["h"] <= line["y"] + line["h"] + 0.2 for p in pieces), f"pieces {pieces}"
     # The reader's stand-in reads "ab" surely in whatever it is shown (blank a a blank b), and knows
     # its letters from the model's own list, as the real one does.
     probs = np.full((1, 5, 4), 0.01, dtype=np.float32)
