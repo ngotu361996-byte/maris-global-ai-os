@@ -6,12 +6,14 @@ import {
   VIDEO_COVER_MODES,
   VIDEO_COVERS_MAX,
   type AssetResponse,
+  type CoverReviewResponse,
   type TextSearchResponse,
   type TextSearchesResponse,
   type VideoCover,
 } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
-import { api, fileUrl } from '@/lib/api';
+import { api, fileUrl, uploadTo } from '@/lib/api';
+import { coverSheet } from '@/lib/video-frames';
 import { clock } from './ScenePicker';
 
 /** inputCls is full width; a class added beside `w-full` does not reliably win, so replace it. */
@@ -35,6 +37,12 @@ export function coverWhen(c: Pick<VideoCover, 'fromSec' | 'toSec'>): string {
   if (c.toSec === undefined) return `, che từ ${clock(c.fromSec ?? 0)} tới hết`;
   return `, che lúc ${clock(c.fromSec ?? 0)}–${clock(c.toSec)}`;
 }
+
+/** Where an area is in the picture, by its middle. */
+const where = (c: VideoCover) => {
+  const mid = c.y + c.h / 2;
+  return mid < 33 ? 'phía trên' : mid < 67 ? 'ở giữa' : 'phía dưới';
+};
 
 export function CoverPicker({
   asset,
@@ -70,6 +78,19 @@ export function CoverPicker({
   // What the AI read in each area it found (Sprint 97), to show what it is about to cover.
   const [read, setRead] = useState<string[]>([]);
   const searching = search?.status === 'queued' || search?.status === 'running';
+  // The AI that looks at pictures (Sprint 99): its word on each area kept, and the areas it took
+  // out because their text belongs to the scene, so they can be put back.
+  const [reviewing, setReviewing] = useState(false);
+  const [said, setSaid] = useState<{ cover: VideoCover; reason: string }[]>([]);
+  const [dropped, setDropped] = useState<{ cover: VideoCover; reason: string }[]>([]);
+  /** What the search read in an area, when the area is one it found and was not changed since. */
+  const readIn = (c: VideoCover) => {
+    const i = (search?.covers ?? []).findIndex(
+      (f) => f.x === c.x && f.y === c.y && f.w === c.w && f.h === c.h,
+    );
+    return i >= 0 ? (search?.texts?.[i] ?? '') : '';
+  };
+  const reasonFor = (c: VideoCover) => said.find((s) => s.cover === c)?.reason;
 
   useEffect(() => {
     api<TextSearchesResponse>(`/content/assets/${asset.id}/find-text`)
@@ -101,9 +122,42 @@ export function CoverPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- poll the one search until it ends
   }, [search?.id, searching, asset.id]);
 
+  const review = async () => {
+    if (covers.length === 0) return;
+    setReviewing(true);
+    let u = '';
+    try {
+      u = await fileUrl(`/content/assets/${asset.id}/file?inline=1`);
+      const { file, times } = await coverSheet(u, covers);
+      const areas = covers.map((c, i) => {
+        const text = readIn(c);
+        return { x: c.x, y: c.y, w: c.w, h: c.h, at: times[i]!, ...(text ? { text } : {}) };
+      });
+      const r = await uploadTo<CoverReviewResponse>(
+        `/content/assets/${asset.id}/review-covers?areas=${encodeURIComponent(JSON.stringify(areas))}`,
+        file,
+      );
+      const keep = covers.filter((_, i) => r.areas[i]?.cover !== false);
+      setSaid(covers.map((c, i) => ({ cover: c, reason: r.areas[i]?.reason ?? '' })));
+      setDropped(
+        covers.flatMap((c, i) =>
+          r.areas[i]?.cover === false ? [{ cover: c, reason: r.areas[i]!.reason }] : [],
+        ),
+      );
+      onChange(keep);
+    } catch (e) {
+      onError?.(e);
+    } finally {
+      if (u) URL.revokeObjectURL(u);
+      setReviewing(false);
+    }
+  };
+
   const findText = async () => {
     setFound(null);
     setRead([]);
+    setSaid([]);
+    setDropped([]);
     try {
       setSearch(
         await api<TextSearchResponse>(`/content/assets/${asset.id}/find-text`, {
@@ -180,7 +234,40 @@ export function CoverPicker({
             {searching ? 'AI đang tìm chữ…' : 'AI tự tìm chữ cũ'}
           </button>
         )}
+        {canManage && covers.length > 0 && (
+          <button
+            type="button"
+            className={btnGhostCls}
+            disabled={reviewing || searching}
+            title="AI xem hình từng vùng và bỏ những vùng là chữ của cảnh quay (như chữ in trên sản phẩm). Tốn một lần gọi AI có xem ảnh."
+            onClick={review}
+          >
+            {reviewing ? 'AI đang xem…' : 'AI xem lại vùng che'}
+          </button>
+        )}
       </div>
+      {dropped.length > 0 && (
+        <ul className="grid gap-1 text-amber-700">
+          {dropped.map((d, i) => (
+            <li key={i} className="flex flex-wrap items-center gap-2">
+              <span>
+                AI bỏ vùng {where(d.cover)} (không cần che){d.reason ? `: ${d.reason}` : ''}
+              </span>
+              <button
+                type="button"
+                className={btnGhostCls}
+                disabled={full}
+                onClick={() => {
+                  onChange([...covers, d.cover]);
+                  setDropped(dropped.filter((_, k) => k !== i));
+                }}
+              >
+                Che lại
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {searching && (
         <p className="text-muted">
           {search?.status === 'queued'
@@ -281,6 +368,8 @@ export function CoverPicker({
               <span className="text-muted">
                 Vùng {i + 1}: ngang {c.x}–{round(c.x + c.w)}%, dọc {c.y}–{round(c.y + c.h)}%
                 {coverWhen(c)}
+                {readIn(c) ? `, chữ “${readIn(c)}”` : ''}
+                {reasonFor(c) ? `. AI: nên che, ${reasonFor(c)}` : ''}
               </span>
               <select
                 aria-label={`Cách che vùng ${i + 1}`}
