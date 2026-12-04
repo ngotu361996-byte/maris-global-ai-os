@@ -34,6 +34,8 @@ import {
   type AssemblyResponse,
   type AssetResponse,
   type ItemResponse,
+  type VideoAnalysesResponse,
+  type VideoAnalysisResponse,
   type VideoPreset,
 } from '@maris/contracts';
 import { btnCls, btnGhostCls, inputCls, Panel } from '@/components/ui';
@@ -45,6 +47,9 @@ import { AssembleSubtitles, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
+/** A part of a source video that ticked scenes make, in seconds; `end` null runs to the end. */
+type SceneCut = { start: number; end: number | null };
+
 export interface PartRow {
   key: number;
   assetId: string;
@@ -145,10 +150,18 @@ export function AssemblePanel({
   const [voicePct, setVoicePct] = useState(100);
   const [voiceStart, setVoiceStart] = useState('');
   const [duck, setDuck] = useState(true);
-  /** The video whose scenes are shown, and the scenes clicked in it (Sprint 64). */
-  const [sceneAsset, setSceneAsset] = useState('');
-  const [sceneCut, setSceneCut] = useState<{ start: number; end: number | null } | null>(null);
+  /**
+   * The videos whose scenes are shown (Sprint 64; several since Sprint 106), the parts the scenes
+   * ticked in each make, and the video AI proposes an assembly from.
+   */
+  const [sceneAssets, setSceneAssets] = useState<string[]>([]);
+  const [sceneCuts, setSceneCuts] = useState<Record<string, SceneCut[]>>({});
   const [sceneClear, setSceneClear] = useState(0);
+  const [draftAsset, setDraftAsset] = useState('');
+  /** Splitting the ticked videos into scenes all at once (Sprint 106). */
+  const [splitting, setSplitting] = useState(false);
+  const [splitNote, setSplitNote] = useState<string | null>(null);
+  const [sceneReload, setSceneReload] = useState(0);
   // An assembly proposed by AI from the described scenes (Sprint 67).
   const [draftGoal, setDraftGoal] = useState('');
   const [draftSec, setDraftSec] = useState<number>(ASSEMBLY_DRAFT.secDefault);
@@ -182,8 +195,8 @@ export function AssemblePanel({
   const plan = useToolHint<HTMLDivElement>(hint, ['vid.assemble', 'vid.variants'], (h) => {
     setOpen(true);
     if (hintAssetId) {
-      setSceneAsset(hintAssetId);
-      setSceneCut(null);
+      setSceneAssets((cur) => (cur.includes(hintAssetId) ? cur : [...cur, hintAssetId]));
+      setDraftAsset(hintAssetId);
     }
     setDraftGoal(h.note.slice(0, ASSEMBLY_DRAFT.goalMax));
   });
@@ -271,7 +284,7 @@ export function AssemblePanel({
       ]);
       setNext((n) => n + r.clips.length + r.texts.length);
       if (r.title && !title.trim()) setTitle(r.title);
-      setSceneCut(null);
+      setSceneCuts({});
       setSceneClear((n) => n + 1);
       setDraftNote(
         `AI đề xuất ${r.clips.length} đoạn (cảnh ${r.clips.map((c) => c.scene).join(', ')}), dài khoảng ${r.totalSec} giây.${
@@ -415,7 +428,73 @@ export function AssemblePanel({
 
   const online = data?.workers.filter((w) => w.online) ?? [];
   const canAddSelected = !!selected && selected.kind === 'video' && usable(selected);
-  const sceneVideo = videos.find((v) => v.id === sceneAsset) ?? null;
+  const sceneVideos = sceneAssets.flatMap((id) => videos.filter((v) => v.id === id));
+  const draftVideo = sceneVideos.find((v) => v.id === draftAsset) ?? sceneVideos[0] ?? null;
+  /** Every part the ticked scenes make, video by video in the order they were added. */
+  const tickedCuts = sceneVideos.flatMap((v) =>
+    (sceneCuts[v.id] ?? []).map((cut) => ({ assetId: v.id, cut })),
+  );
+  const room = Math.max(0, ASSEMBLE_LIMITS.clipsMax - rows.length);
+  const addTicked = () => {
+    const taken = tickedCuts.slice(0, room);
+    if (taken.length === 0) return;
+    setProblem(
+      taken.length < tickedCuts.length
+        ? `Chỉ thêm được ${taken.length} trong ${tickedCuts.length} đoạn vì một video dựng có tối đa ${ASSEMBLE_LIMITS.clipsMax} đoạn.`
+        : null,
+    );
+    setRows((cur) => [
+      ...cur,
+      ...taken.map(({ assetId, cut }, i) => ({
+        key: next + i,
+        assetId,
+        start: cut.start > 0 ? clock(cut.start) : '',
+        end: cut.end !== null ? clock(cut.end) : '',
+      })),
+    ]);
+    setNext((n) => n + taken.length);
+    // The ticks are used: the next ticks start a new choice.
+    setSceneCuts({});
+    setSceneClear((n) => n + 1);
+  };
+  /** Asks for the scenes of every ticked video that has none yet and is not being split. */
+  const splitAll = async () => {
+    setSplitting(true);
+    setSplitNote(null);
+    let asked = 0;
+    let done = 0;
+    try {
+      for (const v of sceneVideos) {
+        const path = `/content/assets/${v.id}/analyze`;
+        const { analysis } = await api<VideoAnalysesResponse>(path);
+        const busyNow = analysis?.status === 'queued' || analysis?.status === 'running';
+        if (analysis?.scenes || busyNow) {
+          done += 1;
+          continue;
+        }
+        await api<VideoAnalysisResponse>(path, { method: 'POST', body: '{}' });
+        asked += 1;
+      }
+      setSplitNote(
+        asked > 0
+          ? `Đã gửi chia cảnh ${asked} video${done ? `; ${done} video đã có cảnh hoặc đang chia nên giữ nguyên` : ''}. Các cảnh hiện ra dưới từng video khi xong.`
+          : 'Các video đã tích đều đã có cảnh hoặc đang chia.',
+      );
+    } catch (e) {
+      onError(e);
+    } finally {
+      setSceneReload((n) => n + 1);
+      setSplitting(false);
+    }
+  };
+  const tickSceneVideo = (id: string, on: boolean) => {
+    if (on) setSceneAssets((cur) => (cur.includes(id) ? cur : [...cur, id]));
+    else dropSceneVideo(id);
+  };
+  const dropSceneVideo = (id: string) => {
+    setSceneAssets((cur) => cur.filter((x) => x !== id));
+    setSceneCuts((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== id)));
+  };
 
   return (
     <Panel title="Dựng video từ nhiều đoạn">
@@ -538,82 +617,112 @@ export function AssemblePanel({
           </div>
           <fieldset className="grid gap-2 rounded border border-line p-2">
             <legend className="px-1">Thêm đoạn bằng cách chọn cảnh</legend>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Video để chọn cảnh"
-                className={`${inputCls} !w-auto min-w-40 max-w-xs flex-1`}
-                value={sceneAsset}
-                onChange={(e) => {
-                  setSceneAsset(e.target.value);
-                  setSceneCut(null);
-                }}
-              >
-                <option value="">Chọn video để xem các cảnh…</option>
-                {videos.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title}
-                  </option>
-                ))}
-              </select>
-              {sceneVideo && (
+            <p className="text-xs text-muted">
+              Tích một hay nhiều video nguồn để xem và chia cảnh cùng lúc:
+            </p>
+            <div
+              role="group"
+              aria-label="Video nguồn để chia cảnh"
+              className="grid max-h-40 gap-1 overflow-y-auto rounded border border-line p-2 sm:grid-cols-2"
+            >
+              {videos.length === 0 ? (
+                <span className="text-xs text-muted">Kho chưa có video nào.</span>
+              ) : (
+                videos.map((v) => (
+                  <label key={v.id} className="flex min-w-0 items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={sceneAssets.includes(v.id)}
+                      onChange={(e) => tickSceneVideo(v.id, e.target.checked)}
+                    />
+                    <span className="truncate">{v.title}</span>
+                  </label>
+                ))
+              )}
+            </div>
+            {sceneVideos.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   className={btnGhostCls}
-                  disabled={!sceneCut || rows.length >= ASSEMBLE_LIMITS.clipsMax}
-                  onClick={() => {
-                    if (!sceneCut) return;
-                    add(sceneVideo.id, sceneCut);
-                    // The next click starts a new choice instead of stretching this one.
-                    setSceneCut(null);
-                    setSceneClear((n) => n + 1);
-                  }}
+                  disabled={splitting}
+                  onClick={() => void splitAll()}
                 >
-                  {sceneCut
-                    ? `+ Thêm thành đoạn ${rows.length + 1}: ${clock(sceneCut.start)} đến ${sceneCut.end === null ? 'hết' : clock(sceneCut.end)}`
-                    : '+ Thêm cảnh đã chọn thành đoạn'}
+                  {splitting
+                    ? 'Đang gửi chia cảnh…'
+                    : `Chia cảnh các video đã tích (${sceneVideos.length} video)`}
                 </button>
-              )}
-            </div>
-            {sceneVideo ? (
-              <ScenePicker
-                key={sceneVideo.id}
-                asset={sceneVideo}
-                onPick={setSceneCut}
-                onPickMany={(cuts) => {
-                  // Every run of clean or easy scenes becomes a part, as many as there is room for.
-                  const room = ASSEMBLE_LIMITS.clipsMax - rows.length;
-                  const taken = cuts.slice(0, Math.max(0, room));
-                  setProblem(null);
-                  setRows((cur) => [
-                    ...cur,
-                    ...taken.map((cut, i) => ({
-                      key: next + i,
-                      assetId: sceneVideo.id,
-                      start: cut.start > 0 ? clock(cut.start) : '',
-                      end: cut.end !== null ? clock(cut.end) : '',
-                    })),
-                  ]);
-                  setNext((n) => n + taken.length);
-                  setSceneCut(null);
-                  setSceneClear((n) => n + 1);
-                }}
-                clearSignal={sceneClear}
-                onError={onError}
-                hint="Rồi bấm nút “Thêm thành đoạn” ở trên; làm lại để thêm đoạn khác. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."
-              />
-            ) : (
-              <p className="text-xs text-muted">
-                Không cần gõ thời điểm: chọn một video, bấm “Chia cảnh” nếu video chưa được chia,
-                rồi bấm vào cảnh muốn lấy.
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={tickedCuts.length === 0 || room === 0}
+                  onClick={addTicked}
+                >
+                  {tickedCuts.length > 0
+                    ? `+ Thêm các cảnh đã chọn (${tickedCuts.length} đoạn)`
+                    : '+ Thêm các cảnh đã chọn'}
+                </button>
+              </div>
+            )}
+            {splitNote && (
+              <p role="status" className="text-xs text-muted">
+                {splitNote}
               </p>
             )}
-            {sceneVideo && (
+            {sceneVideos.length > 0 ? (
+              sceneVideos.map((v, n) => (
+                <div key={v.id} className="grid gap-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="min-w-0 truncate font-medium">
+                      Video {n + 1}: {v.title}
+                    </span>
+                    <button
+                      type="button"
+                      className={btnGhostCls}
+                      onClick={() => dropSceneVideo(v.id)}
+                    >
+                      Bỏ video này
+                    </button>
+                  </div>
+                  <ScenePicker
+                    asset={v}
+                    onSelect={(cuts) => setSceneCuts((cur) => ({ ...cur, [v.id]: cuts }))}
+                    clearSignal={sceneClear}
+                    reload={sceneReload}
+                    onError={onError}
+                    hint="Tích cảnh ở một hay nhiều video, rồi bấm “Thêm các cảnh đã chọn” ở trên. Ô “Từ” và “Đến” của đoạn vẫn sửa tay được."
+                  />
+                </div>
+              ))
+            ) : (
+              <p className="text-xs text-muted">
+                Không cần gõ thời điểm: tích các video ở trên, bấm “Chia cảnh các video đã tích” nếu
+                video chưa được chia, rồi tích các cảnh muốn lấy.
+              </p>
+            )}
+            {draftVideo && (
               <div className="grid gap-2 border-t border-line pt-2">
                 <p className="text-xs text-muted">
                   Hoặc để AI chọn cảnh, xếp thứ tự và viết chữ giúp (cần bấm “AI mô tả các cảnh”
                   trước). AI chỉ điền vào biểu mẫu; anh/chị xem lại rồi mới dựng.
                 </p>
                 <div className="flex flex-wrap items-end gap-2">
+                  {sceneVideos.length > 1 && (
+                    <label className="min-w-40">
+                      <span className="mb-1 block text-xs">AI đề xuất từ video</span>
+                      <select
+                        className={inputCls}
+                        value={draftVideo.id}
+                        onChange={(e) => setDraftAsset(e.target.value)}
+                      >
+                        {sceneVideos.map((v, n) => (
+                          <option key={v.id} value={v.id}>
+                            Video {n + 1}: {v.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label className="min-w-40 flex-1">
                     <span className="mb-1 block text-xs">Mục tiêu của video (có thể bỏ trống)</span>
                     <input
@@ -646,7 +755,7 @@ export function AssemblePanel({
                     type="button"
                     className={btnGhostCls}
                     disabled={drafting}
-                    onClick={() => void draft(sceneVideo.id)}
+                    onClick={() => void draft(draftVideo.id)}
                   >
                     {drafting ? 'AI đang đề xuất…' : 'AI đề xuất bản dựng'}
                   </button>

@@ -1374,18 +1374,19 @@ export function sceneTextLevel(
 }
 
 /**
- * The stretches of scenes to keep when only clean and easy scenes are wanted (Sprint 105): each
- * run of scenes next to each other that are not hard to clean is one part, `end` null for a run
- * that reaches the end of the video.
+ * The parts that ticked scenes make (Sprint 106): scenes can be ticked one by one in any order,
+ * and each run of ticked scenes next to each other is one part, in time order, `end` null for a
+ * run that reaches the end of the video. Numbers outside the scenes are ignored.
  */
-export function cleanSceneRuns(
+export function sceneRuns(
   scenes: readonly { start: number; end: number }[],
-  levels: readonly TextLevel[],
+  ticked: Iterable<number>,
 ): { start: number; end: number | null }[] {
+  const on = new Set(ticked);
   const out: { start: number; end: number | null }[] = [];
   let from = -1;
   for (let i = 0; i <= scenes.length; i++) {
-    const ok = i < scenes.length && levels[i] !== 'hard';
+    const ok = i < scenes.length && on.has(i);
     if (ok && from < 0) from = i;
     if (!ok && from >= 0) {
       out.push({
@@ -1396,6 +1397,23 @@ export function cleanSceneRuns(
     }
   }
   return out;
+}
+
+/**
+ * The stretches of scenes to keep when only clean and easy scenes are wanted (Sprint 105): each
+ * run of scenes next to each other that are not hard to clean is one part, `end` null for a run
+ * that reaches the end of the video.
+ */
+export function cleanSceneRuns(
+  scenes: readonly { start: number; end: number }[],
+  levels: readonly TextLevel[],
+): { start: number; end: number | null }[] {
+  return sceneRuns(scenes, easyScenes(levels));
+}
+
+/** The numbers of the scenes that are clean or easy to clean (Sprint 106). */
+export function easyScenes(levels: readonly TextLevel[]): number[] {
+  return levels.flatMap((l, i) => (l === 'hard' ? [] : [i]));
 }
 
 export function coversFromTextAreas(result: TextAreasResult): VideoCover[] {
