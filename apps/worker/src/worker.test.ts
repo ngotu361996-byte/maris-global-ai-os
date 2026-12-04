@@ -1512,6 +1512,20 @@ test('a found area is filled with the colour around it and each subtitle line is
   // phrase ("trong") rather than inside "nằm gọn" (Sprint 97).
   assert.match(said[3]!, /\\fs38\\bord3\.4\}Một dòng dài tới mức không thể nào nằm gọn\\Ntrong vùng che/);
 
+  // A band too thin for readable letters stays covered, and the line goes at the bottom of the
+  // frame, wrapped to its width (Sprint 98).
+  const thinBand = subtitlesOnCover(
+    [{ start: 0, end: 2, text: 'Chú ý nhìn, chiếc phao này hiện đang điều chỉnh ở trạng thái toàn gỗ' }],
+    style,
+    1080,
+    1920,
+    { mid: 75.6, midX: 50, w: 76, h: 3.2 },
+  )
+    .split('\n')
+    .find((l) => l.startsWith('Dialogue:'))!;
+  assert.match(thinBand, /\\pos\(540,1728\)\\fs(\d+)/);
+  assert.ok(Number(/\\fs(\d+)/.exec(thinBand)![1]) >= 40, thinBand);
+
   // The area in each output: a 1080 x 1920 picture cropped to a square keeps the area's width and
   // makes it taller in percent of the frame.
   const band = { x: 10, y: 45, w: 80, h: 10, mode: 'color' as const, color: '#f07810' };
@@ -3544,11 +3558,19 @@ test('assembling: text on a covered area fits inside it and goes on the widest a
     1920,
   );
   assert.equal(low!.spot!.mid, 75.6);
-  // The subtitle of the part is printed there, in one row small enough to stay inside the thin area.
+  // That band is too thin for readable letters (23 px, the usual size is 86): it stays covered,
+  // and the subtitle of the part goes at the bottom of the frame, at the usual size (Sprint 98).
   const [sub] = assembleTexts([], 1080, 1920, 5, [spot!], [{ from: 0, to: 4, text: line, spot: spot!.spot }])
     .split('\n')
     .filter((l) => l.startsWith('Dialogue'));
-  assert.match(sub!, /\{\\an5\\q2\\pos\(540,1452\)\\fs23\\bord1\.8\}[^\\]+$/);
+  assert.equal(sub, `Dialogue: 0,0:00:00.00,0:00:04.00,Default,,0,0,0,,{\\an2}${line}`);
+  // A band that holds readable letters keeps the subtitle on it.
+  const [onBand] = assembleTexts([], 1080, 1920, 5, [{ ...spot!, spot: { mid: 39, midX: 50, w: 90, h: 12 } }], [
+    { from: 0, to: 4, text: line, spot: { mid: 39, midX: 50, w: 90, h: 12 } },
+  ])
+    .split('\n')
+    .filter((l) => l.startsWith('Dialogue'));
+  assert.match(onBand!, /\{\\an5\\q2\\pos\(540,749\)\\fs\d+/);
 });
 
 test('old text is covered only while it shows (FFmpeg)', async (t) => {

@@ -298,10 +298,17 @@ export function subtitlesOnCover(
       .map((r) => r.trim())
       .filter(Boolean);
     // Wrapped and shrunk to sit fully inside the area, which is never grown (Sprint 97).
-    const laid = fitToBand(rows, boxW, boxH, normal);
+    // A band too thin for readable letters stays a plain cover, and the line goes at the bottom of
+    // the frame, wrapped to its width (Sprint 98).
+    let laid = fitToBand(rows, boxW, boxH, normal);
+    let at = `${x},${y}`;
+    if (!readableOnBand(laid.fs, normal)) {
+      laid = fitToBand(rows, width, height * BOTTOM_ZONE, normal);
+      at = `${Math.round(width / 2)},${Math.round(height * (1 - BOTTOM_ZONE / 2 - 0.02))}`;
+    }
     const size = laid.fs;
     const border = Math.max(1, Math.round(size * 0.09 * 10) / 10);
-    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${x},${y})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
+    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,{\\pos(${at})\\fs${size}\\bord${border}}${laid.rows.join('\\N')}`;
   });
   return [...head, ...lines, ''].join('\n');
 }
@@ -1478,6 +1485,15 @@ const BAND_FILL_H = 0.7;
 const BAND_FILL_W = 0.9;
 /** Below this size letters cannot be drawn at all; a text that does not fit even so overruns. */
 const BAND_TEXT_MIN = 8;
+/**
+ * Letters smaller than this share of the usual size are hard to read (Sprint 98): a band that
+ * cannot hold them is still covered, but the text goes at the bottom of the frame instead.
+ */
+const BAND_READABLE = 0.5;
+/** The bottom share of the frame a subtitle goes in when its band is too thin. */
+const BOTTOM_ZONE = 0.16;
+/** Whether letters of size `fs` laid on a band read well enough next to the usual `size`. */
+export const readableOnBand = (fs: number, size: number) => fs >= size * BAND_READABLE;
 
 /** A row ending in one of these ends a phrase: a good place to break. */
 const PHRASE_END = /[,.;:!?…)»"”]$/;
@@ -1696,6 +1712,9 @@ export function assembleTexts(
         const boxW = (s.spot.w / 100) * width;
         const boxH = (s.spot.h / 100) * height;
         const { rows, fs } = fitToBand(written, boxW, boxH, size);
+        // A band too thin for readable letters: at the bottom, as over a part with no band.
+        if (!readableOnBand(fs, size))
+          return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an2${ends}}${text}`;
         const x = Math.round((s.spot.midX / 100) * width);
         const y = Math.round((s.spot.mid / 100) * height);
         return `Dialogue: 0,${assTime(s.from)},${assTime(s.to)},Default,,0,0,0,,{\\an5\\q2\\pos(${x},${y})\\fs${fs}\\bord${Math.max(1, Math.round(fs * 0.8) / 10)}${ends}}${rows.join('\\N')}`;
@@ -1722,6 +1741,10 @@ export function assembleTexts(
     const boxW = (c.spot.w / 100) * width;
     const boxH = (c.spot.h / 100) * height;
     const { rows, fs } = fitToBand(written, boxW, boxH, size);
+    if (!readableOnBand(fs, size)) {
+      lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${written.join('\\N')}`);
+      continue;
+    }
     const x = Math.round((c.spot.midX / 100) * width);
     const y = Math.round((c.spot.mid / 100) * height);
     lines.push(
