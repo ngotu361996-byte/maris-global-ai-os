@@ -116,6 +116,12 @@ import {
   assembleVideoSchema,
   assemblyDraftSchema,
   assemblyScriptSchema,
+  storyboardSchema,
+  storyboardVoiceSchema,
+  type StoryboardInput,
+  type StoryboardResponse,
+  type StoryboardVoiceInput,
+  type StoryboardVoiceResponse,
   assemblyVoiceSchema,
   type AssemblyScriptInput,
   type AssemblyScriptResponse,
@@ -1043,6 +1049,34 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<AssemblyResponse> {
     return this.assembler.assemble(ctxOf(user, tenant, req), body);
+  }
+
+  /** AI dựng video (Sprint 110): a script, and the scenes of several videos for each line. */
+  @Post('assemble/storyboard')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-storyboard', limit: 20, windowSec: 60, by: 'ip' })
+  storyboard(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(storyboardSchema)) body: StoryboardInput,
+    @Req() req: Request,
+  ): Promise<StoryboardResponse> {
+    return this.scenes.storyboard(ctxOf(user, tenant, req), body);
+  }
+
+  /** The script read line after line, and its scenes cut to the time each line takes. */
+  @Post('assemble/storyboard/voice')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-dub', limit: 20, windowSec: 60, by: 'ip' })
+  storyboardVoice(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(storyboardVoiceSchema)) body: StoryboardVoiceInput,
+    @Req() req: Request,
+  ): Promise<StoryboardVoiceResponse> {
+    return this.voice.storyboardVoice(ctxOf(user, tenant, req), body);
   }
 
   /** An AI writes one line to read for each part of an assembly, sized to it (Sprint 109). */

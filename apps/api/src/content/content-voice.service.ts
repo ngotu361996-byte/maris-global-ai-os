@@ -19,6 +19,11 @@ import {
   voiceoverSchema,
   assemblyVoiceSchema,
   type AssemblyVoiceInput,
+  scenesResultSchema,
+  storyboardCuts,
+  storyboardVoiceSchema,
+  type StoryboardVoiceInput,
+  type StoryboardVoiceResponse,
   type DubResponse,
   type DubSubtitleInput,
   type SubtitleLanguage,
@@ -38,7 +43,8 @@ import { APP_CONFIG, type AppConfig } from '../config';
 import { DbService, type Tx } from '../db/db.service';
 import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentService } from './content.service';
-import { layDub, samplesOf, wavFile } from './dub-audio';
+import { layDub, samplesOf, trimSilence, wavFile } from './dub-audio';
+import { WorkerJobsService } from '../devices/worker-jobs.service';
 
 const { aiProviderCalls, contentItems, contentItemVersions, contentSubtitles } = schema;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
@@ -66,6 +72,7 @@ export class ContentVoiceService {
     private readonly vault: SecretVaultService,
     private readonly audit: AuditService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly jobs: WorkerJobsService,
   ) {}
 
   async voiceover(ctx: Ctx, itemId: string, raw: VoiceoverInput): Promise<VoiceoverResponse> {
@@ -339,19 +346,7 @@ export class ContentVoiceService {
           throw bad('DUB_SOURCE_BLOCKED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
       }
       const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
-      let voice: Voice;
-      if (body.voice === 'auto') {
-        const [{ n }] = (await tx
-          .select({ n: sql<number>`count(*)::int` })
-          .from(contentItems)
-          .where(
-            and(
-              eq(contentItems.tenantId, ctx.tenantId),
-              sql`${VOICE_TAG} = ANY(${contentItems.tags})`,
-            ),
-          )) as [{ n: number }];
-        voice = VOICE_ROTATION[n % VOICE_ROTATION.length]!;
-      } else voice = body.voice;
+      const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
       return { cues, chars, provider, apiKey, voice };
     });
     const language = SUBTITLE_LANGUAGE_LABEL[body.language];
@@ -366,6 +361,73 @@ export class ContentVoiceService {
         `Lời đọc AI ${label} cho video dựng, ${cues.length} dòng theo từng đoạn (${model})`,
       metadata: { sourceAssetIds: sources, language: body.language },
     });
+  }
+
+  /**
+   * AI dựng video (Sprint 110): the checked script read with one voice, line after line. Each line
+   * is read first; its scenes are then cut to the time it took (`storyboardCuts`), so the parts of
+   * the assembly and the voice match. Saved like a dub, with the parts to put in the form.
+   */
+  async storyboardVoice(ctx: Ctx, raw: StoryboardVoiceInput): Promise<StoryboardVoiceResponse> {
+    const body = storyboardVoiceSchema.parse(raw);
+    const cues = body.lines.map((l) => ({
+      start: 0,
+      end: 0,
+      text: l.text.replace(/\s+/g, ' ').trim(),
+    }));
+    const chars = cues.reduce((n, c) => n + c.text.length, 0);
+    const sources = [...new Set(body.lines.flatMap((l) => l.scenes.map((s) => s.assetId)))];
+    const plan = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const durations: Record<string, number | null> = {};
+      for (const id of sources) {
+        const asset = await this.content.assetIn(tx, ctx, id);
+        if (asset.rightsStatus === 'restricted' || asset.archivedAt)
+          throw bad('DUB_SOURCE_BLOCKED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
+        const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', id, 1);
+        const result =
+          found?.response.status === 'completed'
+            ? scenesResultSchema.safeParse(found.response.result)
+            : null;
+        durations[id] = result?.success ? result.data.durationSec : null;
+      }
+      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
+      return { cues, chars, provider, apiKey, voice, durations };
+    });
+    let cut: ReturnType<typeof storyboardCuts> | null = null;
+    const metadata: Record<string, unknown> = { sourceAssetIds: sources, language: body.language };
+    const language = SUBTITLE_LANGUAGE_LABEL[body.language];
+    const made = await this.read(ctx, plan, {
+      language: body.language,
+      style: body.style,
+      tags: ['storyboard-voice'],
+      sourceAssetIds: sources,
+      action: 'content.storyboard_voice.created',
+      title: (voice) => body.title ?? `Lời đọc AI dựng video · ${language} (${voice})`,
+      note: (label, model) =>
+        `Lời đọc AI ${label} theo kịch bản ${cues.length} câu, cảnh cắt theo thời gian đọc (${model})`,
+      metadata,
+      place: (seconds) => {
+        cut = storyboardCuts(body.lines, seconds, plan.durations);
+        metadata.parts = cut.clips.length;
+        metadata.totalSec = cut.totalSec;
+        return cut.times.map((t) => t.start);
+      },
+    });
+    const done = cut as ReturnType<typeof storyboardCuts> | null;
+    return { ...made, clips: done!.clips, times: done!.times, totalSec: done!.totalSec };
+  }
+
+  /** The voice "auto" gives next: the voices take turns over the tenant's voice tracks. */
+  private async nextVoice(tx: Tx, ctx: Ctx): Promise<Voice> {
+    const [{ n }] = (await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(contentItems)
+      .where(
+        and(eq(contentItems.tenantId, ctx.tenantId), sql`${VOICE_TAG} = ANY(${contentItems.tags})`),
+      )) as [{ n: number }];
+    return VOICE_ROTATION[n % VOICE_ROTATION.length]!;
   }
 
   /**
@@ -390,6 +452,11 @@ export class ContentVoiceService {
       title: (voice: string) => string;
       note: (label: string, model: string) => string;
       metadata: Record<string, unknown>;
+      /**
+       * Where each line goes once it is read (Sprint 110): given the seconds each one takes, the
+       * time it starts. Without it, each line goes at its cue's time.
+       */
+      place?: (seconds: number[]) => number[];
     },
   ): Promise<DubResponse> {
     const { cues } = plan;
@@ -431,7 +498,7 @@ export class ContentVoiceService {
           const cue = cues[i]!;
           // A line with much to say in little time is asked for at a quicker pace.
           const room = (cues[i + 1]?.start ?? cue.end) - cue.start;
-          const quick = cue.text.length / Math.max(room, 0.5) > 16;
+          const quick = !job.place && cue.text.length / Math.max(room, 0.5) > 16;
           try {
             const audio = await this.speak(plan.provider, plan.apiKey, {
               model: VOICEOVER_LIMITS.model,
@@ -468,8 +535,11 @@ export class ContentVoiceService {
         plan.chars *
           (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
       ) / 1_000_000;
+    const starts = job.place
+      ? job.place(clips.map((pcm) => trimSilence(pcm, DUB_LIMITS.sampleRate).length / DUB_LIMITS.sampleRate))
+      : cues.map((c) => c.start);
     const track = layDub(
-      cues.map((c, i) => ({ start: c.start, next: cues[i + 1]?.start ?? null, pcm: clips[i]! })),
+      cues.map((_, i) => ({ start: starts[i]!, next: starts[i + 1] ?? null, pcm: clips[i]! })),
       DUB_LIMITS.sampleRate,
       DUB_LIMITS.maxSpeed,
     );

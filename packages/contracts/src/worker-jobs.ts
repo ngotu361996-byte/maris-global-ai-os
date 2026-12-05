@@ -213,6 +213,8 @@ export const ASSEMBLE_LIMITS = {
   textsMax: 3,
   textMaxChars: 120,
   textSecMax: 10,
+  /** The longest line printed over one part (Sprint 110). */
+  captionMaxChars: 200,
   /** How long a still picture opens or closes the video (Sprint 103). */
   stillSecMin: 1,
   stillSecMax: 10,
@@ -633,6 +635,11 @@ export const assembleClipSchema = z
      * it has one, at the bottom otherwise.
      */
     subtitleId: z.uuid().nullable().default(null),
+    /**
+     * A line printed over the whole part (Sprint 110), e.g. the line of the script read over it:
+     * placed like a subtitle, on the covered area when the part has one. It replaces `subtitleId`.
+     */
+    caption: z.string().trim().max(ASSEMBLE_LIMITS.captionMaxChars).optional(),
   })
   .strict()
   .refine(endAfterStart, {
@@ -980,6 +987,7 @@ export const WORKER_FEATURES = [
   'media.assemble.subtitles',
   'media.assemble.text_color',
   'media.assemble.stills',
+  'media.assemble.captions',
   'media.cover_times',
   'media.cover_erase',
   'media.cover_pieces',
@@ -1006,6 +1014,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.subtitles': 'in phụ đề lên video dựng',
   'media.assemble.text_color': 'đổi màu chữ trên video dựng',
   'media.assemble.stills': 'thêm ảnh mở đầu và ảnh kết cho video dựng',
+  'media.assemble.captions': 'in lời của từng đoạn lên video dựng',
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.cover_erase': 'xóa chữ cũ và vá nền',
   'media.cover_pieces': 'xóa chữ cũ gọn theo từng dòng',
@@ -1042,9 +1051,15 @@ const clipsHaveCovers = (i: Loose) =>
 const clipsHaveSubtitles = (i: Loose) =>
   Array.isArray(i.clips) &&
   i.clips.some((c) => typeof (c as Loose | null)?.subtitleId === 'string');
+const clipsHaveCaptions = (i: Loose) =>
+  Array.isArray(i.clips) &&
+  i.clips.some((c) => {
+    const caption = (c as Loose | null)?.caption;
+    return typeof caption === 'string' && caption.trim() !== '';
+  });
 /** Another colour than white on black, for a job that prints anything at all. */
 const textColoured = (i: Loose) =>
-  ((Array.isArray(i.texts) && i.texts.length > 0) || clipsHaveSubtitles(i)) &&
+  ((Array.isArray(i.texts) && i.texts.length > 0) || clipsHaveSubtitles(i) || clipsHaveCaptions(i)) &&
   ((typeof i.textColor === 'string' && i.textColor.toLowerCase() !== ASSEMBLE_TEXT_COLOR) ||
     (typeof i.textOutline === 'string' && i.textOutline.toLowerCase() !== ASSEMBLE_TEXT_OUTLINE));
 const textsOnCover = (i: Loose) =>
@@ -1080,6 +1095,7 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (clipsHaveCovers(i)) need.push('media.assemble.covers');
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
+    if (clipsHaveCaptions(i)) need.push('media.assemble.captions');
     if (textColoured(i)) need.push('media.assemble.text_color');
     if ((i.intro && typeof i.intro === 'object') || (i.outro && typeof i.outro === 'object'))
       need.push('media.assemble.stills');
@@ -1148,13 +1164,15 @@ export function jobInputFor(
     const noCovers = !capabilities.includes('media.assemble.covers');
     const noSubtitles = !capabilities.includes('media.assemble.subtitles');
     const noPieces = !capabilities.includes('media.cover_pieces');
-    if ((noCovers || noSubtitles || noPieces) && Array.isArray(out.clips))
+    const noCaptions = !capabilities.includes('media.assemble.captions');
+    if ((noCovers || noSubtitles || noPieces || noCaptions) && Array.isArray(out.clips))
       out.clips = out.clips.map((c) => {
         if (!c || typeof c !== 'object') return c;
         const rest = { ...(c as Loose) };
         if (noCovers) delete rest.covers;
         else if (noPieces) rest.covers = withoutPieces(rest.covers);
         if (noSubtitles) delete rest.subtitleId;
+        if (noCaptions) delete rest.caption;
         return rest;
       });
     return out;

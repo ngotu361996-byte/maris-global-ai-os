@@ -154,6 +154,14 @@ chỉ hiện và tích sẵn các video trong thư mục đó (bấm **Hiện m�
 nhau, các cảnh liền nhau gộp thành một đoạn), hoặc bấm **Tích các cảnh sạch và dễ che**. Rồi bấm **+ Thêm các cảnh đã chọn**. Đoạn
 mới có sẵn "Từ" và "Đến", vẫn sửa tay được.
 
+**AI dựng video: viết lời trước, hình theo lời** (Sprint 110): cách nhanh nhất để làm một video từ một thư mục sản phẩm. Chọn
+thư mục, mở khung **Dựng video** (các video của thư mục đã được tích ở bước 1). Ở khung **AI dựng video** trên cùng:
+1. Bấm **Chuẩn bị N video**: máy chia cảnh, tìm chữ cũ và AI mô tả cảnh cho những video còn thiếu. Để trang mở tới khi mọi
+video ghi "xong". 2. Ghi mục tiêu, chọn độ dài và ngôn ngữ, bấm **AI viết kịch bản và chọn cảnh**. Mỗi câu có các cảnh đi kèm:
+sửa lời, đổi cảnh ở ô chọn, thêm hoặc bỏ cảnh. 3. Chọn giọng, bấm **Đọc lời, cắt cảnh và điền vào khung dựng**. Mỗi cảnh được cắt
+dài đúng bằng lúc đọc câu của nó, lời được in lên từng đoạn. Xem lại các bước bên dưới (có thể thêm nhạc nền, ảnh mở đầu) rồi bấm
+**Dựng video**. Cần cập nhật Worker để in lời lên đoạn.
+
 **Lời đọc cho video ghép từ nhiều video** (Sprint 109): giọng lồng tiếng của một video không khớp khi các đoạn lấy từ nhiều
 video. Nên bấm **AI mô tả các cảnh** cho các video trước. Xếp xong các đoạn, ở bước **6. Âm thanh**, khung **AI viết lời đọc
 theo từng đoạn**: ghi mục tiêu (không bắt buộc), chọn ngôn ngữ, bấm **AI viết lời**. Mỗi đoạn có một câu, kèm thời điểm đọc và số

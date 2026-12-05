@@ -46,6 +46,7 @@ import { AssembleCovers, bandCovers, type CoversByAsset } from './AssembleCovers
 import { AssembleSubtitles, shortTitle, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 import { AssembleScript } from './AssembleScript';
+import { StoryboardBox } from './StoryboardBox';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
 /** A part of a source video that ticked scenes make, in seconds; `end` null runs to the end. */
@@ -56,6 +57,8 @@ export interface PartRow {
   assetId: string;
   start: string;
   end: string;
+  /** The line of the script printed over the part (Sprint 110); it replaces its subtitles. */
+  caption?: string;
 }
 
 /**
@@ -87,7 +90,11 @@ export function partsOf(
       startSec,
       endSec,
       ...(covers?.[r.assetId]?.length ? { covers: covers[r.assetId] } : {}),
-      ...(subtitles?.[r.assetId] ? { subtitleId: subtitles[r.assetId] } : {}),
+      ...(r.caption?.trim()
+        ? { caption: r.caption.trim() }
+        : subtitles?.[r.assetId]
+          ? { subtitleId: subtitles[r.assetId] }
+          : {}),
     });
   }
   return clips;
@@ -177,6 +184,8 @@ export function AssemblePanel({
   /** Every video of the library in the list to tick, not only those of the open folder. */
   const [allVideos, setAllVideos] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
+  /** The steps after the scenes: AI dựng video fills them and scrolls there (Sprint 110). */
+  const steps = useRef<HTMLDivElement>(null);
   // An assembly proposed by AI from the described scenes (Sprint 67).
   const [draftGoal, setDraftGoal] = useState('');
   const [draftSec, setDraftSec] = useState<number>(ASSEMBLY_DRAFT.secDefault);
@@ -573,6 +582,30 @@ export function AssemblePanel({
               MARIS (git pull, pnpm install, pnpm build) rồi chạy lại Worker trên máy có FFmpeg.
             </p>
           )}
+          <StoryboardBox
+            videos={sceneAssets.map((id) => ({ id, title: titleOf[id] ?? 'Video' }))}
+            onReload={() => setSceneReload((n) => n + 1)}
+            onApply={(made) => {
+              let key = next;
+              setRows(
+                made.clips.map((c) => ({
+                  key: key++,
+                  assetId: c.assetId,
+                  start: c.startSec > 0 ? clock(c.startSec) : '',
+                  end: clock(c.endSec),
+                  caption: c.caption,
+                })),
+              );
+              setNext(key);
+              setTransition('none');
+              setSubLanguage('');
+              setHideText(true);
+              void readVoices().then(() => setVoice(made.itemId));
+              setVoiceStart(intro ? String(introSec) : '');
+              setClipPct((p) => Math.min(p, 20));
+              steps.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
           <AssembleStep n={1} title="Chọn cảnh từ các video nguồn">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <span>
@@ -757,6 +790,7 @@ export function AssemblePanel({
               </div>
             )}
           </AssembleStep>
+          <div ref={steps} />
           <AssembleStep n={2} title="Các đoạn sẽ nối thành video">
             <p className="text-xs text-muted">
               Các đoạn được nối theo thứ tự từ trên xuống. Để trống “Từ” là lấy từ đầu video, để
@@ -827,6 +861,18 @@ export function AssemblePanel({
                     >
                       Bỏ
                     </button>
+                    {r.caption !== undefined && (
+                      <label className="flex w-full min-w-0 items-center gap-2 text-xs">
+                        <span className="shrink-0 text-muted">Lời in trên đoạn</span>
+                        <input
+                          className={`${inputCls} min-w-0 flex-1`}
+                          maxLength={ASSEMBLE_LIMITS.captionMaxChars}
+                          value={r.caption}
+                          placeholder="Để trống: không in lời"
+                          onChange={(e) => change(r.key, { caption: e.target.value })}
+                        />
+                      </label>
+                    )}
                   </li>
                 ))}
               </ol>

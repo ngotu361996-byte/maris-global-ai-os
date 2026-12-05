@@ -1770,3 +1770,287 @@ export const assemblyVoiceSchema = z
     path: ['voice'],
   });
 export type AssemblyVoiceInput = z.input<typeof assemblyVoiceSchema>;
+
+// ------------------------------------------------------------ AI dựng video (Sprint 110)
+
+/**
+ * A whole video from a folder of videos, script first (Sprint 110): AI writes the lines to read,
+ * then picks for each line the scenes of any video that show what it says. Each line is read
+ * aloud first and its scenes are cut to the time it takes, so the voice always matches the picture.
+ */
+export const STORYBOARD = {
+  videosMax: 20,
+  goalMax: 300,
+  /** Lines of a script. */
+  linesMin: 2,
+  linesMax: 8,
+  /** The longest line, in characters. */
+  lineMax: 160,
+  /** Scenes one line may show. */
+  scenesPerLine: 3,
+  /** Scenes shown in all: each one part of the assembly. */
+  picksMax: ASSEMBLE_LIMITS.clipsMax,
+  /** Scenes given to the AI to choose from, and the shortest worth showing. */
+  scenesMax: 80,
+  sceneMinSec: 0.8,
+  targetSecMin: 10,
+  targetSecMax: 90,
+  targetSecDefault: 30,
+  /** Picture before a line is read, and after it (more after the last one). */
+  leadSec: 0.15,
+  tailSec: 0.35,
+  endSec: 0.8,
+} as const;
+
+export const storyboardSchema = z
+  .object({
+    /** The videos to choose scenes from, e.g. those of a folder. */
+    assetIds: z
+      .array(z.uuid())
+      .min(1, 'Chọn ít nhất một video')
+      .max(STORYBOARD.videosMax, `Tối đa ${STORYBOARD.videosMax} video`),
+    goal: z.string().trim().max(STORYBOARD.goalMax).default(''),
+    targetSec: z
+      .number()
+      .int()
+      .min(STORYBOARD.targetSecMin)
+      .max(STORYBOARD.targetSecMax)
+      .default(STORYBOARD.targetSecDefault),
+    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
+  })
+  .strict();
+export type StoryboardInput = z.input<typeof storyboardSchema>;
+
+/** A scene the AI may choose, as numbered for it (`ref`, from 0) and as the form needs it. */
+export interface StoryboardScene {
+  ref: number;
+  assetId: string;
+  /** The scene's place in its video, from 0. */
+  scene: number;
+  start: number;
+  end: number;
+  note: string;
+  /** How cleanly it can be used (old text); null when the video was not searched for text. */
+  level: TextLevel | null;
+}
+export interface StoryboardLine {
+  text: string;
+  /** The scenes shown while it is read (their `ref`), in order. */
+  scenes: number[];
+}
+export interface StoryboardResponse {
+  lines: StoryboardLine[];
+  /** Every scene the AI could choose from, to swap one. */
+  scenes: StoryboardScene[];
+  /** Videos left out, and why. */
+  skipped: { assetId: string; title: string; reason: string }[];
+  language: SubtitleLanguage;
+  model: string;
+}
+
+export const STORYBOARD_RULES =
+  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận danh sách các cảnh có sẵn (lấy từ nhiều video của cùng một sản phẩm), mỗi cảnh có số, độ dài, mức chữ cũ và mô tả. Hãy viết kịch bản lời đọc trước: các câu ngắn, tự nhiên như người dẫn bán hàng, nối thành một mạch: câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh nhìn thấy được trong cảnh, câu cuối kêu gọi mua hoặc xem thêm. Rồi với mỗi câu, chọn 1 đến 3 cảnh cho thấy đúng điều câu đó nói, theo thứ tự hiện. Ưu tiên cảnh "Sạch" rồi "Dễ che", chỉ dùng cảnh "Khó che" khi không còn cảnh nào hợp; không dùng một cảnh hai lần; tổng số cảnh không quá số được phép. Viết đúng ngôn ngữ được yêu cầu. Chỉ dựa trên mô tả cảnh, tên video và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": [{"text": "...", "scenes": [số cảnh, ...]}]}, không thêm chữ nào khác.';
+
+/** The request: the length to aim for, the goal, and every scene with its number. */
+export function storyboardPrompt(
+  videos: readonly { title: string }[],
+  scenes: readonly (StoryboardScene & { video: number })[],
+  goal: string,
+  targetSec: number,
+  language: SubtitleLanguage,
+): string {
+  const LEVEL: Record<TextLevel, string> = { clean: 'Sạch', easy: 'Dễ che', hard: 'Khó che' };
+  const chars = Math.round(targetSec * SCRIPT_CHARS_PER_SEC[language]);
+  const lines = Math.min(
+    STORYBOARD.linesMax,
+    Math.max(STORYBOARD.linesMin, Math.round(targetSec / 5)),
+  );
+  const list = scenes
+    .map((s) => {
+      const len = Math.round((s.end - s.start) * 10) / 10;
+      const level = s.level ? `, ${LEVEL[s.level]}` : '';
+      return `Cảnh ${s.ref + 1} (video ${s.video + 1}, ${len} giây${level}): ${s.note}`;
+    })
+    .join('\n');
+  return [
+    `Ngôn ngữ lời đọc: ${language}.`,
+    goal
+      ? `Mục tiêu của video: ${goal}`
+      : 'Mục tiêu của video: giới thiệu sản phẩm cho người xem mạng xã hội.',
+    `Video dài khoảng ${targetSec} giây: khoảng ${lines} câu, tổng cộng khoảng ${chars} ký tự, mỗi câu không quá ${STORYBOARD.lineMax} ký tự. Dùng tối đa ${STORYBOARD.picksMax} cảnh.`,
+    `Các video: ${videos.map((v, i) => `video ${i + 1} “${v.title.slice(0, 120)}”`).join('; ')}.`,
+    `Các cảnh có sẵn (${scenes.length} cảnh):`,
+    list,
+  ].join('\n');
+}
+
+/**
+ * The lines of the AI's answer, each with the scenes it shows (numbers from 1 in the answer, from
+ * 0 here): unknown and repeated scenes are left out, a line without a scene is dropped, and the
+ * scenes past the most allowed are cut from the end (each line keeps one).
+ */
+export function parseStoryboard(answer: string, sceneCount: number): StoryboardLine[] {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const lines = (raw as { lines?: unknown }).lines;
+  if (!Array.isArray(lines)) throw new Error('AI không trả về danh sách câu');
+  const used = new Set<number>();
+  const out: StoryboardLine[] = [];
+  for (const l of lines) {
+    if (out.length >= Math.min(STORYBOARD.linesMax, STORYBOARD.picksMax)) break;
+    const o = (l ?? {}) as { text?: unknown; scenes?: unknown };
+    const text = fitLine(typeof o.text === 'string' ? o.text : '', STORYBOARD.lineMax);
+    if (!text) continue;
+    const scenes: number[] = [];
+    for (const n of Array.isArray(o.scenes) ? o.scenes : []) {
+      const ref = typeof n === 'number' && Number.isInteger(n) ? n - 1 : -1;
+      if (ref < 0 || ref >= sceneCount || used.has(ref)) continue;
+      if (scenes.length >= STORYBOARD.scenesPerLine) break;
+      used.add(ref);
+      scenes.push(ref);
+    }
+    if (scenes.length) out.push({ text, scenes });
+  }
+  if (out.length === 0) throw new Error('AI không viết được câu nào kèm cảnh hợp lệ');
+  // Too many scenes in all: the later lines give theirs up first, keeping one each.
+  let extra = out.reduce((n, l) => n + l.scenes.length, 0) - STORYBOARD.picksMax;
+  for (let i = out.length - 1; i >= 0 && extra > 0; i--) {
+    const l = out[i]!;
+    const cut = Math.min(extra, l.scenes.length - 1);
+    l.scenes = l.scenes.slice(0, l.scenes.length - cut);
+    extra -= cut;
+  }
+  return out;
+}
+
+const storyboardSec = z.number().min(0).max(ASSEMBLE_LIMITS.totalMaxSec * 10);
+/** The checked script read aloud, each line over its scenes (Sprint 110). */
+export const storyboardVoiceSchema = z
+  .object({
+    lines: z
+      .array(
+        z
+          .object({
+            text: z.string().trim().min(1, 'Câu không được để trống').max(STORYBOARD.lineMax),
+            scenes: z
+              .array(
+                z
+                  .object({ assetId: z.uuid(), startSec: storyboardSec, endSec: storyboardSec })
+                  .strict()
+                  .refine((s) => s.endSec > s.startSec, {
+                    message: 'Cảnh phải kết thúc sau khi bắt đầu',
+                  }),
+              )
+              .min(1, 'Mỗi câu cần ít nhất một cảnh')
+              .max(STORYBOARD.scenesPerLine),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(STORYBOARD.linesMax),
+    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
+    voice: z.union([z.literal(VOICE_AUTO), z.enum(VOICES)]).default(VOICE_AUTO),
+    style: z.string().trim().max(300).nullable().default(null),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .strict()
+  .superRefine(styleChecked)
+  .refine((v) => v.lines.reduce((n, l) => n + l.scenes.length, 0) <= STORYBOARD.picksMax, {
+    message: `Tối đa ${STORYBOARD.picksMax} cảnh cho cả video`,
+    path: ['lines'],
+  })
+  .refine((v) => !v.voice.startsWith('azure-') || v.language === 'vi', {
+    message: 'Giọng của Azure chỉ đọc tiếng Việt: hãy chọn giọng khác cho ngôn ngữ này',
+    path: ['voice'],
+  });
+export type StoryboardVoiceInput = z.input<typeof storyboardVoiceSchema>;
+
+/** One part of the assembly a script makes: a cut of a scene and the line printed over it. */
+export interface StoryboardClip {
+  assetId: string;
+  startSec: number;
+  endSec: number;
+  /** The line (from 0) read over it. */
+  line: number;
+  caption: string;
+}
+
+/**
+ * The parts of the assembly (Sprint 110): each line's scenes cut to the time the line takes to
+ * read, a little picture before and after. Scenes long enough share the time by their length; a
+ * line longer than its scenes runs on into what follows the last scene in its video (to the
+ * video's end when known). When each line is read, from the start of the assembly.
+ */
+export function storyboardCuts(
+  lines: readonly { text: string; scenes: readonly { assetId: string; startSec: number; endSec: number }[] }[],
+  /** Seconds each line takes to read. */
+  speech: readonly number[],
+  /** How long each video is, by id; null or missing when unknown. */
+  durations: Readonly<Record<string, number | null | undefined>>,
+): { clips: StoryboardClip[]; times: { start: number; end: number }[]; totalSec: number } {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const min = ASSEMBLE_LIMITS.clipMinSec;
+  const clips: StoryboardClip[] = [];
+  const times: { start: number; end: number }[] = [];
+  let at = 0;
+  lines.forEach((line, i) => {
+    const said = speech[i] ?? 0;
+    const need =
+      STORYBOARD.leadSec + said + (i === lines.length - 1 ? STORYBOARD.endSec : STORYBOARD.tailSec);
+    let scenes = line.scenes.filter((s) => s.endSec - s.startSec > 0);
+    if (scenes.length === 0) scenes = line.scenes.slice(0, 1);
+    const length = (s: { startSec: number; endSec: number }) => s.endSec - s.startSec;
+    let cuts: { assetId: string; startSec: number; endSec: number }[];
+    for (;;) {
+      const total = scenes.reduce((n, s) => n + length(s), 0);
+      if (total >= need) {
+        cuts = scenes.map((s) => ({
+          assetId: s.assetId,
+          startSec: s.startSec,
+          endSec: s.startSec + (need * length(s)) / total,
+        }));
+        // A slice too short to show: the shortest scene gives its time to the others.
+        if (scenes.length > 1 && cuts.some((c) => c.endSec - c.startSec < min)) {
+          const shortest = scenes.reduce((a, b) => (length(b) < length(a) ? b : a));
+          scenes = scenes.filter((s) => s !== shortest);
+          continue;
+        }
+      } else {
+        cuts = scenes.map((s) => ({ ...s }));
+        const last = cuts[cuts.length - 1]!;
+        const own = durations[last.assetId];
+        if (own != null) last.endSec = Math.max(last.endSec, Math.min(own, last.endSec + need - total));
+      }
+      break;
+    }
+    const start = at;
+    for (const c of cuts) {
+      const endSec = Math.max(c.endSec, c.startSec + min);
+      clips.push({
+        assetId: c.assetId,
+        startSec: r2(c.startSec),
+        endSec: r2(endSec),
+        line: i,
+        caption: line.text,
+      });
+      at += r2(endSec) - r2(c.startSec);
+    }
+    times.push({ start: r2(start + STORYBOARD.leadSec), end: r2(start + STORYBOARD.leadSec + said) });
+  });
+  return { clips, times, totalSec: r2(at) };
+}
+
+export interface StoryboardVoiceResponse extends DubResponse {
+  /** The parts of the assembly, in order, each with its line to print. */
+  clips: StoryboardClip[];
+  /** When each line is read in the assembly. */
+  times: { start: number; end: number }[];
+  totalSec: number;
+}

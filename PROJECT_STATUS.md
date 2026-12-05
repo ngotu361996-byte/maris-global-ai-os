@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 109, lời đọc cho video dựng từ nhiều video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 110, AI dựng video: lời trước, hình theo lời)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -270,6 +270,16 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 110 – AI dựng video: viết lời trước, hình theo lời (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-05 13:14): "làm lại đi, tôi thấy không đúng, đề xuất lại cho cách dựng toàn bộ video". Cách cũ chọn cảnh trước rồi mới viết lời nhét vừa, nhiều nút bấm tay. Chủ hệ thống chọn "Lời trước, hình theo lời"
+- `POST /content/assemble/storyboard` (content.generate, 200, audit `content.media.storyboard.drafted`): nhận các video (ví dụ cả thư mục), mục tiêu, độ dài muốn (10 đến 90 giây) và ngôn ngữ. Lấy mọi cảnh đã chia và đã được AI mô tả của các video đó (bỏ cảnh dưới 0,8 giây, tối đa 80 cảnh, ưu tiên cảnh sạch), kèm mức chữ cũ khi video đã được tìm chữ. AI viết kịch bản 2 đến 8 câu theo mạch gây chú ý, điểm mạnh, kêu gọi mua, và chọn 1 đến 3 cảnh cho mỗi câu, tối đa 12 cảnh (`parseStoryboard`). Video chưa chia cảnh hoặc chưa mô tả được liệt kê ở `skipped`. Không lưu gì ngoài nhật ký
+- `POST /content/assemble/storyboard/voice` (content.generate, 201, audit `content.storyboard_voice.created`): đọc từng câu trước, đo thời gian đọc thật, rồi cắt cảnh của câu cho vừa (`storyboardCuts`: 0,15 giây hình trước lời, 0,35 giây sau, 0,8 giây ở câu cuối; nhiều cảnh chia theo độ dài của chúng; câu dài hơn cảnh thì đoạn chạy tiếp phần sau cảnh trong video đó). Giọng đọc lưu thành mục âm thanh nháp như lồng tiếng; trả về các đoạn (video, từ, đến, lời in) và thời điểm từng câu
+- Dựng video: mỗi đoạn có thêm `caption`, lời in trên suốt đoạn như phụ đề (trên vùng che chữ cũ khi có), thay cho phụ đề của video đó. Tính năng Worker `media.assemble.captions`: **cần cập nhật Worker** (Worker cũ không nhận việc có lời in)
+- Web: khung "AI dựng video: viết lời trước, hình theo lời" đầu phần Dựng video, làm với các video đã tích ở bước 1 (cả thư mục). Nút 1 "Chuẩn bị N video" gửi chia cảnh và tìm chữ cũ cho video còn thiếu, rồi nhờ AI mô tả cảnh, mỗi video hiện tình trạng từng việc. Nút 2 "AI viết kịch bản và chọn cảnh": bảng các câu, mỗi câu sửa được lời, đổi cảnh, thêm hoặc bỏ cảnh. Nút 3 "Đọc lời, cắt cảnh và điền vào khung dựng": điền các đoạn (mỗi đoạn có ô "Lời in trên đoạn"), giọng đọc, bật che chữ cũ, tiếng gốc 20%, rồi cuộn tới các bước để xem lại và bấm Dựng
+- Không migration, không đổi `run.py`
+- Kiểm thử: `apps/api/test/sprint110.e2e-spec.ts` (8 bài)
 
 ## Sprint 109 – AI viết lời đọc cho từng đoạn của video dựng (Giai đoạn 15)
 

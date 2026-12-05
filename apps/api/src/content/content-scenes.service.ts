@@ -9,6 +9,14 @@ import { and, eq } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   ASSEMBLE_LIMITS,
+  parseStoryboard,
+  STORYBOARD,
+  STORYBOARD_RULES,
+  storyboardPrompt,
+  storyboardSchema,
+  type StoryboardInput,
+  type StoryboardResponse,
+  type StoryboardScene,
   ASSEMBLY_SCRIPT,
   ASSEMBLY_SCRIPT_RULES,
   assemblyScriptPrompt,
@@ -602,6 +610,208 @@ export class ContentScenesService {
       );
     return {
       lines: prepared.slots.map((s, i) => ({ ...s, text: lines![i]! })),
+      language: input.language,
+      model: routed.model ?? '',
+    };
+  }
+
+  /**
+   * AI dựng video (Sprint 110), script first: from the described scenes of several videos (e.g. a
+   * folder), AI writes the lines to read and picks for each line the scenes that show what it says.
+   * Nothing is saved but the audit: the lines fill a table the person checks before they are read.
+   */
+  async storyboard(ctx: Ctx, raw: StoryboardInput): Promise<StoryboardResponse> {
+    const input = storyboardSchema.parse(raw);
+    const prepared = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const videos: { title: string }[] = [];
+      const scenes: (StoryboardScene & { video: number })[] = [];
+      const skipped: StoryboardResponse['skipped'] = [];
+      for (const id of new Set(input.assetIds)) {
+        const asset = await this.content.assetIn(tx, ctx, id);
+        const skip = (reason: string) => skipped.push({ assetId: id, title: asset.title, reason });
+        if (asset.archivedAt || asset.rightsStatus === 'restricted') {
+          skip('không được dùng hoặc đã lưu trữ');
+          continue;
+        }
+        const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', id, 1);
+        const result =
+          found?.response.status === 'completed'
+            ? scenesResultSchema.safeParse(found.response.result)
+            : null;
+        if (!found || !result?.success) {
+          skip('chưa chia cảnh xong');
+          continue;
+        }
+        const [row] = await tx
+          .select({ scenes: contentSceneNotes.scenes })
+          .from(contentSceneNotes)
+          .where(
+            and(
+              eq(contentSceneNotes.jobId, found.response.id),
+              eq(contentSceneNotes.tenantId, ctx.tenantId),
+            ),
+          );
+        if (!row || row.scenes.length !== result.data.scenes.length) {
+          skip('các cảnh chưa được AI mô tả');
+          continue;
+        }
+        const [search] = await this.jobs.findByInput(tx, ctx, 'media.find_text', 'assetId', id, 1);
+        const text =
+          search?.response.status === 'completed'
+            ? textAreasResultSchema.safeParse(search.response.result)
+            : null;
+        const spans = text?.success ? textSpans(text.data) : null;
+        const video = videos.length;
+        videos.push({ title: asset.title });
+        result.data.scenes.forEach((sc, k) => {
+          if (sc.end - sc.start < STORYBOARD.sceneMinSec || !row.scenes[k]) return;
+          scenes.push({
+            ref: 0,
+            video,
+            assetId: id,
+            scene: k,
+            start: sc.start,
+            end: sc.end,
+            note: row.scenes[k]!,
+            level: spans ? sceneTextLevel(sc, spans) : null,
+          });
+        });
+      }
+      if (scenes.length === 0)
+        throw bad(
+          'SCENES_NOT_DESCRIBED',
+          'Chưa có video nào được chia cảnh và AI mô tả cảnh. Bấm “Chuẩn bị video” rồi chờ xong.',
+        );
+      // Too many scenes: the cleanest first, then in the order of the videos.
+      const rank = (sc: { level: TextLevel | null }) =>
+        sc.level === 'hard' ? 2 : sc.level === 'easy' ? 1 : 0;
+      const kept = scenes
+        .map((sc, i) => ({ sc, i }))
+        .sort((a, b) => rank(a.sc) - rank(b.sc) || a.i - b.i)
+        .slice(0, STORYBOARD.scenesMax)
+        .sort((a, b) => a.i - b.i)
+        .map(({ sc }, ref) => ({ ...sc, ref }));
+      const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
+      const candidates = await this.governor.filter(
+        tx,
+        ctx.tenantId,
+        applyRegistry(
+          orderCandidates(rows, null, null),
+          await this.models.rows(tx, ctx.tenantId),
+          undefined,
+        ),
+      );
+      if (!candidates.length)
+        throw new ConflictException({
+          code: 'NO_PROVIDER',
+          message: 'Chưa có AI Provider nào đang bật',
+        });
+      return { videos, scenes: kept, skipped, candidates };
+    });
+
+    const messages: ChatTurn[] = [
+      { role: 'system', content: STORYBOARD_RULES },
+      {
+        role: 'user',
+        content: storyboardPrompt(
+          prepared.videos,
+          prepared.scenes,
+          input.goal,
+          input.targetSec,
+          input.language,
+        ),
+      },
+    ];
+    const abort = new AbortController();
+    const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
+    const timer = setTimeout(() => abort.abort(), DESCRIBE_TIMEOUT_MS);
+    let routed: RouteResult;
+    try {
+      routed = await this.router.route({
+        candidates: prepared.candidates,
+        messages,
+        signal: abort.signal,
+        emit: () => undefined,
+        resolveKey: (p: ProviderRow) =>
+          p.secretRef
+            ? this.db.withContext(ctx, (tx) => this.vault.resolve(tx, ctx.tenantId, p.secretRef!))
+            : Promise.resolve(null),
+      });
+    } finally {
+      clearTimeout(timer);
+      unwatch();
+    }
+    let lines: StoryboardResponse['lines'] | null = null;
+    let problem: string | null = null;
+    if (routed.status === 'complete')
+      try {
+        lines = parseStoryboard(routed.content, prepared.scenes.length);
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+    else problem = routed.errorMessage ?? 'AI không trả lời';
+
+    await this.db.withContext(ctx, async (tx) => {
+      if (routed.calls.length) {
+        await tx.insert(aiProviderCalls).values(
+          routed.calls.map((c) => ({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            providerId: c.providerId,
+            model: c.model,
+            outcome: c.outcome,
+            errorCode: c.errorCode,
+            inputTokens: c.inputTokens,
+            outputTokens: c.outputTokens,
+            costUsd: c.costUsd == null ? null : String(c.costUsd),
+            latencyMs: c.latencyMs,
+          })),
+        );
+        await this.governor.afterSpend(tx, ctx.tenantId);
+      }
+      if (!lines) return;
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.storyboard.drafted',
+        targetType: 'content_asset',
+        targetId: input.assetIds[0]!,
+        metadata: {
+          assetIds: [...new Set(input.assetIds)],
+          skipped: prepared.skipped.map((v) => v.assetId),
+          scenes: prepared.scenes.length,
+          lines: lines.length,
+          targetSec: input.targetSec,
+          language: input.language,
+          goal: input.goal,
+          providerId: routed.provider?.id ?? null,
+          model: routed.model,
+          costUsd: routed.costUsd,
+        },
+        ip: ctx.ip,
+      });
+    });
+    if (!lines)
+      throw new HttpException(
+        {
+          code: routed.status === 'complete' ? 'STORYBOARD_AI_UNREADABLE' : 'STORYBOARD_AI_FAILED',
+          message: `AI chưa viết được kịch bản: ${problem}`,
+        },
+        502,
+      );
+    return {
+      lines,
+      scenes: prepared.scenes.map((sc) => ({
+        ref: sc.ref,
+        assetId: sc.assetId,
+        scene: sc.scene,
+        start: sc.start,
+        end: sc.end,
+        note: sc.note,
+        level: sc.level,
+      })),
+      skipped: prepared.skipped,
       language: input.language,
       model: routed.model ?? '',
     };
