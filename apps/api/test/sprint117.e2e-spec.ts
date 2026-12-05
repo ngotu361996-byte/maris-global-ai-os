@@ -29,6 +29,8 @@ class FakeEleven {
   status = 200;
   detail: unknown = null;
   busy = 0;
+  /** A model this account is not offered. */
+  refuseModel = '';
   private server!: Server;
   baseUrl = '';
   async start() {
@@ -38,6 +40,15 @@ class FakeEleven {
       req.on('end', () => {
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
         this.requests.push({ path: req.url ?? '', headers: req.headers, body });
+        if (this.refuseModel && body.model_id === this.refuseModel) {
+          res.statusCode = 400;
+          res.setHeader('content-type', 'application/json');
+          return res.end(
+            JSON.stringify({
+              detail: { status: 'model_not_found', message: 'A model with this ID does not exist' },
+            }),
+          );
+        }
         if (this.busy > 0) {
           this.busy--;
           res.statusCode = 429;
@@ -169,7 +180,7 @@ describe('Sprint 117 (e2e): voices of ElevenLabs', () => {
     expect(sent.headers.authorization).toBeUndefined();
     expect(sent.body).toEqual({
       text: TEXT,
-      model_id: 'eleven_v3',
+      model_id: 'eleven_v4',
       voice_settings: { stability: 0.5, similarity_boost: 0.75 },
     });
     const item = (await http.get(`${C}/items/${r.itemId}`).set(as()).expect(200)).body;
@@ -180,7 +191,7 @@ describe('Sprint 117 (e2e): voices of ElevenLabs', () => {
       WHERE action = 'content.voiceover.created' AND tenant_id = ${tenantId}`;
     expect(audit!.metadata).toMatchObject({
       providerId: null,
-      model: 'elevenlabs-eleven_v3',
+      model: 'elevenlabs-eleven_v4',
       voice: 'eleven-nu',
     });
     // English is read too.
@@ -221,5 +232,18 @@ describe('Sprint 117 (e2e): voices of ElevenLabs', () => {
     eleven.status = 200;
     const [after] = await db`SELECT count(*)::int AS n FROM content.items`;
     expect(after!.n).toBe(before!.n);
+  });
+
+  it('falls back to the older model when the newer one is refused, and keeps to it', async () => {
+    eleven.refuseModel = 'eleven_v4';
+    eleven.requests.length = 0;
+    const r = (await speak(ids.script, { voice: 'eleven-nu' }).expect(201)).body;
+    expect(eleven.requests.map((q) => q.body.model_id)).toEqual(['eleven_v4', 'eleven_v3']);
+    const [audit] = await db`
+      SELECT metadata FROM security.audit_logs
+      WHERE action = 'content.voiceover.created' AND target_id = ${r.itemId}`;
+    expect(audit!.metadata).toMatchObject({ model: 'elevenlabs-eleven_v3' });
+    await speak(ids.script, { voice: 'eleven-nu' }).expect(201);
+    expect(eleven.requests.at(-1)!.body.model_id).toBe('eleven_v3');
   });
 });

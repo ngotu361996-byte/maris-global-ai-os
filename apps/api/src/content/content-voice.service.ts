@@ -70,6 +70,8 @@ const TEXT_KINDS = new Set(['text', 'ad', 'other']);
 @Injectable()
 export class ContentVoiceService {
   private readonly logger = new Logger('ContentVoice');
+  /** The ElevenLabs model in use: the newest until ElevenLabs refuses it (Sprint 117). */
+  private elevenModel: string = ELEVENLABS.model;
 
   constructor(
     private readonly db: DbService,
@@ -163,7 +165,7 @@ export class ContentVoiceService {
       );
     }
     const latencyMs = Date.now() - started;
-    const model = speechModel(plan.provider, plan.voice);
+    const model = speechModel(plan.provider, plan.voice, this.elevenModel);
     const costUsd =
       Math.round(plan.text.length * speechPrice(plan.provider, plan.voice)) / 1_000_000;
 
@@ -602,7 +604,7 @@ export class ContentVoiceService {
       await fail(e instanceof VoiceError ? e : new VoiceError('UPSTREAM', String(e)));
     }
     const latencyMs = Date.now() - started;
-    const model = speechModel(plan.provider, plan.voice);
+    const model = speechModel(plan.provider, plan.voice, this.elevenModel);
     const costUsd = Math.round(plan.chars * speechPrice(plan.provider, plan.voice)) / 1_000_000;
     const starts = job.place
       ? job.place(
@@ -879,15 +881,15 @@ export class ContentVoiceService {
       );
     });
     const url = `${base}/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${ELEVENLABS.format[format]}`;
-    const body = JSON.stringify({
-      text,
-      model_id: ELEVENLABS.model,
-      voice_settings: {
-        stability: ELEVENLABS.stability,
-        similarity_boost: ELEVENLABS.similarityBoost,
-      },
-    });
     for (let attempt = 0; ; attempt++) {
+      const body = JSON.stringify({
+        text,
+        model_id: this.elevenModel,
+        voice_settings: {
+          stability: ELEVENLABS.stability,
+          similarity_boost: ELEVENLABS.similarityBoost,
+        },
+      });
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), VOICEOVER_LIMITS.timeoutSec * 1000);
       try {
@@ -911,11 +913,27 @@ export class ContentVoiceService {
             const j = (await res.json()) as {
               detail?: string | { status?: string; message?: string };
             };
-            said = typeof j.detail === 'string' ? j.detail : (j.detail?.message ?? '');
+            said =
+              typeof j.detail === 'string'
+                ? j.detail
+                : [j.detail?.status, j.detail?.message].filter(Boolean).join(': ');
           } catch {
             /* not JSON */
           }
           said = said.slice(0, 200);
+          // The newer model refused (not offered to this account, or not for this language):
+          // the older one from now on.
+          if (
+            (res.status === 400 || res.status === 404 || res.status === 422) &&
+            /model/i.test(said) &&
+            this.elevenModel !== ELEVENLABS.fallbackModel
+          ) {
+            this.logger.warn(
+              `ElevenLabs refused ${this.elevenModel}; using ${ELEVENLABS.fallbackModel}`,
+            );
+            this.elevenModel = ELEVENLABS.fallbackModel;
+            continue;
+          }
           const auth = res.status === 401 || res.status === 403;
           throw new VoiceError(
             auth && !/quota/i.test(said) ? 'AUTH' : 'UPSTREAM',
@@ -1002,9 +1020,9 @@ export class ContentVoiceService {
 }
 
 /** The model a reading is recorded under. */
-function speechModel(provider: ProviderRow | null, voice: Voice): string {
+function speechModel(provider: ProviderRow | null, voice: Voice, elevenModel: string): string {
   if (provider) return VOICEOVER_LIMITS.model;
-  if (VOICE_INFO[voice].eleven) return `elevenlabs-${ELEVENLABS.model}`;
+  if (VOICE_INFO[voice].eleven) return `elevenlabs-${elevenModel}`;
   return VOICE_INFO[voice].styles ? AZURE_SPEECH.maiModel : AZURE_SPEECH.model;
 }
 

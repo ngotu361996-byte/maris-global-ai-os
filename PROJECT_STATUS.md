@@ -280,7 +280,7 @@ họ, nên chủ hệ thống chọn ElevenLabs (2026-12-06):
   bốn chỗ cho giọng riêng `eleven-nu` (cô gái trẻ hoạt ngôn), `eleven-nam` (thanh niên tự tin), `eleven-nu-2`, `eleven-nam-2`,
   và sáu giọng tiếng Anh có sẵn của ElevenLabs (Jessica, Liam, Sarah, Brian, Charlie, Laura; chủ hệ thống xin thêm giọng hay).
 - Key trong Secret Vault tên cố định `elevenlabs.api_key` (`ELEVENLABS_SECRET_NAME`); máy chủ là `ELEVENLABS_URL` (mặc định
-  `https://api.elevenlabs.io`). Model `eleven_v3`, độ ổn định 0,5 ("Natural"). Mã giọng mặc định nằm ở `VOICE_INFO[...].eleven.id`; bốn
+  `https://api.elevenlabs.io`). Model `eleven_v4` (trang ElevenLabs của chủ hệ thống báo v4 vừa ra); ElevenLabs từ chối model đó (lỗi 400/404/422 có nhắc tới model) thì dùng `eleven_v3` từ đó về sau. Độ ổn định 0,5 ("Natural"). Mã giọng mặc định nằm ở `VOICE_INFO[...].eleven.id`; bốn
   chỗ giọng riêng được thay bằng Voice ID trong secret `elevenlabs.voice_nu`, `_nam`, `_nu_2`, `_nam_2` (ví dụ giọng tiếng Việt từ
   Voice Library).
 - Không nhận phong cách hay tốc độ (`voiceHasFixedStyle`); câu dài hơn thời gian của nó vẫn được đọc nhanh lên khi ghép như cũ.

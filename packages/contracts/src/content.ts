@@ -1378,8 +1378,13 @@ export const VOICE_INFO: Record<
  */
 export const ELEVENLABS_SECRET_NAME = 'elevenlabs.api_key';
 export const ELEVENLABS = {
-  /** The most expressive model that reads Vietnamese. */
-  model: 'eleven_v3',
+  /**
+   * The newest model (the owner's ElevenLabs page showed "Eleven v4 đã ra mắt", 12-06), and the
+   * model that reads Vietnamese for sure, used when ElevenLabs refuses the newer one for this
+   * account or language.
+   */
+  model: 'eleven_v4',
+  fallbackModel: 'eleven_v3',
   /** "Natural" of the model's three stability settings; expressive yet steady. */
   stability: 0.5,
   similarityBoost: 0.75,
