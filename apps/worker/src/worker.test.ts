@@ -4157,15 +4157,19 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
     assert.equal(p.box!.cy, Math.round(1920 * 0.77));
     assert.equal(p.box!.color, '#000000');
     assert.ok(p.box!.alpha! > 0, JSON.stringify(p));
-    assert.ok(p.rows.length <= 2, JSON.stringify(p));
+    // One row in letters about as big as the old subtitles' (Sprint 116: "vẫn to").
+    assert.equal(p.rows.length, 1, JSON.stringify(p));
+    assert.ok(p.fs < Math.round(86 * 0.72), JSON.stringify(p));
   }
-  // The box covers the low band whole (no strip of it around the box), the same all along.
-  for (const p of pieces) {
+  // While the low band shows, the box covers it whole (no strip of it around the box).
+  for (const p of pieces.filter((x) => x.from >= 3)) {
     assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
     assert.ok(p.box!.y <= (0.77 - 0.02) * 1920 + 1 && p.box!.y + p.box!.h >= (0.77 + 0.02) * 1920 - 1, JSON.stringify(p));
   }
   // A new box starts where the sentence pauses.
   assert.equal(pieces[0]!.rows.join(' '), 'Phanh kép chống rối dây:');
+  // Before it shows, the box is only as large as its words.
+  assert.ok(pieces[0]!.box!.w < 0.8 * 1080 - 2, JSON.stringify(pieces[0]));
   // In the subtitles file the box is drawn nearly solid over the old subtitles (Sprint 116), so
   // the bands under it do not show through, and see-through elsewhere.
   const ass = assembleTexts([], 1080, 1920, 6, [], [cue], undefined, 'fixed');
@@ -4175,7 +4179,7 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   assert.ok(open.includes('\\1c&H000000&\\1a&H50&\\p1'), open);
 });
 
-test('fixed lines move onto old subtitles low in the frame, in two even rows (Sprint 116)', async () => {
+test('fixed lines move onto old subtitles low in the frame, one row, box no larger than the old line (Sprint 116)', async () => {
   const { captionPieces, CAPTION_FIXED_Y, twoRows, lineWidth } = await import('./video');
   const line = (spots: { mid: number; h: number }[]) => ({
     from: 0,
@@ -4185,13 +4189,19 @@ test('fixed lines move onto old subtitles low in the frame, in two even rows (Sp
     caption: true,
     bands: spots.map((s, i) => ({ from: i, to: i + 1, spot: { midX: 50, w: 80, color: '#e0e0e0', ...s } })),
   });
-  // Old subtitles one and two rows high at the bottom: one box over all of them, all along.
-  const low = captionPieces([line([{ mid: 87.6, h: 3.4 }, { mid: 87.7, h: 7 }])], 1080, 1920, 86, 'fixed');
-  const y0 = Math.min(...low.map((p) => p.box!.y));
+  // Old subtitles one and two rows high at the bottom: the words in one row at their place, the
+  // box covering the old line of the moment and no more.
+  const spots = [{ mid: 87.6, h: 3.4 }, { mid: 87.7, h: 7 }];
+  const low = captionPieces([line(spots)], 1080, 1920, 86, 'fixed');
   for (const p of low) {
-    assert.equal(p.box!.y, y0, JSON.stringify(low));
-    assert.ok(p.box!.y <= (0.877 - 0.035) * 1920 + 1 && p.box!.y + p.box!.h >= (0.877 + 0.035) * 1920 - 1, JSON.stringify(p));
-    assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
+    assert.equal(p.rows.length, 1, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.8765 * 1920) < 4, JSON.stringify(p));
+    const mid = (p.from + p.to) / 2;
+    const s = mid < 2 ? spots[Math.floor(mid)]! : null;
+    if (s) {
+      assert.ok(p.box!.y <= (s.mid - s.h / 2) * 19.2 + 1 && p.box!.y + p.box!.h >= (s.mid + s.h / 2) * 19.2 - 1, JSON.stringify(p));
+      assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
+    } else assert.ok(p.box!.h <= p.fs * 1.4 && p.box!.w < 0.8 * 1080, JSON.stringify(p));
   }
   // Old text high in the frame, or a tall block low, does not move the place.
   for (const spots of [[{ mid: 12, h: 5 }], [{ mid: 80, h: 30 }]])

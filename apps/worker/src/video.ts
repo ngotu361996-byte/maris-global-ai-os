@@ -2204,6 +2204,19 @@ export const CAPTION_SNAP_FROM = 0.6;
 const CAPTION_SNAP_MAX_H = 0.2;
 
 /**
+ * A phrase shown one row at a time (Sprint 116): whole when it fits; else in two rows of about even
+ * width, or in more where that breaks it at more pauses of the sentence.
+ */
+export function oneRowPieces(words: readonly string[], room: number): string[] {
+  const phrase = words.join(' ');
+  if (lineWidth(phrase) <= room) return [phrase];
+  const pauses = (rows: string[]) => rows.slice(0, -1).filter((r) => PHRASE_END.test(r)).length;
+  const two = twoRows(words, room);
+  const many = phraseRows(words, room);
+  return pauses(many) > pauses(two) ? many : two;
+}
+
+/**
  * A phrase too wide for one row in two rows of about even width (Sprint 116): the break that
  * makes the wider row narrowest, a little narrower still where the first row ends a phrase.
  * More rows only when two cannot hold it.
@@ -2214,7 +2227,7 @@ export function twoRows(words: readonly string[], room: number): string[] {
     const a = words.slice(0, at).join(' ');
     const w = Math.max(lineWidth(a), lineWidth(words.slice(at).join(' ')));
     if (w > room) continue;
-    const cost = w - (PHRASE_END.test(a) ? room * 0.25 : 0);
+    const cost = w - (PHRASE_END.test(a) ? room * 0.6 : 0);
     if (!best || cost < best.cost) best = { at, cost };
   }
   return best
@@ -2287,13 +2300,17 @@ export function captionPieces(
     // (two at most), no larger than the fixed size.
     const fit = subs
       ? (() => {
-          const h = subs.b - subs.y;
-          const least = Math.max(BAND_TEXT_MIN, Math.round(fixedFs * CAPTION_SHRINK_MIN));
-          const rowsH = (n: number) => h / (n * 1.15 + 2 * CAPTION_PAD_Y);
-          const rows = rowsH(2) >= least ? 2 : 1;
-          const fs = Math.max(least, Math.min(fixedFs, Math.floor(rowsH(rows))));
+          // One row in letters about as big as the old subtitles' (the owner, 12-06: the cover
+          // and the new subtitles "vẫn to"): the search's box of a line is about this much taller
+          // than its letters, and its band grows past the box by BAND_GROW each side.
+          const hs = low.map((b) => b.b - b.y).sort((a, b) => a - b);
+          const text = hs[Math.floor(hs.length / 2)]! / (1 + 2 * BAND_GROW);
+          const fs = Math.max(
+            BAND_TEXT_MIN,
+            Math.min(fixedFs, Math.max(Math.round(fixedFs * 0.6), Math.round(text * 0.62))),
+          );
           const room = (subs.r - subs.x - 2 * CAPTION_PAD_X * fs) / (fs * BOLD_WIDER);
-          return { rows, fs, room: Math.max(4, room) };
+          return { rows: 1, fs, room: Math.max(4, room) };
         })()
       : null;
     // One place for the whole video: phrases of up to two rows, each for its share of the run.
@@ -2307,7 +2324,9 @@ export function captionPieces(
       const groups = fit
         ? fit.rows === 1
           ? // Old subtitles one row high: the line a phrase at a time, one row each.
-            phraseRows(words, fit.room).map((r) => [r])
+            phraseRows(words, fit.room * 2 * 0.9).flatMap((phrase) =>
+              oneRowPieces(phrase.split(' '), fit.room).map((r) => [r]),
+            )
           : phraseRows(words, fit.room * 2 * 0.9).map((phrase) =>
               lineWidth(phrase) <= fit.room ? [phrase] : twoRows(phrase.split(' '), fit.room),
             )
@@ -2330,16 +2349,8 @@ export function captionPieces(
         const cy = subs
           ? (subs.y + subs.b) / 2
           : Math.min(height - edge - th / 2, height * CAPTION_FIXED_Y);
-        const own = subs
-          ? // Just where the old subtitles were (the owner, 12-06: "che đúng bằng chỗ cũ thôi"),
-            // taller only if the letters at their least size need it.
-            {
-              x: subs.x,
-              y: Math.min(subs.y, cy - th / 2),
-              r: subs.r,
-              b: Math.max(subs.b, cy + th / 2),
-            }
-          : { x: cx - tw / 2, y: cy - th / 2, r: cx + tw / 2, b: cy + th / 2 };
+        // The words' own box; over old subtitles it takes in the band of the moment below.
+        const own = { x: cx - tw / 2, y: cy - th / 2, r: cx + tw / 2, b: cy + th / 2 };
         // Cut where a band under it comes or goes.
         const cuts = new Set([at, end]);
         for (const b of bands) for (const t of [b.from, b.to]) if (t > at && t < end) cuts.add(t);
@@ -2350,14 +2361,13 @@ export function captionPieces(
           if (z - a < 0.05) continue;
           const mid = (a + z) / 2;
           const box = { ...own };
-          if (!subs)
-            for (const b of bands)
-              if (mid >= b.from && mid <= b.to && b.b > box.y && b.y < box.b) {
-                box.x = Math.min(box.x, b.x);
-                box.y = Math.min(box.y, b.y);
-                box.r = Math.max(box.r, b.r);
-                box.b = Math.max(box.b, b.b);
-              }
+          for (const b of bands)
+            if (mid >= b.from && mid <= b.to && b.b > box.y && b.y < box.b) {
+              box.x = Math.min(box.x, b.x);
+              box.y = Math.min(box.y, b.y);
+              box.r = Math.max(box.r, b.r);
+              box.b = Math.max(box.b, b.b);
+            }
           out.push({
             from: Math.round(a * 1000) / 1000,
             to: Math.round(z * 1000) / 1000,
