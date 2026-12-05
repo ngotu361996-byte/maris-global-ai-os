@@ -271,6 +271,31 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 112 – Che vừa đủ chỗ chữ cũ; dựng video theo thứ tự kịch bản, giọng đọc, chia cảnh, chọn cảnh, nhạc (Giai đoạn 15)
+
+Video chủ dự án dựng sau Sprint 111 (bộ ba phao câu, phụ đề cũ một dòng): khung lời mới cao bốn dòng, to hơn nhiều so với phụ đề
+cũ, vì cả câu dài được in một lần. Chủ dự án yêu cầu "che chỗ nào cần che thôi" và đề xuất thứ tự: kịch bản, giọng đọc, chia cảnh
+và tính chỗ xóa chữ, logo trong từng cảnh, chọn cảnh, rồi mới đến nhạc.
+
+- Worker `captionPieces`: một câu kịch bản đọc qua nhiều đoạn là một lượt; câu được chia thành từng cụm ngắn ngắt ở chỗ nghỉ của
+  câu (`phraseRows`: cuối cụm, trước từ nối), mỗi cụm một dòng, hai dòng khi dải che cao đủ hai dòng (`CAPTION_ROWS_MAX`); thời
+  gian mỗi cụm theo số chữ. Khung cùng màu dải chỉ nới đủ cho cụm rộng nhất của lượt và giữ nguyên trong cả lượt, nên chỉ to bằng
+  chỗ chữ cũ; đoạn không có chữ cũ thì không có khung, lời ở dưới
+- API (contracts `storyboardScriptPrompt`, `storyboardSlots`, `storyboardScenesPrompt`, `parseStoryboardScenes`, `storyboardShort`):
+  `POST content/assemble/storyboard/script` viết kịch bản từ mục tiêu, tên video và tóm tắt video đã mô tả (chưa cần chia cảnh);
+  `POST content/assemble/storyboard/read` đọc kịch bản, mỗi câu giữ một quãng video dài đúng lúc đọc cộng chút trước và sau;
+  `POST content/assemble/storyboard/scenes` AI chọn cảnh cho từng câu theo số giây, ưu tiên cảnh sạch, trả thêm độ dài video.
+  Cả ba có quyền `content.generate`, ghi chi phí AI và audit (`content.media.storyboard.scripted`, `.scenes_picked`,
+  `content.storyboard_voice.created`). Hai đường cũ `storyboard` và `storyboard/voice` vẫn giữ
+- Web: khung dựng video có 11 bước: 1 video nguồn, 2 kịch bản (AI viết hoặc tự viết, sửa từng câu), 3 giọng đọc, 4 chia cảnh, tìm
+  chữ và logo (mỗi video hiện số cảnh sạch, dễ che, khó che và chữ sẽ che), 5 chọn cảnh (mỗi câu ghi cần bao nhiêu giây hình, báo
+  câu thiếu hình; chỉ điền vào khung dựng khi đủ), 6 xem lại các đoạn, 7 nhạc nền và âm thanh, 8 che chữ cũ và phụ đề (chỉnh
+  thêm), 9 chữ trên video, 10 ảnh mở đầu và kết, 11 khung hình
+- Test: `sprint112.e2e-spec.ts` (7 test: quãng của từng câu, cắt cảnh và báo thiếu hình, lời gửi AI, đọc lời, chọn cảnh, audit);
+  worker: cụm lời, khung không cao hơn dải cần, không in cả câu một lần. Thử trên video phao câu của chủ dự án bằng bộ tìm chữ thật
+  và trình dựng thật: khung chỉ một dòng, cỡ gần bằng phụ đề cũ
+- Không đổi run.py, Dockerfile hay migration: không cần chạy lại `media-ai setup`
+
 ## Sprint 111 – Che chữ cũ bằng dải gọn theo từng dòng, lời mới in lên dải (Giai đoạn 15)
 
 Thử trên hai video của chủ dự án (phụ đề nhỏ; tiêu đề to, logo, dòng có gạch chân): bộ tìm chữ tìm đúng chỗ, nhưng xóa chữ và vá

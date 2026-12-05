@@ -172,7 +172,6 @@ const SUBTITLE_FONT_SIZE: Record<SubtitleStyle['size'], number> = {
   large: 24,
 };
 
-
 /** libass alignment (numeric keypad): bottom, middle and top centre. */
 const SUBTITLE_ALIGNMENT = { bottom: 2, middle: 5, top: 8, cover: 2 } as const;
 
@@ -236,7 +235,8 @@ export function lineWidth(text: string): number {
   for (const ch of text.normalize('NFD')) {
     const code = ch.codePointAt(0)!;
     if (code >= 0x300 && code <= 0x36f) continue; // an accent on the letter before
-    if (code >= 0x2e80) w += 1; // Chinese, Japanese, Korean
+    if (code >= 0x2e80)
+      w += 1; // Chinese, Japanese, Korean
     else if (ch === ' ') w += 0.28;
     else if ("iljtfIrJ.,:;'!|()[]-".includes(ch)) w += 0.3;
     else if ('mwMW@%'.includes(ch)) w += 0.85;
@@ -574,7 +574,16 @@ export function silenceArgs(
   minSec: number,
   voice?: VoiceOver | null,
 ): string[] {
-  const head = ['-hide_banner', '-nostdin', '-ss', String(cut.start), '-t', String(cut.length), '-i', source];
+  const head = [
+    '-hide_banner',
+    '-nostdin',
+    '-ss',
+    String(cut.start),
+    '-t',
+    String(cut.length),
+    '-i',
+    source,
+  ];
   const detect = `silencedetect=noise=${noiseDb}dB:d=${minSec}`;
   if (!voice) return [...head, '-vn', '-af', detect, '-f', 'null', '-'];
   const sound = voiceSound(1, voice.originalVolume);
@@ -691,7 +700,11 @@ export function cuesThroughParts<T extends { start: number; end: number }>(
 ): T[] {
   const r = (n: number) => Math.round(n * 1000) / 1000;
   return cues
-    .map((c) => ({ ...c, start: r(throughParts(c.start, parts)), end: r(throughParts(c.end, parts)) }))
+    .map((c) => ({
+      ...c,
+      start: r(throughParts(c.start, parts)),
+      end: r(throughParts(c.end, parts)),
+    }))
     .filter((c) => c.end - c.start >= 0.1);
 }
 
@@ -887,12 +900,30 @@ export function canStabilize(ffmpeg: string): Promise<boolean> {
  * The first pass of vid.stab: measures how the picture of the cut shakes and writes it to
  * STABILIZE_FILE in FFmpeg's working folder. The second pass (in videoArgs) reads the same frames.
  */
-export function stabilizeDetectArgs(source: string, cut: { start: number; length: number }): string[] {
+export function stabilizeDetectArgs(
+  source: string,
+  cut: { start: number; length: number },
+): string[] {
   return [
-    '-hide_banner', '-nostdin', '-y', '-v', 'error',
-    '-ss', String(cut.start), '-t', String(cut.length), '-i', source,
-    '-an', '-vf', `format=yuv420p,vidstabdetect=shakiness=5:accuracy=15:result=${STABILIZE_FILE}`,
-    '-f', 'null', '-progress', 'pipe:1', '-',
+    '-hide_banner',
+    '-nostdin',
+    '-y',
+    '-v',
+    'error',
+    '-ss',
+    String(cut.start),
+    '-t',
+    String(cut.length),
+    '-i',
+    source,
+    '-an',
+    '-vf',
+    `format=yuv420p,vidstabdetect=shakiness=5:accuracy=15:result=${STABILIZE_FILE}`,
+    '-f',
+    'null',
+    '-progress',
+    'pipe:1',
+    '-',
   ];
 }
 
@@ -1099,17 +1130,24 @@ export function reframePath(
       let ahead = k;
       const last = Math.min(wanted.length - 1, k + Math.round(REFRAME.moveSec * scan.fps));
       while (ahead < last && !scan.cuts[ahead + 1]) ahead++;
-      points.push({ t: round(t), at: round(at) }, { t: round(t + REFRAME.moveSec), at: round(wanted[ahead]!) });
+      points.push(
+        { t: round(t), at: round(at) },
+        { t: round(t + REFRAME.moveSec), at: round(wanted[ahead]!) },
+      );
       at = wanted[ahead]!;
       busyUntil = t + REFRAME.moveSec;
     }
   }
-  if (points.length / 2 > REFRAME.maxMoves && dead < 0.9) return reframePath(scan, axis, shown, dead + 0.1);
+  if (points.length / 2 > REFRAME.maxMoves && dead < 0.9)
+    return reframePath(scan, axis, shown, dead + 0.1);
   return points;
 }
 
 /** The path as it is once only `parts` of the cut are kept, laid end to end. */
-export function reframeThroughParts(path: readonly ReframePoint[], parts: readonly Part[]): ReframePoint[] {
+export function reframeThroughParts(
+  path: readonly ReframePoint[],
+  parts: readonly Part[],
+): ReframePoint[] {
   const at = (t: number) => {
     let i = 0;
     while (i + 1 < path.length && path[i + 1]!.t <= t) i++;
@@ -1212,7 +1250,7 @@ export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
     );
   };
   const out = bands.map((b) => ({ ...b }));
-  for (let joined = true; joined; ) {
+  for (let joined = true; joined;) {
     joined = false;
     for (let i = 0; i < out.length && !joined; i++)
       for (let j = i + 1; j < out.length && !joined; j++) {
@@ -1432,15 +1470,32 @@ export function videoArgs(o: {
     // Steadying reads the frames of the cut one by one as the first pass saw them, so it comes
     // before any frame is left out. Areas are covered before it: they move with the picture, as
     // the text under them does.
-    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v', '', o.cut.start);
+    const covered = coverFilters(
+      input.covers ?? [],
+      probe.width,
+      probe.height,
+      '0:v',
+      '',
+      o.cut.start,
+    );
     if (covered) graph.push(...covered.graph);
     graph.push(`[${covered ? covered.label : '0:v'}]${STABILIZE_FILTER}[steady]`);
     if (parts) keepParts('steady');
     src = parts ? 'kept' : 'steady';
-  } else if (parts && (input.covers ?? []).some((c) => c.fromSec !== undefined || c.toSec !== undefined)) {
+  } else if (
+    parts &&
+    (input.covers ?? []).some((c) => c.fromSec !== undefined || c.toSec !== undefined)
+  ) {
     // Areas with times go by the times of the cut, so they are covered before silences are
     // taken out (Sprint 96).
-    const covered = coverFilters(input.covers ?? [], probe.width, probe.height, '0:v', '', o.cut.start);
+    const covered = coverFilters(
+      input.covers ?? [],
+      probe.width,
+      probe.height,
+      '0:v',
+      '',
+      o.cut.start,
+    );
     if (covered) graph.push(...covered.graph);
     keepParts(covered ? covered.label : '0:v');
     src = 'kept';
@@ -1487,12 +1542,9 @@ export function videoArgs(o: {
     // The voice is padded without end, so it is cut to the length before the parts are chosen.
     const chosen = parts ? `,aselect='${keep}',asetpts=N/SR/TB` : '';
     graph.push(
-      parts || music
-        ? `${sound.last},atrim=0:${o.cut.length}${chosen}${said}`
-        : `${sound.last}[a]`,
+      parts || music ? `${sound.last},atrim=0:${o.cut.length}${chosen}${said}` : `${sound.last}[a]`,
     );
-    if (duck)
-      graph.push(`[cue]${ASSEMBLE_SOUND},apad,atrim=0:${o.cut.length}${chosen}[key]`);
+    if (duck) graph.push(`[cue]${ASSEMBLE_SOUND},apad,atrim=0:${o.cut.length}${chosen}[key]`);
     audio = said;
   } else if (probe.hasAudio && parts) {
     graph.push(`[0:a:0]aselect='${keep}',asetpts=N/SR/TB${said}`);
@@ -1661,7 +1713,9 @@ export interface PlacedCue {
  */
 export function assembleCues(
   parts: readonly AssemblePart[],
-  cues: readonly (readonly { start: number; end: number; text: string; caption?: boolean }[] | null)[],
+  cues: readonly (
+    readonly { start: number; end: number; text: string; caption?: boolean }[] | null
+  )[],
   spots: readonly PartSpot[],
   transitionSec = 0,
 ): PlacedCue[] {
@@ -1676,7 +1730,13 @@ export function assembleCues(
       const from = r3(Math.max(shown!.from, start + Math.max(0, c.start - p.start)));
       const to = r3(Math.min(shown!.to, start + Math.min(p.length, c.end - p.start)));
       if (to - from > 0.05)
-        out.push({ from, to, text: c.text, spot: shown!.spot, ...(c.caption ? { caption: true } : {}) });
+        out.push({
+          from,
+          to,
+          text: c.text,
+          spot: shown!.spot,
+          ...(c.caption ? { caption: true } : {}),
+        });
     }
     start = start + p.length - T;
   }
@@ -1723,7 +1783,8 @@ function rowsCost(rows: readonly string[]): number {
   let cost = widest;
   rows.forEach((r, i) => {
     const next = rows[i + 1]?.split(' ')[0]?.toLowerCase();
-    if (next !== undefined && !PHRASE_END.test(r)) cost += widest * (PHRASE_START.has(next) ? 0.04 : 0.2);
+    if (next !== undefined && !PHRASE_END.test(r))
+      cost += widest * (PHRASE_START.has(next) ? 0.04 : 0.2);
     if (rows.length > 1 && !/\s/.test(r)) cost += widest * 0.15;
   });
   const narrowest = Math.min(...widths);
@@ -1862,7 +1923,11 @@ export function assembleSpots(
           )
         : null;
     // A band's colour goes with its spot (Sprint 111): a line of the script sits on a box of it.
-    return { from, to, spot: spot && band?.mode === 'color' ? { ...spot, color: band.color } : spot };
+    return {
+      from,
+      to,
+      spot: spot && band?.mode === 'color' ? { ...spot, color: band.color } : spot,
+    };
   });
 }
 
@@ -1944,9 +2009,27 @@ export function assembleTexts(
       })
       .join('\n');
   });
+  // The lines of the script (Sprint 112): a few words at a time, inside a box of the band.
+  for (const piece of captionPieces(cues, width, height, size)) {
+    const when = `${assTime(piece.from)},${assTime(piece.to)}`;
+    const text = piece.rows.join('\\N');
+    if (!piece.box) {
+      lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2\\fs${piece.fs}}${text}`);
+      continue;
+    }
+    const b = piece.box;
+    if (b.color)
+      lines.push(
+        `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${b.x},${b.y})\\bord0\\shad0\\1c${assColour(b.color).replace('&H00', '&H')}&\\1a&H00&\\p1}m 0 0 l ${b.w} 0 ${b.w} ${b.h} 0 ${b.h}{\\p0}`,
+      );
+    lines.push(
+      `Dialogue: 1,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${b.cx},${b.cy})\\fs${piece.fs}}${text}`,
+    );
+  }
   // The subtitles of the parts: each line on its part's covered area and as large as fits inside
   // it, or at the bottom over a part that covers nothing.
   for (const c of cues) {
+    if (c.caption) continue;
     const written = c.text
       .replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi, '')
       .replace(/[{]/g, '(')
@@ -1961,39 +2044,6 @@ export function assembleTexts(
       lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${written.join('\\N')}`);
       continue;
     }
-    if (c.caption) {
-      // A line of the script (Sprint 111) reads at one size in every part: shrunk to a thin band
-      // (a line of small old subtitles) it could not be read. It is centred on the band, which
-      // still hides the old text under it, wrapped across most of the frame, and kept inside it.
-      const want = Math.round(size * CAPTION_SIZE);
-      const { rows, fs } = fitToBand(written, width * BAND_FILL_W, height, want);
-      // On a band (Sprint 111, asked by the owner), the line sits inside a box of the band's own
-      // colour: the band as measured, grown just enough to hold the line with a margin all round,
-      // so the new words never run over its edges and the old text stays hidden under it.
-      const pad = Math.round(fs * 0.4);
-      const textW = Math.max(...rows.map(lineWidth)) * fs * BOLD_WIDER;
-      const textH = rows.length * fs * 1.2;
-      const boxW = Math.min(width, Math.max((c.spot.w / 100) * width, textW + 2 * pad));
-      const boxH = Math.min(height, Math.max((c.spot.h / 100) * height, textH + 2 * pad));
-      const cx = Math.min(width - boxW / 2, Math.max(boxW / 2, (c.spot.midX / 100) * width));
-      const cy = Math.min(
-        height - edge * 0.5 - boxH / 2,
-        Math.max(edge * 0.5 + boxH / 2, (c.spot.mid / 100) * height),
-      );
-      if (c.spot.color) {
-        const x0 = Math.round(cx - boxW / 2);
-        const y0 = Math.round(cy - boxH / 2);
-        const bw = Math.round(boxW);
-        const bh = Math.round(boxH);
-        lines.push(
-          `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${x0},${y0})\\bord0\\shad0\\1c${assColour(c.spot.color).replace('&H00', '&H')}&\\1a&H00&\\p1}m 0 0 l ${bw} 0 ${bw} ${bh} 0 ${bh}{\\p0}`,
-        );
-      }
-      lines.push(
-        `Dialogue: 1,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${Math.round(cx)},${Math.round(cy)})\\fs${fs}}${rows.join('\\N')}`,
-      );
-      continue;
-    }
     const boxW = (c.spot.w / 100) * width;
     const boxH = (c.spot.h / 100) * height;
     const { rows, fs } = fitToBand(written, boxW, boxH, size);
@@ -2004,6 +2054,172 @@ export function assembleTexts(
     );
   }
   return [...head, ...lines, ''].join('\n');
+}
+
+/**
+ * `words` broken into rows no wider than `room` (Sprint 112), where a reader pauses: the end of a
+ * phrase is best, before a word that starts one is good, elsewhere costs; rows of even width and
+ * fewer rows are better. Every break is weighed at once (a short line of the script, quick).
+ */
+export function phraseRows(words: readonly string[], room: number): string[] {
+  const n = words.length;
+  if (n === 0) return [];
+  const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
+  for (let to = 1; to <= n; to++) {
+    best[to] = { cost: Infinity, from: to - 1 };
+    for (let from = to - 1; from >= 0; from--) {
+      const row = words.slice(from, to).join(' ');
+      const w = lineWidth(row);
+      if (w > room && to - from > 1) break;
+      const ends = to === n || PHRASE_END.test(row);
+      const starts = to < n && PHRASE_START.has(words[to]!.toLowerCase());
+      const slack = to === n ? 0 : ((room - w) / room) ** 2;
+      const cost = best[from]!.cost + 1 + slack + (ends ? 0 : starts ? 0.6 : 2.5);
+      if (cost < best[to]!.cost) best[to] = { cost, from };
+    }
+  }
+  const rows: string[] = [];
+  for (let to = n; to > 0; to = best[to]!.from)
+    rows.unshift(words.slice(best[to]!.from, to).join(' '));
+  return rows;
+}
+
+/** Rows of a line of the script shown at once (Sprint 112): a few words, read at a glance. */
+export const CAPTION_ROWS_MAX = 2;
+/** Margin of a caption's box around its words, against the letter size: sides, top and bottom. */
+const CAPTION_PAD_X = 0.4;
+const CAPTION_PAD_Y = 0.15;
+
+/** A few words of a line of the script, when they show, and the box they sit in (if any). */
+export interface CaptionPiece {
+  from: number;
+  to: number;
+  rows: string[];
+  fs: number;
+  /** In pixels of the result, with the band's colour; null where nothing is covered. */
+  box: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    cx: number;
+    cy: number;
+    color?: string;
+  } | null;
+}
+
+/**
+ * The lines of the script as they are printed (Sprint 112, asked by the owner: "cover only what
+ * needs covering"). A line read over several parts is one run; it is shown a few words at a time,
+ * in as many rows as the band holds at a size that reads (two at most), each piece for a share of
+ * the run as long as its share of the words. Its box is the band grown only as much as the words
+ * need, the same in the whole run, so the cover is no larger than the old text it hides.
+ */
+export function captionPieces(
+  cues: readonly PlacedCue[],
+  width: number,
+  height: number,
+  size: number,
+): CaptionPiece[] {
+  const runs: { text: string; parts: PlacedCue[] }[] = [];
+  for (const c of cues) {
+    if (!c.caption) continue;
+    const text = c.text
+      .replace(/<\/?(?:i|b|u|font)(?:\s[^>]*)?>/gi, '')
+      .replace(/[{]/g, '(')
+      .replace(/[}]/g, ')')
+      .replace(/\\/g, '/')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!text) continue;
+    const last = runs[runs.length - 1];
+    const prev = last?.parts[last.parts.length - 1];
+    if (last && last.text === text && prev && c.from - prev.to < 0.6) last.parts.push(c);
+    else runs.push({ text, parts: [c] });
+  }
+  const want = Math.max(BAND_TEXT_MIN, Math.round(size * CAPTION_SIZE));
+  const edge = Math.round(height * 0.045);
+  const out: CaptionPiece[] = [];
+  for (const run of runs) {
+    // As many rows as the thinnest band of the run holds, one at least.
+    const held = run.parts
+      .filter((p) => p.spot)
+      .map((p) =>
+        Math.floor(((p.spot!.h / 100) * height - 2 * CAPTION_PAD_Y * want) / (1.2 * want)),
+      );
+    const rowsAt = Math.max(
+      1,
+      Math.min(CAPTION_ROWS_MAX, ...(held.length ? held : [CAPTION_ROWS_MAX])),
+    );
+    const words = run.text.split(' ');
+    const room = (width * BAND_FILL_W) / (want * BOLD_WIDER);
+    const rows = phraseRows(words, room);
+    const groups: string[][] = [];
+    for (let i = 0; i < rows.length; i += rowsAt) groups.push(rows.slice(i, i + rowsAt));
+    const sized = groups.map((g) => {
+      const widest = Math.max(0.5, ...g.map(lineWidth));
+      const fs = Math.max(
+        BAND_TEXT_MIN,
+        Math.round(Math.min(want, (width * BAND_FILL_W) / (widest * BOLD_WIDER))),
+      );
+      return {
+        rows: g,
+        fs,
+        w: widest * fs * BOLD_WIDER,
+        h: g.length * fs * 1.2,
+        chars: g.join(' ').length,
+      };
+    });
+    // One box for the whole run: wide and tall enough for its largest piece.
+    const textW = Math.max(...sized.map((g) => g.w));
+    const textH = Math.max(...sized.map((g) => g.h));
+    const from = run.parts[0]!.from;
+    const to = run.parts[run.parts.length - 1]!.to;
+    const chars = sized.reduce((n, g) => n + g.chars, 0);
+    let at = from;
+    sized.forEach((g, gi) => {
+      const end = gi === sized.length - 1 ? to : at + ((to - from) * g.chars) / chars;
+      for (const p of run.parts) {
+        const a = Math.max(at, p.from);
+        const b = Math.min(end, p.to);
+        if (b - a < 0.05) continue;
+        let box: CaptionPiece['box'] = null;
+        if (p.spot) {
+          const w = Math.min(
+            width,
+            Math.max((p.spot.w / 100) * width, textW + 2 * CAPTION_PAD_X * want),
+          );
+          const h = Math.min(
+            height,
+            Math.max((p.spot.h / 100) * height, textH + 2 * CAPTION_PAD_Y * want),
+          );
+          const cx = Math.min(width - w / 2, Math.max(w / 2, (p.spot.midX / 100) * width));
+          const cy = Math.min(
+            height - edge - h / 2,
+            Math.max(edge + h / 2, (p.spot.mid / 100) * height),
+          );
+          box = {
+            x: Math.round(cx - w / 2),
+            y: Math.round(cy - h / 2),
+            w: Math.round(w),
+            h: Math.round(h),
+            cx: Math.round(cx),
+            cy: Math.round(cy),
+            ...(p.spot.color ? { color: p.spot.color } : {}),
+          };
+        }
+        out.push({
+          from: Math.round(a * 1000) / 1000,
+          to: Math.round(b * 1000) / 1000,
+          rows: g.rows,
+          fs: g.fs,
+          box,
+        });
+      }
+      at = end;
+    });
+  }
+  return out;
 }
 
 /** Frames a second of an assembled video: its parts may differ, the result has one rate. */

@@ -4006,7 +4006,9 @@ test('a line of the script reads at one size on any band, inside the frame (Spri
     { from: 0, to: 5, text, spot: thin, caption: true },
     { from: 5, to: 10, text, spot: thin },
   ]);
-  const [caption, subtitle] = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  const all = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  const caption = all[0];
+  const subtitle = all[all.length - 1];
   const fs = (l: string) => Number(/\\fs(\d+(?:\.\d+)?)/.exec(l)![1]);
   // The caption keeps (nearly) the size asked for; a subtitle on the same thin band shrinks to it.
   assert.ok(fs(caption!) >= Math.round(1080 * 0.08 * CAPTION_SIZE) * 0.8, caption);
@@ -4015,7 +4017,7 @@ test('a line of the script reads at one size on any band, inside the frame (Spri
   // A band at the very top still leaves the caption inside the frame.
   const top = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot: { mid: 1, midX: 50, w: 40, h: 2 }, caption: true }]);
   const y = Number(/\\pos\(540,(\d+)\)/.exec(top)![1]);
-  assert.ok(y > 150, top);
+  assert.ok(y - Math.round(1080 * 0.08 * CAPTION_SIZE) / 2 > 80, top);
 });
 
 test('a band never hides most of the picture (Sprint 111)', async () => {
@@ -4044,5 +4046,35 @@ test('a line of the script sits inside a box of its band, grown only to hold it 
   assert.ok(line!.startsWith('Dialogue: 1,'), line);
   // Without a band colour (a blurred area), no box.
   const plain = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot: { ...spot, color: undefined }, caption: true }]);
-  assert.equal(plain.split('\n').filter((l) => l.startsWith('Dialogue')).length, 1);
+  assert.ok(plain.split('\n').filter((l) => l.startsWith('Dialogue')).every((l) => !l.includes('\\p1')), plain);
 });
+
+test('a long line of the script shows a phrase at a time, in a box no larger than the band needs (Sprint 112)', async () => {
+  const { assembleTexts, captionPieces, phraseRows } = await import('./video');
+  const text = 'Bạn có thích câu cá không? Đây là một sản phẩm không thể thiếu cho mỗi người đam mê.';
+  // Rows break where a reader pauses.
+  assert.deepEqual(phraseRows(text.split(' '), 14).slice(0, 1), ['Bạn có thích câu cá không?']);
+  // One line read over two parts, on a band of one row of old subtitles.
+  const spot = { mid: 75, midX: 50, w: 74, h: 4.6, color: '#998877' };
+  const cues = [
+    { from: 0, to: 2.5, text, spot, caption: true },
+    { from: 2.5, to: 5, text, spot, caption: true },
+  ];
+  const pieces = captionPieces(cues, 1080, 1920, Math.round(1080 * 0.08));
+  assert.ok(pieces.length >= 3, JSON.stringify(pieces));
+  // One row at a time, shown one after another from the start of the line to its end.
+  assert.ok(pieces.every((p) => p.rows.length === 1), JSON.stringify(pieces));
+  assert.equal(pieces[0]!.from, 0);
+  assert.equal(pieces[pieces.length - 1]!.to, 5);
+  for (let i = 1; i < pieces.length; i++) assert.ok(Math.abs(pieces[i]!.from - pieces[i - 1]!.to) < 0.01);
+  // The box: as wide as the band, hardly taller than it, and the same all through the line.
+  const box = pieces[0]!.box!;
+  assert.ok(box.w >= 0.74 * 1080 - 1 && box.h <= 0.046 * 1920 * 1.3, JSON.stringify(box));
+  assert.ok(pieces.every((p) => p.box!.h === box.h && p.box!.w === box.w));
+  const ass = assembleTexts([], 1080, 1920, 5, [], cues);
+  assert.ok(!ass.includes(text), 'the whole line is never printed at once');
+  // Over a part that covers nothing, no box: the words sit at the bottom.
+  const bare = captionPieces([{ from: 0, to: 3, text, spot: null, caption: true }], 1080, 1920, 86);
+  assert.ok(bare.every((p) => p.box === null && p.rows.length <= 2), JSON.stringify(bare));
+});
+

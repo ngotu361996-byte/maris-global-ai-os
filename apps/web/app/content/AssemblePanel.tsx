@@ -635,35 +635,35 @@ export function AssemblePanel({
               )}
             </div>
           </AssembleStep>
-          <AssembleStep n={2} title="AI dựng video: kịch bản, cảnh và giọng đọc">
-            <StoryboardBox
-              videos={sceneAssets.map((id) => ({ id, title: titleOf[id] ?? 'Video' }))}
-              onReload={() => setSceneReload((n) => n + 1)}
-              onApply={(made) => {
-                let key = next;
-                setRows(
-                  made.clips.map((c) => ({
-                    key: key++,
-                    assetId: c.assetId,
-                    start: c.startSec > 0 ? clock(c.startSec) : '',
-                    end: clock(c.endSec),
-                    caption: c.caption,
-                  })),
-                );
-                setNext(key);
-                setTransition('none');
-                setSubLanguage('');
-                setHideText(true);
-                setBand('band');
-                void readVoices().then(() => setVoice(made.itemId));
-                setVoiceStart(intro ? String(introSec) : '');
-                setClipPct((p) => Math.min(p, 20));
-                steps.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-            />
-          </AssembleStep>
+          <StoryboardBox
+            Step={AssembleStep}
+            first={2}
+            videos={sceneAssets.map((id) => ({ id, title: titleOf[id] ?? 'Video' }))}
+            onReload={() => setSceneReload((n) => n + 1)}
+            onApply={(made) => {
+              let key = next;
+              setRows(
+                made.clips.map((c) => ({
+                  key: key++,
+                  assetId: c.assetId,
+                  start: c.startSec > 0 ? clock(c.startSec) : '',
+                  end: clock(c.endSec),
+                  caption: c.caption,
+                })),
+              );
+              setNext(key);
+              setTransition('none');
+              setSubLanguage('');
+              setHideText(true);
+              setBand('band');
+              void readVoices().then(() => setVoice(made.itemId));
+              setVoiceStart(intro ? String(introSec) : '');
+              setClipPct((p) => Math.min(p, 20));
+              steps.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
           <div ref={steps} />
-          <AssembleStep n={3} title="Xem lại các đoạn sẽ nối thành video">
+          <AssembleStep n={6} title="Xem lại các đoạn sẽ nối thành video">
             <details className="rounded border border-line p-2">
               <summary className="cursor-pointer text-xs text-muted">
                 Hoặc tự chọn cảnh bằng tay (không cần AI viết lời)
@@ -911,31 +911,7 @@ export function AssemblePanel({
               )}
             </div>
           </AssembleStep>
-          <AssembleStep n={4} title="Che chữ cũ và phụ đề">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <AssembleCovers
-                videos={partVideos}
-                on={hideText}
-                onToggle={setHideText}
-                band={band}
-                onBand={setBand}
-                onCovers={(c) => {
-                  setCoversBy(c);
-                  // What was wrong may have been a search that is done now.
-                  setProblem(null);
-                }}
-                onError={onError}
-              />
-              <AssembleSubtitles
-                videos={partVideos}
-                language={subLanguage}
-                onLanguage={setSubLanguage}
-                onSubtitles={setSubtitlesBy}
-                hidesText={hideText}
-              />
-            </div>
-          </AssembleStep>
-          <AssembleStep n={5} title="Âm thanh: tiếng gốc, nhạc nền, giọng đọc">
+          <AssembleStep n={7} title="Nhạc nền và âm thanh: tiếng gốc, nhạc, giọng đọc">
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 Tiếng gốc của các đoạn: {clipPct === 0 ? 'tắt' : `${clipPct}%`}
@@ -1068,7 +1044,31 @@ export function AssemblePanel({
               </p>
             )}
           </AssembleStep>
-          <AssembleStep n={6} title="Chữ trên video (tiêu đề mở đầu, lời kêu gọi cuối video)">
+          <AssembleStep n={8} title="Che chữ cũ và phụ đề (chỉnh thêm)">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AssembleCovers
+                videos={partVideos}
+                on={hideText}
+                onToggle={setHideText}
+                band={band}
+                onBand={setBand}
+                onCovers={(c) => {
+                  setCoversBy(c);
+                  // What was wrong may have been a search that is done now.
+                  setProblem(null);
+                }}
+                onError={onError}
+              />
+              <AssembleSubtitles
+                videos={partVideos}
+                language={subLanguage}
+                onLanguage={setSubLanguage}
+                onSubtitles={setSubtitlesBy}
+                hidesText={hideText}
+              />
+            </div>
+          </AssembleStep>
+          <AssembleStep n={9} title="Chữ trên video (tiêu đề mở đầu, lời kêu gọi cuối video)">
             {texts.map((t, i) => {
               const set = (patch: Partial<TextRow>) =>
                 setTexts((cur) => cur.map((x) => (x.key === t.key ? { ...x, ...patch } : x)));
@@ -1193,7 +1193,7 @@ export function AssemblePanel({
               </p>
             )}
           </AssembleStep>
-          <AssembleStep n={7} title="Ảnh mở đầu, ảnh kết và chuyển cảnh">
+          <AssembleStep n={10} title="Ảnh mở đầu, ảnh kết và chuyển cảnh">
             <div className="grid gap-3 sm:grid-cols-2">
               <StillPicker
                 label="Ảnh mở đầu (ảnh bìa, trong kho nội dung gốc)"
@@ -1248,7 +1248,7 @@ export function AssemblePanel({
               </p>
             )}
           </AssembleStep>
-          <AssembleStep n={8} title="Khung hình, chất lượng và tên video">
+          <AssembleStep n={11} title="Khung hình, chất lượng và tên video">
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
                 Khung hình
