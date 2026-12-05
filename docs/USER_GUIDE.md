@@ -176,6 +176,14 @@ và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả c�
 có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
 video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
 
+**Giọng đọc ElevenLabs** (Sprint 117): có thêm hai giọng **ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)** và **ElevenLabs-nam
+(thanh niên, tự tin)** ở mọi ô chọn giọng (đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động). Cần một tài khoản
+ElevenLabs: vào elevenlabs.io, mục **API Keys**, tạo key rồi vào **Secret Vault** của MARIS thêm secret tên `elevenlabs.api_key`
+và dán key. Muốn dùng giọng khác (ví dụ một giọng tiếng Việt thêm từ **Voice Library** của ElevenLabs), chép **Voice ID** của giọng
+đó vào secret `elevenlabs.voice_nu` (thay giọng nữ) hoặc `elevenlabs.voice_nam` (thay giọng nam). Giọng ElevenLabs đọc theo cách
+riêng của giọng, không nhận phong cách hay tốc độ. ElevenLabs tính theo ký tự của gói tháng; số tiền MARIS ghi lại chỉ là ước lượng
+và không tính vào ngân sách AI.
+
 **AI tự kiểm tra video dựng** (Sprint 116): mở video dựng trong **Kho thành phẩm**, ở khung **AI tự kiểm tra video dựng** bấm
 **Cho AI kiểm tra video**. Trình duyệt lấy 12 khung hình đều trong video, AI xem và chỉ ra chữ cũ hay logo cũ còn sót, dải che
 xấu hoặc che mất sản phẩm, lời mới bị cắt hay khó đọc, logo mới có vấn đề. Lỗi hiện thành cảnh báo trong Kiểm định tự động, ghi

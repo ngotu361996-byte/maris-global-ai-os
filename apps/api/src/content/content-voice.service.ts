@@ -7,6 +7,8 @@ import {
   AZURE_SPEECH_SECRET_NAME,
   azureSsml,
   azureStyleOf,
+  ELEVENLABS,
+  ELEVENLABS_SECRET_NAME,
   type AzureVoiceStyle,
   createItemSchema,
   DUB_LIMITS,
@@ -107,7 +109,7 @@ export class ContentVoiceService {
           'VOICE_TEXT_TOO_LONG',
           `Nội dung dài ${text.length} ký tự, giọng đọc nhận tối đa ${VOICEOVER_LIMITS.maxChars}. Tách thành nhiều đoạn.`,
         );
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, item.language);
+      const { provider, apiKey, voiceId } = await this.engine(tx, ctx, body.voice, item.language);
       let voice: Voice;
       if (body.voice === 'auto') {
         const [{ n }] = (await tx
@@ -121,7 +123,7 @@ export class ContentVoiceService {
           )) as [{ n: number }];
         voice = VOICE_ROTATION[n % VOICE_ROTATION.length]!;
       } else voice = body.voice;
-      return { item, version: version!, text, provider, apiKey, voice };
+      return { item, version: version!, text, provider, apiKey, voiceId, voice };
     });
 
     const language = plan.item.language === 'en' ? 'en' : 'vi';
@@ -129,7 +131,7 @@ export class ContentVoiceService {
     const started = Date.now();
     let audio: Buffer;
     try {
-      audio = await this.speak(plan.provider, plan.apiKey, {
+      audio = await this.speak(plan.provider, plan.apiKey, plan.voiceId, {
         model: VOICEOVER_LIMITS.model,
         voice: plan.voice,
         input: plan.text,
@@ -161,16 +163,9 @@ export class ContentVoiceService {
       );
     }
     const latencyMs = Date.now() - started;
-    const model = plan.provider
-      ? VOICEOVER_LIMITS.model
-      : VOICE_INFO[plan.voice].styles
-        ? AZURE_SPEECH.maiModel
-        : AZURE_SPEECH.model;
+    const model = speechModel(plan.provider, plan.voice);
     const costUsd =
-      Math.round(
-        plan.text.length *
-          (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
-      ) / 1_000_000;
+      Math.round(plan.text.length * speechPrice(plan.provider, plan.voice)) / 1_000_000;
 
     const name = `giong-doc-${plan.voice}.mp3`;
     const file = await this.content.receiveFile(ctx, name, Readable.from([audio]));
@@ -292,7 +287,7 @@ export class ContentVoiceService {
           'DUB_TOO_LONG',
           `Lồng tiếng nhận phụ đề dài tối đa ${DUB_LIMITS.maxSec / 60} phút`,
         );
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, sub.language);
+      const { provider, apiKey, voiceId } = await this.engine(tx, ctx, body.voice, sub.language);
       let voice: Voice;
       if (body.voice === 'auto') {
         const [{ n }] = (await tx
@@ -306,7 +301,7 @@ export class ContentVoiceService {
           )) as [{ n: number }];
         voice = VOICE_ROTATION[n % VOICE_ROTATION.length]!;
       } else voice = body.voice;
-      return { sub, asset, cues, chars, provider, apiKey, voice };
+      return { sub, asset, cues, chars, provider, apiKey, voiceId, voice };
     });
 
     const language =
@@ -351,9 +346,9 @@ export class ContentVoiceService {
         if (asset.rightsStatus === 'restricted' || asset.archivedAt)
           throw bad('DUB_SOURCE_BLOCKED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
       }
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      const { provider, apiKey, voiceId } = await this.engine(tx, ctx, body.voice, body.language);
       const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
-      return { cues, chars, provider, apiKey, voice };
+      return { cues, chars, provider, apiKey, voiceId, voice };
     });
     const language = SUBTITLE_LANGUAGE_LABEL[body.language];
     return this.read(ctx, plan, {
@@ -397,9 +392,9 @@ export class ContentVoiceService {
             : null;
         durations[id] = result?.success ? result.data.durationSec : null;
       }
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      const { provider, apiKey, voiceId } = await this.engine(tx, ctx, body.voice, body.language);
       const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
-      return { cues, chars, provider, apiKey, voice, durations };
+      return { cues, chars, provider, apiKey, voiceId, voice, durations };
     });
     let cut: ReturnType<typeof storyboardCuts> | null = null;
     const metadata: Record<string, unknown> = { sourceAssetIds: sources, language: body.language };
@@ -448,9 +443,9 @@ export class ContentVoiceService {
     const chars = cues.reduce((n, c) => n + c.text.length, 0);
     const plan = await this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      const { provider, apiKey, voiceId } = await this.engine(tx, ctx, body.voice, body.language);
       const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
-      return { cues, chars, provider, apiKey, voice };
+      return { cues, chars, provider, apiKey, voiceId, voice };
     });
     let placed: (ReturnType<typeof storyboardSlots> & { seconds: number[] }) | null = null;
     const metadata: Record<string, unknown> = { language: body.language };
@@ -506,6 +501,7 @@ export class ContentVoiceService {
       chars: number;
       provider: ProviderRow | null;
       apiKey: string | null;
+      voiceId: string | null;
       voice: Voice;
     },
     job: {
@@ -567,7 +563,7 @@ export class ContentVoiceService {
           const room = (cues[i + 1]?.start ?? cue.end) - cue.start;
           const quick = !job.place && cue.text.length / Math.max(room, 0.5) > 16;
           try {
-            const audio = await this.speak(plan.provider, plan.apiKey, {
+            const audio = await this.speak(plan.provider, plan.apiKey, plan.voiceId, {
               model: VOICEOVER_LIMITS.model,
               voice: plan.voice,
               input: cue.text,
@@ -591,22 +587,23 @@ export class ContentVoiceService {
         }
       };
       await Promise.all(
-        Array.from({ length: plan.provider ? DUB_LIMITS.parallel : AZURE_SPEECH.parallel }, worker),
+        Array.from(
+          {
+            length: plan.provider
+              ? DUB_LIMITS.parallel
+              : VOICE_INFO[plan.voice].eleven
+                ? ELEVENLABS.parallel
+                : AZURE_SPEECH.parallel,
+          },
+          worker,
+        ),
       );
     } catch (e) {
       await fail(e instanceof VoiceError ? e : new VoiceError('UPSTREAM', String(e)));
     }
     const latencyMs = Date.now() - started;
-    const model = plan.provider
-      ? VOICEOVER_LIMITS.model
-      : VOICE_INFO[plan.voice].styles
-        ? AZURE_SPEECH.maiModel
-        : AZURE_SPEECH.model;
-    const costUsd =
-      Math.round(
-        plan.chars *
-          (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
-      ) / 1_000_000;
+    const model = speechModel(plan.provider, plan.voice);
+    const costUsd = Math.round(plan.chars * speechPrice(plan.provider, plan.voice)) / 1_000_000;
     const starts = job.place
       ? job.place(
           clips.map(
@@ -709,7 +706,21 @@ export class ContentVoiceService {
     ctx: Ctx,
     voice: Voice | 'auto',
     language: string | null,
-  ): Promise<{ provider: ProviderRow | null; apiKey: string | null }> {
+  ): Promise<{ provider: ProviderRow | null; apiKey: string | null; voiceId: string | null }> {
+    const eleven = voice !== 'auto' ? VOICE_INFO[voice].eleven : undefined;
+    if (voice !== 'auto' && eleven) {
+      // ElevenLabs (Sprint 117): its key, and the tenant's own voice id where it keeps one.
+      const apiKey = await this.vault
+        .resolveByName(tx, ctx.tenantId, ELEVENLABS_SECRET_NAME)
+        .catch(() => null);
+      if (!apiKey)
+        throw bad(
+          'VOICE_NO_ELEVENLABS_KEY',
+          `Chưa có key ElevenLabs. Vào Secret Vault, thêm một secret tên "${ELEVENLABS_SECRET_NAME}" và dán API key của tài khoản ElevenLabs.`,
+        );
+      const own = await this.vault.resolveByName(tx, ctx.tenantId, eleven).catch(() => null);
+      return { provider: null, apiKey, voiceId: own?.trim() || ELEVENLABS.voices[voice]! };
+    }
     if (voice !== 'auto' && VOICE_INFO[voice].azure) {
       if (language && language !== 'vi')
         throw bad(
@@ -724,7 +735,7 @@ export class ContentVoiceService {
           'VOICE_NO_AZURE_KEY',
           `Chưa có key Azure Speech. Vào Secret Vault, thêm một secret tên "${AZURE_SPEECH_SECRET_NAME}" và dán key của tài nguyên Speech.`,
         );
-      return { provider: null, apiKey };
+      return { provider: null, apiKey, voiceId: null };
     }
     const enabled = (await this.providers.rows(tx, ctx.tenantId)).filter(
       (p) => p.enabled && p.kind === 'openai',
@@ -743,13 +754,14 @@ export class ContentVoiceService {
     const apiKey = provider.secretRef
       ? await this.vault.resolve(tx, ctx.tenantId, provider.secretRef)
       : null;
-    return { provider, apiKey };
+    return { provider, apiKey, voiceId: null };
   }
 
-  /** One call to the speech service of the voice: OpenAI's provider, or Azure Speech. */
+  /** One call to the speech service of the voice: OpenAI's provider, ElevenLabs or Azure Speech. */
   private speak(
     provider: ProviderRow | null,
     apiKey: string | null,
+    voiceId: string | null,
     payload: {
       model: string;
       voice: Voice;
@@ -762,6 +774,8 @@ export class ContentVoiceService {
     },
   ): Promise<Buffer> {
     if (provider) return this.speakOpenAi(provider, apiKey, payload);
+    if (VOICE_INFO[payload.voice].eleven)
+      return this.speakEleven(apiKey ?? '', voiceId ?? '', payload.input, payload.response_format);
     return this.speakAzure(apiKey ?? '', payload.voice, payload.input, {
       speed: payload.speed ?? 1,
       format: payload.response_format,
@@ -840,6 +854,97 @@ export class ContentVoiceService {
     }
   }
 
+  /**
+   * One call to ElevenLabs text to speech (Sprint 117): the text in, sound out, mp3 or raw 24 kHz
+   * samples. The key is sent only to the configured ElevenLabs host. Too many requests at once
+   * are waited out a few times before giving up. Pace and words of style are not sent: the voice
+   * reads in its own way, and a line too long for its time is quickened when laid.
+   */
+  private async speakEleven(
+    apiKey: string,
+    voiceId: string,
+    text: string,
+    format: 'mp3' | 'pcm',
+  ): Promise<Buffer> {
+    const base = this.config.ELEVENLABS_URL.replace(/\/+$/, '');
+    await assertAllowedProviderUrl(base, {
+      kind: 'elevenlabs',
+      allowPrivate: this.config.AI_ALLOW_PRIVATE_URLS,
+    }).catch((e) => {
+      throw new VoiceError(
+        'UPSTREAM',
+        e instanceof Error ? e.message : 'Địa chỉ ElevenLabs không hợp lệ',
+      );
+    });
+    const url = `${base}/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${ELEVENLABS.format[format]}`;
+    const body = JSON.stringify({
+      text,
+      model_id: ELEVENLABS.model,
+      voice_settings: {
+        stability: ELEVENLABS.stability,
+        similarity_boost: ELEVENLABS.similarityBoost,
+      },
+    });
+    for (let attempt = 0; ; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), VOICEOVER_LIMITS.timeoutSec * 1000);
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'xi-api-key': apiKey },
+          body,
+          signal: ctrl.signal,
+          redirect: 'error',
+        });
+        if (res.status === 429 && attempt < ELEVENLABS.retries) {
+          await res.arrayBuffer().catch(() => null);
+          await new Promise((r) =>
+            setTimeout(r, this.config.AI_RETRY_BASE_MS * ELEVENLABS.retryFactor * (attempt + 1)),
+          );
+          continue;
+        }
+        if (!res.ok) {
+          let said = '';
+          try {
+            const j = (await res.json()) as {
+              detail?: string | { status?: string; message?: string };
+            };
+            said = typeof j.detail === 'string' ? j.detail : (j.detail?.message ?? '');
+          } catch {
+            /* not JSON */
+          }
+          said = said.slice(0, 200);
+          const auth = res.status === 401 || res.status === 403;
+          throw new VoiceError(
+            auth && !/quota/i.test(said) ? 'AUTH' : 'UPSTREAM',
+            /quota/i.test(said)
+              ? `ElevenLabs báo đã hết ký tự của gói tháng này${said ? ` (${said})` : ''}`
+              : auth
+                ? `ElevenLabs từ chối key (HTTP ${res.status}): kiểm tra API key${said ? ` (${said})` : ''}`
+                : res.status === 404
+                  ? `ElevenLabs không tìm thấy giọng ${voiceId}: kiểm tra mã giọng trong Secret Vault`
+                  : res.status === 429
+                    ? 'ElevenLabs báo quá nhiều yêu cầu cùng lúc. Chờ một chút rồi thử lại.'
+                    : `ElevenLabs trả về HTTP ${res.status}${said ? `: ${said}` : ''}`,
+          );
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) throw new VoiceError('UPSTREAM', 'Không nhận được âm thanh');
+        return buf;
+      } catch (e) {
+        if (e instanceof VoiceError) throw e;
+        if (ctrl.signal.aborted)
+          throw new VoiceError(
+            'TIMEOUT',
+            `Quá ${VOICEOVER_LIMITS.timeoutSec} giây không có phản hồi`,
+          );
+        throw new VoiceError('UPSTREAM', 'Không kết nối được ElevenLabs');
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
   /** One call to the provider's speech endpoint; the key is sent only to that provider. */
   private async speakOpenAi(
     provider: ProviderRow,
@@ -892,6 +997,19 @@ export class ContentVoiceService {
       clearTimeout(timer);
     }
   }
+}
+
+/** The model a reading is recorded under. */
+function speechModel(provider: ProviderRow | null, voice: Voice): string {
+  if (provider) return VOICEOVER_LIMITS.model;
+  if (VOICE_INFO[voice].eleven) return `elevenlabs-${ELEVENLABS.model}`;
+  return VOICE_INFO[voice].styles ? AZURE_SPEECH.maiModel : AZURE_SPEECH.model;
+}
+
+/** The price a reading is recorded at, in USD per million characters. */
+function speechPrice(provider: ProviderRow | null, voice: Voice): number {
+  if (provider) return VOICEOVER_LIMITS.usdPerMillionChars;
+  return VOICE_INFO[voice].eleven ? ELEVENLABS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars;
 }
 
 class VoiceError extends Error {

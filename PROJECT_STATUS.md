@@ -271,6 +271,23 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 117 – Giọng đọc ElevenLabs (Giai đoạn 15)
+
+Chủ hệ thống thích giọng "cô gái hoạt ngôn và thanh niên tự tin" và hỏi gắn CapCut; CapCut không cho phần mềm khác dùng giọng của
+họ, nên chủ hệ thống chọn ElevenLabs (2026-12-06):
+
+- Hai giọng mới `eleven-nu` (ElevenLabs-nữ, cô gái trẻ hoạt ngôn) và `eleven-nam` (ElevenLabs-nam, thanh niên tự tin) ở mọi chỗ
+  chọn giọng: đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động. Đọc được mọi ngôn ngữ.
+- Key trong Secret Vault tên cố định `elevenlabs.api_key` (`ELEVENLABS_SECRET_NAME`); máy chủ là `ELEVENLABS_URL` (mặc định
+  `https://api.elevenlabs.io`). Model `eleven_v3`, độ ổn định 0,5 ("Natural"). Giọng mặc định là hai giọng có sẵn của ElevenLabs
+  (`ELEVENLABS.voices`); tenant thay bằng giọng riêng (ví dụ giọng tiếng Việt từ Voice Library) qua secret `elevenlabs.voice_nu`,
+  `elevenlabs.voice_nam` chứa Voice ID.
+- Không nhận phong cách hay tốc độ (`voiceHasFixedStyle`); câu dài hơn thời gian của nó vẫn được đọc nhanh lên khi ghép như cũ.
+- Bận (429) thì chờ rồi thử lại tối đa 4 lần; từ chối key, hết ký tự của gói, không tìm thấy giọng đều báo rõ bằng tiếng Việt.
+  Chi phí ghi trong audit là ước lượng (`usdPerMillionChars` 220, theo gói Creator), không vào ngân sách AI.
+- Chưa chạy với tài khoản ElevenLabs thật: tài liệu ElevenLabs bị chặn trong môi trường làm việc, nên địa chỉ, header và tham số
+  theo hiểu biết sẵn có; test dùng máy giả lập. Không có migration, không đổi Worker.
+
 ## Sprint 116 – AI tự kiểm tra video dựng (Giai đoạn 15)
 
 Khâu 6 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:

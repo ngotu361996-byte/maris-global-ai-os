@@ -220,12 +220,12 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/assemble/:id/cancel` | content.manage |  |
 | POST | `/content/assemble/script` | content.generate | `parts`: object[], `introSec?`: number, `fade?`: boolean, `goal?`: string, `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es |
 | POST | `/content/assemble/storyboard` | content.generate | `assetIds`: uuid[], `goal?`: string, `targetSec?`: integer, `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es |
-| POST | `/content/assemble/storyboard/read` | content.generate | `lines`: string[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `style?`: string hoặc null, `title?`: string hoặc null |
+| POST | `/content/assemble/storyboard/read` | content.generate | `lines`: string[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `style?`: string hoặc null, `title?`: string hoặc null |
 | POST | `/content/assemble/storyboard/scenes` | content.generate | `assetIds`: uuid[], `lines`: object[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es |
 | POST | `/content/assemble/storyboard/script` | content.generate | `assetIds`: uuid[], `goal?`: string, `targetSec?`: integer, `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es |
-| POST | `/content/assemble/storyboard/voice` | content.generate | `lines`: object[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `style?`: string hoặc null, `title?`: string hoặc null |
+| POST | `/content/assemble/storyboard/voice` | content.generate | `lines`: object[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `style?`: string hoặc null, `title?`: string hoặc null |
 | POST | `/content/assemble/variants` | content.manage | `clips`: object[], `preset?`: feed_square/feed_portrait/story/landscape/original, `fit?`: cover/contain, `background?`: string, `transition?`: none/fade, `intro?`: object hoặc null, `outro?`: object hoặc null, `texts?`: object[], `clipVolume?`: number, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `voiceItemId?`: uuid hoặc null, `voiceVolume?`: number, `voiceStartSec?`: number, `duckMusic?`: boolean, `textColor?`: string, `textOutline?`: string, `captionAt?`: fixed/band, `logoAssetId?`: uuid hoặc null, `logo?`: object, `quality?`: standard/high, `title?`: string hoặc null, `folderId?`: uuid hoặc null, `targetDeviceId?`: uuid hoặc null, `variants`: object |
-| POST | `/content/assemble/voice` | content.generate | `lines`: object[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `style?`: string hoặc null, `title?`: string hoặc null, `sourceAssetIds?`: uuid[] |
+| POST | `/content/assemble/voice` | content.generate | `lines`: object[], `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `style?`: string hoặc null, `title?`: string hoặc null, `sourceAssetIds?`: uuid[] |
 | GET | `/content/assets` | content.read |  |
 | POST | `/content/assets` | content.manage | `title`: string, `kind`: text/product/reference, `description?`: string hoặc null, `body?`: string hoặc null, `product?`: object hoặc null, `folderId?`: uuid hoặc null, `source?`: manual/connector/url, `sourceRef?`: string hoặc null, `tags?`: string[], `rightsStatus?`: owned/licensed/permission/unknown/restricted, `rightsHolder?`: string hoặc null, `rightsNote?`: string hoặc null, `rightsExpiresAt?`: string hoặc null |
 | GET | `/content/assets/:id` | content.read |  |
@@ -249,7 +249,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/content/assets/:id/find-text` | content.read |  |
 | POST | `/content/assets/:id/find-text` | content.manage | `targetDeviceId?`: uuid hoặc null |
 | GET | `/content/assets/:id/localize` | content.read |  |
-| POST | `/content/assets/:id/localize` | content.generate | `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `dub?`: boolean, `voice?`: auto/nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `style?`: string hoặc null, `budgetUsd?`: number, `targetDeviceId?`: uuid hoặc null |
+| POST | `/content/assets/:id/localize` | content.generate | `language?`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `dub?`: boolean, `voice?`: auto/nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `style?`: string hoặc null, `budgetUsd?`: number, `targetDeviceId?`: uuid hoặc null |
 | GET | `/content/assets/:id/media-jobs` | content.read |  |
 | POST | `/content/assets/:id/process-image` | content.manage | `logoAssetId?`: uuid hoặc null, `folderId?`: uuid hoặc null, `presets`: feed_square/feed_portrait/story/landscape/thumbnail/original[], `fit?`: cover/contain, `background?`: string, `logo?`: object, `autoLevel?`: boolean, `sharpen?`: boolean, `format?`: jpeg/webp/png, `quality?`: integer, `targetDeviceId?`: uuid hoặc null |
 | POST | `/content/assets/:id/process-video` | content.manage | `logoAssetId?`: uuid hoặc null, `voiceItemId?`: uuid hoặc null, `voiceMix?`: mix/replace, `originalVolume?`: number, `folderId?`: uuid hoặc null, `presets`: feed_square/feed_portrait/story/landscape/original[], `fit?`: cover/contain, `background?`: string, `logo?`: object, `startSec?`: number, `endSec?`: number hoặc null, `denoise?`: boolean, `sharpen?`: boolean, `quality?`: standard/high, `coverAtSec?`: number hoặc null, `subtitleId?`: uuid hoặc null, `subtitleStyle?`: object, `covers?`: object[], `cutSilence?`: boolean, `stabilize?`: boolean, `color?`: none/vivid/warm/cool/bright/mono, `reframe?`: boolean, `musicAssetId?`: uuid hoặc null, `musicVolume?`: number, `duckMusic?`: boolean, `targetDeviceId?`: uuid hoặc null |
@@ -290,7 +290,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/content/items/:id/versions/upload` | content.manage |  |
 | POST | `/content/items/:id/visual-check` | content.generate |  |
 | POST | `/content/items/:id/visual-check-video` | content.generate |  |
-| POST | `/content/items/:id/voiceover` | content.generate | `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `speed?`: number, `style?`: string hoặc null, `title?`: string hoặc null |
+| POST | `/content/items/:id/voiceover` | content.generate | `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `speed?`: number, `style?`: string hoặc null, `title?`: string hoặc null |
 | POST | `/content/media-jobs/:id/cancel` | content.manage |  |
 | DELETE | `/content/subtitles/:id` | content.manage |  |
 | GET | `/content/subtitles/:id` | content.read |  |
@@ -298,7 +298,7 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | GET | `/content/subtitles/:id/file` | content.read |  |
 | POST | `/content/subtitles/:id/retry` | content.manage |  |
 | POST | `/content/subtitles/:id/translate` | content.generate | `language`: vi/en/zh/th/id/ms/ko/ja/fr/de/es, `budgetUsd?`: number, `agentId?`: uuid hoặc null |
-| POST | `/content/subtitles/:id/voiceover` | content.generate | `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper, `style?`: string hoặc null, `title?`: string hoặc null |
+| POST | `/content/subtitles/:id/voiceover` | content.generate | `voice?`: "auto" hoặc nova/coral/shimmer/onyx/ash/echo/azure-hoaimy/azure-namminh/azure-mai-grant/azure-mai-harper/eleven-nu/eleven-nam, `style?`: string hoặc null, `title?`: string hoặc null |
 
 ## crm – CRM
 

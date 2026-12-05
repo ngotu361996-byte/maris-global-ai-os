@@ -1260,6 +1260,8 @@ export const VOICES = [
   'azure-namminh',
   'azure-mai-grant',
   'azure-mai-harper',
+  'eleven-nu',
+  'eleven-nam',
 ] as const;
 export type Voice = (typeof VOICES)[number];
 export const VOICE_INFO: Record<
@@ -1269,7 +1271,17 @@ export const VOICE_INFO: Record<
    * the speaking styles Azure lists for the voice (Sprint 86); a voice without them cannot be told
    * how to read.
    */
-  { label: string; gender: 'female' | 'male'; azure?: string; styles?: readonly AzureVoiceStyle[] }
+  {
+    label: string;
+    gender: 'female' | 'male';
+    azure?: string;
+    styles?: readonly AzureVoiceStyle[];
+    /**
+     * A voice of ElevenLabs (Sprint 117): the voice id is the tenant's own when it keeps one in
+     * the Secret Vault under this name, else `ELEVENLABS.voices`. It reads any language.
+     */
+    eleven?: 'elevenlabs.voice_nu' | 'elevenlabs.voice_nam';
+  }
 > = {
   nova: { label: 'Nova (nữ, sôi nổi)', gender: 'female' },
   coral: { label: 'Coral (nữ, ấm áp)', gender: 'female' },
@@ -1299,7 +1311,48 @@ export const VOICE_INFO: Record<
     azure: 'vi-VN-Harper:MAI-Voice-2.1',
     styles: ['audiobook', 'neutral'],
   },
+  'eleven-nu': {
+    label: 'ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)',
+    gender: 'female',
+    eleven: 'elevenlabs.voice_nu',
+  },
+  'eleven-nam': {
+    label: 'ElevenLabs-nam (thanh niên, tự tin)',
+    gender: 'male',
+    eleven: 'elevenlabs.voice_nam',
+  },
 };
+/**
+ * ElevenLabs reads with its own voices (Sprint 117, asked by the owner: "cô gái hoạt ngôn và thanh
+ * niên tự tin"). Its key is a secret of this fixed name; like Azure it has no AI Provider row, so
+ * what it costs is in the audit record only.
+ */
+export const ELEVENLABS_SECRET_NAME = 'elevenlabs.api_key';
+export const ELEVENLABS = {
+  /** The most expressive model that reads Vietnamese. */
+  model: 'eleven_v3',
+  /**
+   * Voices of the ElevenLabs default library, used until the tenant keeps its own voice id (for
+   * example a Vietnamese voice added from the Voice Library) under the voice's secret name.
+   */
+  voices: { 'eleven-nu': 'cgSgspJ2msm6clMCkdW9', 'eleven-nam': 'TX3LPaxmHKxFdv7VOQHJ' } as Record<
+    string,
+    string
+  >,
+  /** "Natural" of the model's three stability settings; expressive yet steady. */
+  stability: 0.5,
+  similarityBoost: 0.75,
+  /**
+   * What is recorded as the cost: ElevenLabs bills in credits of a monthly plan (one a character
+   * for this model), about USD 0.22 a thousand on the Creator plan. An estimate only.
+   */
+  usdPerMillionChars: 220,
+  /** Lines read at the same time when dubbing (the lower plans take 2 to 5 at once). */
+  parallel: 2,
+  retries: 4,
+  retryFactor: 8,
+  format: { mp3: 'mp3_44100_128', pcm: 'pcm_24000' },
+} as const;
 /**
  * How an OpenAI voice can be told to read (Sprint 86, after the owner said a dubbed video had no
  * style): the text is sent as the voice's instructions. A person may also write their own.
@@ -1388,6 +1441,14 @@ export function voiceStyleProblem(voice: Voice | 'auto', style: string | null): 
   if (!(info.styles as readonly string[]).includes(style))
     return `Giọng ${info.label.split(' ')[0]} chỉ có các phong cách: ${info.styles.join(', ')}`;
   return null;
+}
+/**
+ * A voice that reads in its own way and takes no words of style: the older Azure voices, and the
+ * ElevenLabs voices (Sprint 117), whose style is the voice itself.
+ */
+export function voiceHasFixedStyle(voice: Voice): boolean {
+  const info = VOICE_INFO[voice];
+  return (!!info.azure && !info.styles) || !!info.eleven;
 }
 const styleChecked = (v: { voice: Voice | 'auto'; style: string | null }, ctx: z.RefinementCtx) => {
   const problem = voiceStyleProblem(v.voice, v.style);

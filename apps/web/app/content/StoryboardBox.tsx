@@ -9,6 +9,7 @@ import {
   SUBTITLE_LANGUAGES,
   TEXT_LEVEL_LABEL,
   VOICE_INFO,
+  voiceHasFixedStyle,
   VOICE_STYLE_PRESETS,
   storyboardCuts,
   storyboardShort,
@@ -102,7 +103,7 @@ export function StoryboardBox({
     (v) => v === 'auto' || language === 'vi' || !VOICE_INFO[v].azure,
   );
   const info = voice === 'auto' ? null : VOICE_INFO[voice];
-  const fixedStyle = !!info?.azure && !info.styles;
+  const fixedStyle = voice !== 'auto' && voiceHasFixedStyle(voice);
   const ids = videos.map((v) => v.id).join(',');
   const title = (id: string) => videos.find((v) => v.id === id)?.title ?? 'Video';
   const videoNo = (id: string) => videos.findIndex((v) => v.id === id) + 1;
