@@ -464,8 +464,8 @@ const logoSchema = z
 
 const seconds = z.number().min(0).max(MEDIA_LIMITS.videoMaxSec);
 
-/** Most areas of the source picture one video job may cover (Sprint 54). */
-export const VIDEO_COVERS_MAX = 4;
+/** Most areas of the source picture one video job may cover (Sprint 54; 12 since Sprint 111, was 4). */
+export const VIDEO_COVERS_MAX = 12;
 /** `erase` (Sprint 102): the text is taken out and the picture filled in from around it. */
 export const VIDEO_COVER_MODES = ['blur', 'color', 'erase'] as const;
 export const VIDEO_COVER_MODE_LABEL: Record<(typeof VIDEO_COVER_MODES)[number], string> = {
@@ -1111,6 +1111,11 @@ const withoutPieceColors = (covers: unknown) =>
       })
     : covers;
 
+/** Areas a worker from before Sprint 111 takes at most: it refuses a job with more. */
+const OLD_COVERS_MAX = 4;
+const oldCovers = (covers: unknown) =>
+  Array.isArray(covers) ? withoutPieceColors(covers.slice(0, OLD_COVERS_MAX)) : covers;
+
 /** The features a job needs from the worker that runs it. */
 export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
   if (!input || typeof input !== 'object') return [];
@@ -1204,8 +1209,8 @@ export function jobInputFor(
         if (!c || typeof c !== 'object') return c;
         const rest = { ...(c as Loose) };
         if (noCovers) delete rest.covers;
-        else if (noPieces) rest.covers = withoutPieces(rest.covers);
-        else if (noBands) rest.covers = withoutPieceColors(rest.covers);
+        else if (noPieces) rest.covers = withoutPieces(oldCovers(rest.covers));
+        else if (noBands) rest.covers = oldCovers(rest.covers);
         if (noSubtitles) delete rest.subtitleId;
         if (noCaptions) delete rest.caption;
         return rest;
@@ -1215,7 +1220,7 @@ export function jobInputFor(
   if (kind !== 'media.video') return input;
   const out = { ...(input as Loose) };
   if (!capabilities.includes('media.cover_pieces')) out.covers = withoutPieces(out.covers);
-  else if (!capabilities.includes('media.cover_bands')) out.covers = withoutPieceColors(out.covers);
+  if (!capabilities.includes('media.cover_bands')) out.covers = oldCovers(out.covers);
   if (!capabilities.includes('media.video.covers')) {
     delete out.covers;
     const style = out.subtitleStyle as Loose | undefined;

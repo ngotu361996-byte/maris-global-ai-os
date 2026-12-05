@@ -1501,7 +1501,7 @@ test('features: a job names what it needs, and an older worker gets no field it 
 test('text search: frames sized for the detector, found areas become covers, subtitles sit on them', async () => {
   const { textFrameSize, textFrameArgs, coverMidPct, subtitleFilter } = await import('./video');
   const { mediaAiArgs } = await import('./media-ai');
-  const { coversFromTextAreas, jobFeatures, workerJobInputSchemas } = await import(
+  const { VIDEO_COVERS_MAX, coversFromTextAreas, jobFeatures, workerJobInputSchemas } = await import(
     '@maris/contracts'
   );
   assert.deepEqual(textFrameSize({ width: 1080, height: 1920 }, 960), { width: 544, height: 960 });
@@ -1522,7 +1522,8 @@ test('text search: frames sized for the detector, found areas become covers, sub
   assert.throws(() => mediaAiArgs('find_text', 'x'));
   assert.throws(() => mediaAiArgs('find_text', 'x', undefined, { width: 5440, height: 960 }));
 
-  // Areas the search returns are kept inside the frame, blurred, four at most.
+  // Areas the search returns are kept inside the frame, blurred, `VIDEO_COVERS_MAX` at most (12
+  // since Sprint 111, was 4); one too narrow to cover is left out.
   const covers = coversFromTextAreas({
     frames: 24,
     areas: [
@@ -1534,7 +1535,9 @@ test('text search: frames sized for the detector, found areas become covers, sub
       { x: 70, y: 1, w: 10, h: 5, share: 0.5 },
     ],
   });
-  assert.equal(covers.length, 4);
+  assert.equal(covers.length, 5);
+  const many = Array.from({ length: VIDEO_COVERS_MAX + 2 }, (_, i) => ({ x: 1, y: i * 5, w: 10, h: 4, share: 1 }));
+  assert.equal(coversFromTextAreas({ frames: 24, areas: many }).length, VIDEO_COVERS_MAX);
   assert.deepEqual(covers[0], { x: 21.1, y: 78.2, w: 59.3, h: 8.6, mode: 'blur', color: '#000000' });
   assert.deepEqual(covers[1], { x: 90, y: 95, w: 10, h: 5, mode: 'blur', color: '#000000' });
 
@@ -4013,4 +4016,14 @@ test('a line of the script reads at one size on any band, inside the frame (Spri
   const top = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot: { mid: 1, midX: 50, w: 40, h: 2 }, caption: true }]);
   const y = Number(/\\pos\(540,(\d+)\)/.exec(top)![1]);
   assert.ok(y > 150, top);
+});
+
+test('a band never hides most of the picture (Sprint 111)', async () => {
+  const { mergeBands, BAND_MAX_H } = await import('./video');
+  const band = (y: number, h: number) => ({ x: 10, y, w: 80, h, mode: 'color' as const, color: '#000000' });
+  // Too tall to be over a line of text: left out.
+  assert.deepEqual(mergeBands([band(10, BAND_MAX_H + 5)]), []);
+  // Lines stacked down the frame are joined only up to the tallest band.
+  const stacked = mergeBands([band(10, 6), band(16, 6), band(22, 6), band(28, 6), band(34, 6)]);
+  assert.ok(stacked.length > 1 && stacked.every((b) => b.h <= BAND_MAX_H), JSON.stringify(stacked));
 });

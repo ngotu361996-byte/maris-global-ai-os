@@ -95,7 +95,7 @@ dùng AI Provider của doanh nghiệp, tính vào ngân sách AI). Trong **Xử
 trí; phụ đề tự khớp với đoạn video được cắt.
 
 **Che chữ cũ trên video** (trong Xử lý video): khi video gốc đã có sẵn chữ in trên hình (phụ đề tiếng nước ngoài, tên kênh), bấm
-**Chọn vùng che**, bấm **Xem video** để tua tới chỗ có chữ, rồi bấm **Vẽ vùng** và kéo chuột quanh chữ đó (tối đa 4 vùng); hoặc
+**Chọn vùng che**, bấm **Xem video** để tua tới chỗ có chữ, rồi bấm **Vẽ vùng** và kéo chuột quanh chữ đó (tối đa 12 vùng); hoặc
 bấm **Thêm dải phụ đề dưới**. Mỗi vùng chọn **Làm mờ** hoặc **Phủ màu**. Phụ đề mới được in lên trên vùng đã che, nên đặt phụ đề
 mới cùng vị trí với chữ cũ là gọn nhất.
 

@@ -286,6 +286,12 @@ nền (delogo, cả cách vá OpenCV thử thêm) để lại sọc rõ trên ch
 - `COVER_SURE_MIN` = 0.85: chữ đọc không chắc (chữ in trên sản phẩm, hộp; 0.77 ở video thử) không bị che.
 - Lời kịch bản (`caption`) in cùng một cỡ dễ đọc ở mọi đoạn (`CAPTION_SIZE` 0.85 cỡ chữ thường), giữa dải và trong khung
   hình; trước đó nó co theo dải mỏng của phụ đề cũ nhỏ nên không đọc được (video chủ dự án dựng 12-05).
+- Chữ hiện thoáng qua (Sprint 111, video thứ 2 của chủ dự án): một chỗ có logo rồi đến một tiêu đề nối tiếp bị bỏ vì sáng
+  quá lâu. Giờ mỗi chỗ được tách thành từng quãng chữ hiện (`brief_stretches`, tách khi chỗ sáng dời đi, tối đa 3 quãng, chỉ
+  tính phần ngoài chữ cố định) và hộp được nới 0.6 chiều cao dòng để đọc (tiêu đề mờ đọc 0.74 thành 0.97). Tối đa 12 vùng
+  chữ (`TEXT_AREAS_MAX`, `VIDEO_COVERS_MAX`, `COVER_REVIEW_LIMITS.areasMax`; trước là 4). Worker cũ nhận tối đa 4 vùng.
+- Dải che cao nhất `BAND_MAX_H` = 20% khung hình: dải cao hơn bị bỏ, và các dải không gộp quá mức đó (video thứ 3 của chủ dự
+  án có một dải che gần hết hình).
 - Web: cách che mặc định và khi áp dụng AI dựng video là **Dải màu giống nền**; bước 4 chỉ còn một câu và tình trạng từng
   video, phần chỉnh tay gấp trong "Chỉnh tay vùng che". Video tìm chữ bằng bản cũ được nhắc bấm "Tìm lại chữ cũ".
 

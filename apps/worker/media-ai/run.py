@@ -194,10 +194,14 @@ TEXT_READ_LETTERS = 2
 TEXT_READ_SURE = 0.5
 TEXT_MAX_SIDE = 960
 TEXT_MAX_FRAMES = 120
-TEXT_AREAS_MAX = 4
+# At most this many places of text (Sprint 111: 12, was 4; a product video had a logo, two titles and
+# three lines of features, and the fifth went uncovered).
+TEXT_AREAS_MAX = 12
 # Text seen in a few frames only (Sprint 101) is kept when it reads this well.
 TEXT_BRIEF_LETTERS = 3
 TEXT_BRIEF_SURE = 0.8
+# A place lit in more stretches of frames than this is the picture's own, not titles (Sprint 111).
+TEXT_BRIEF_STRETCHES = 3
 TEXT_CELL = 8
 # Where the text of an area is in each frame (Sprint 104), so it is erased just where and while
 # it shows: at most this many pieces an area; a box that moves less than this share of the frame's
@@ -489,6 +493,69 @@ def text_pieces(shots, area):
     return out
 
 
+def brief_stretches(shots, area, longest, free=None, most=TEXT_BRIEF_STRETCHES):
+    """The brief texts of a place (Sprint 111): each stretch of frames it is lit in, at most
+    `longest` frames long, as an area of its own boxed around what is lit then.
+
+    Two titles shown one after the other at about the same place (a logo, then a line) light it
+    longer than a brief text, and were dropped as the picture's own; a place lit in more than
+    `most` stretches is the picture's own (a reflection, a box turned about) and gives none.
+    Only what is lit where `free` is true counts (outside the boxes of the steady text).
+    """
+    count, h, w = shots.shape
+    x1, y1 = int(area["x"] / 100 * w), int(area["y"] / 100 * h)
+    x2 = int(np.ceil((area["x"] + area["w"]) / 100 * w))
+    y2 = int(np.ceil((area["y"] + area["h"]) / 100 * h))
+    seen = shots[:, y1:y2, x1:x2] & (True if free is None else free[y1:y2, x1:x2])
+    same = max(8.0, TEXT_PIECE_SAME * w)
+
+    def box(i):
+        rows, cols = np.nonzero(seen[i].any(axis=1))[0], np.nonzero(seen[i].any(axis=0))[0]
+        return (cols[0], rows[0], cols[-1], rows[-1])
+
+    runs = []
+    for i in range(count):
+        if seen[i].sum() < 8:
+            continue
+        b = box(i)
+        # A frame missed in between (the detector blinks) does not end a stretch; text in another
+        # place (a logo, then a line under it) does.
+        if runs and i - runs[-1][1] <= 2 and all(abs(p - q) <= same for p, q in zip(b, runs[-1][2])):
+            runs[-1][1] = i
+        else:
+            runs.append([i, i, b])
+    if not runs or len(runs) > most:
+        return []
+    out = []
+    for first, last, _ in runs:
+        if last - first + 1 > longest:
+            continue
+        # Boxed around all that is lit then, inside the place: a title just over a line of
+        # steady text is not cut where that line's box begins.
+        mask = shots[first : last + 1, y1:y2, x1:x2].any(axis=0)
+        rows, cols = np.nonzero(mask.any(axis=1))[0], np.nonzero(mask.any(axis=0))[0]
+        # The detector marks the core of the letters: grown by 0.6 of the line's height all round,
+        # the box holds them whole, and the reader reads them (a faint title read 0.74 in the
+        # core's box, 0.99 grown; Sprint 111).
+        g = int(round(0.6 * (rows[-1] + 1 - rows[0])))
+        bx1, by1 = max(0, x1 + cols[0] - g), max(0, y1 + rows[0] - g)
+        bx2, by2 = min(w, x1 + cols[-1] + 1 + g), min(h, y1 + rows[-1] + 1 + g)
+        x, y = round(bx1 / w * 100, 1), round(by1 / h * 100, 1)
+        out.append(
+            {
+                **area,
+                "x": x,
+                "y": y,
+                "w": round(bx2 / w * 100 - x, 1),
+                "h": round(by2 / h * 100 - y, 1),
+                "first": int(first),
+                "last": int(last),
+                "share": round((last - first + 1) / count, 3),
+            }
+        )
+    return out
+
+
 def find_text(raw, width, height, model=None, reader=None):
     """Where text is printed in the frames of a video: the same place in several frames.
 
@@ -525,15 +592,17 @@ def find_text(raw, width, height, model=None, reader=None):
     # above a subtitle line would otherwise join it into one tall box.
     steady = text_areas(heat, share - 1e-6, shots, TEXT_AREAS_MAX * 3)
     rest = heat.copy()
+    free = np.ones((height, width), dtype=bool)
     for a in steady:
         x1, y1 = int(a["x"] / 100 * width), int(a["y"] / 100 * height)
         x2 = int(np.ceil((a["x"] + a["w"]) / 100 * width))
         y2 = int(np.ceil((a["y"] + a["h"]) / 100 * height))
         rest[y1:y2, x1:x2] = 0
+        free[y1:y2, x1:x2] = False
     brief = text_areas(rest, 1 / count - 1e-6, shots, TEXT_AREAS_MAX * 3)
     # Brief means at one stretch of the video: a place lit here and there all along is the
     # picture's own (a reflection, a box turned about), not a title.
-    brief = [b for b in brief if b["last"] - b["first"] + 1 <= max(2, count / 7)]
+    brief = [s for b in brief for s in brief_stretches(shots, b, max(2, count / 7), free)]
     # A moving picture gives the detector false words in a few frames: brief text must read as
     # three letters at least, surely.
     read = TextReader(reader)

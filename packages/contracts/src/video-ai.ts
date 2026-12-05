@@ -165,8 +165,8 @@ export function visualVideoPrompt(note: string, times: readonly number[]): strin
  * the area and numbers it; the AI is shown that one sheet.
  */
 export const COVER_REVIEW_LIMITS = {
-  /** At most this many areas, as many as a video may be covered in. */
-  areasMax: 4,
+  /** At most this many areas, as many as a video may be covered in (`VIDEO_COVERS_MAX`). */
+  areasMax: 12,
   cols: 2,
   /** The longer side of one frame on the sheet. */
   cellSide: 512,
