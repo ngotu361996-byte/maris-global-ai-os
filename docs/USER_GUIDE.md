@@ -176,6 +176,10 @@ và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả c�
 có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
 video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
 
+**Giao diện gọn** (Sprint 118): ở **Kho nội dung gốc**, bấm **+ Thêm nội dung gốc** để tải tệp. Bấm vào một tệp, dưới khung xem
+trước có hàng nút công cụ (với video: **Phụ đề**, **Xử lý video**, **Thông tin, quyền sử dụng**); bấm nút nào thì công cụ đó mở ra.
+Ở **Kho thành phẩm**, video hay ảnh của phiên bản hiện tại hiện ngay khi mở; phiên bản cũ xem bằng **Xem N phiên bản cũ**.
+
 **Giọng đọc ElevenLabs** (Sprint 117): có thêm hai giọng **ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)** và **ElevenLabs-nam
 (thanh niên, tự tin)** ở mọi ô chọn giọng (đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động). Cần một tài khoản
 ElevenLabs: vào elevenlabs.io, mục **API Keys**, tạo key rồi vào **Secret Vault** của MARIS thêm secret tên `elevenlabs.api_key`

@@ -75,6 +75,12 @@ function Version({ itemId, v, current }: { itemId: string; v: VersionResponse; c
     },
     [url],
   );
+  // The current version shows its picture or video at once (Sprint 118): the finished file is what
+  // is looked at most.
+  useEffect(() => {
+    if (current && media) void show();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each version shown
+  }, [itemId, v.version, current]);
   return (
     <li className={`rounded-md border p-3 ${current ? 'border-accent' : 'border-line'}`}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -168,6 +174,13 @@ function ItemsPage() {
   const [busy, setBusy] = useState(false);
   /** The form to add an item is folded away until asked for, so the list comes first. */
   const [adding, setAdding] = useState(!!from);
+  // Older versions and a new version of a file are opened when asked for (Sprint 118).
+  const [oldOpen, setOldOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  useEffect(() => {
+    setOldOpen(false);
+    setNewOpen(false);
+  }, [selected]);
   const [sourceQ, setSourceQ] = useState('');
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Lỗi không xác định');
 
@@ -490,6 +503,36 @@ function ItemsPage() {
               </button>
             )}
           </div>
+          <div className="mb-1 flex items-center gap-3 text-xs text-muted">
+            <span>{oldOpen ? 'Lịch sử phiên bản' : 'Phiên bản hiện tại'}</span>
+            {detail.versions.length > 1 && (
+              <button
+                type="button"
+                className="text-accent underline"
+                onClick={() => setOldOpen(!oldOpen)}
+              >
+                {oldOpen
+                  ? 'Chỉ xem bản hiện tại'
+                  : `Xem ${detail.versions.length - 1} phiên bản cũ`}
+              </button>
+            )}
+          </div>
+          {detail.versions.length === 0 ? (
+            <p className="text-sm text-muted">Chưa có phiên bản nào.</p>
+          ) : (
+            <ul className="mb-4 space-y-2">
+              {detail.versions
+                .filter((v) => oldOpen || v.version === detail.currentVersion)
+                .map((v) => (
+                  <Version
+                    key={v.id}
+                    itemId={detail.id}
+                    v={v}
+                    current={v.version === detail.currentVersion}
+                  />
+                ))}
+            </ul>
+          )}
           {detail.approvalBlockers.length > 0 && detail.status !== 'draft' && (
             <Notice kind="error">Chưa duyệt được: {detail.approvalBlockers.join('; ')}.</Notice>
           )}
@@ -563,56 +606,52 @@ function ItemsPage() {
             </p>
           )}
 
-          {detail.status !== 'published' && detail.status !== 'archived' && (
-            <form
-              onSubmit={newVersion}
-              className="mb-4 grid gap-2 rounded-md border border-line p-3"
-              autoComplete="off"
-            >
-              <div className="text-sm font-medium">Phiên bản mới</div>
-              <textarea
-                name="body"
-                rows={4}
-                maxLength={200000}
-                defaultValue={detail.versions[0]?.body ?? ''}
-                key={`${detail.id}-${detail.currentVersion}`}
-                className={inputCls}
-              />
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="text-muted">hoặc tệp:</span>
-                <input
-                  name="file"
-                  type="file"
-                  accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.pdf,.docx"
-                />
-                <input
-                  name="note"
-                  maxLength={1000}
-                  placeholder="Ghi chú thay đổi"
-                  className={`${inputCls} max-w-xs`}
-                />
-                <button disabled={busy} className={btnCls}>
-                  {busy ? 'Đang lưu…' : 'Lưu phiên bản'}
+          {detail.status !== 'published' &&
+            detail.status !== 'archived' &&
+            !TEXT_ITEM_KINDS.has(detail.kind) &&
+            !newOpen && (
+              <div className="mb-4">
+                <button type="button" className={btnGhostCls} onClick={() => setNewOpen(true)}>
+                  + Tải lên phiên bản mới
                 </button>
               </div>
-            </form>
-          )}
-
-          <div className="mb-1 text-xs text-muted">Lịch sử phiên bản</div>
-          {detail.versions.length === 0 ? (
-            <p className="text-sm text-muted">Chưa có phiên bản nào.</p>
-          ) : (
-            <ul className="space-y-2">
-              {detail.versions.map((v) => (
-                <Version
-                  key={v.id}
-                  itemId={detail.id}
-                  v={v}
-                  current={v.version === detail.currentVersion}
+            )}
+          {detail.status !== 'published' &&
+            detail.status !== 'archived' &&
+            (TEXT_ITEM_KINDS.has(detail.kind) || newOpen) && (
+              <form
+                onSubmit={newVersion}
+                className="mb-4 grid gap-2 rounded-md border border-line p-3"
+                autoComplete="off"
+              >
+                <div className="text-sm font-medium">Phiên bản mới</div>
+                <textarea
+                  name="body"
+                  rows={4}
+                  maxLength={200000}
+                  defaultValue={detail.versions[0]?.body ?? ''}
+                  key={`${detail.id}-${detail.currentVersion}`}
+                  className={inputCls}
                 />
-              ))}
-            </ul>
-          )}
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="text-muted">hoặc tệp:</span>
+                  <input
+                    name="file"
+                    type="file"
+                    accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.pdf,.docx"
+                  />
+                  <input
+                    name="note"
+                    maxLength={1000}
+                    placeholder="Ghi chú thay đổi"
+                    className={`${inputCls} max-w-xs`}
+                  />
+                  <button disabled={busy} className={btnCls}>
+                    {busy ? 'Đang lưu…' : 'Lưu phiên bản'}
+                  </button>
+                </div>
+              </form>
+            )}
         </Panel>
       )}
 
@@ -765,3 +804,6 @@ export default function ContentItemsPage() {
     </Suspense>
   );
 }
+
+/** Items whose versions are written rather than uploaded: the form for a new one stays open. */
+const TEXT_ITEM_KINDS = new Set(['text', 'ad', 'other']);
