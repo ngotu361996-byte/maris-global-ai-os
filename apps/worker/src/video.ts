@@ -1691,6 +1691,17 @@ export interface PartSpot {
   from: number;
   to: number;
   spot: CoverSpot | null;
+  /**
+   * Each band over a line of old text in the part, where it lands in the result and when it shows
+   * (Sprint 112): a line of the script sits on the band of the moment, not on the widest one.
+   */
+  bands?: TimedSpot[];
+}
+/** A band's place in the result's frame and when it shows there, in seconds of the result. */
+export interface TimedSpot {
+  from: number;
+  to: number;
+  spot: CoverSpot;
 }
 /** A colour #rrggbb as ASS writes it: opaque, blue first. */
 export const assColour = (hex: string) =>
@@ -1704,6 +1715,8 @@ export interface PlacedCue {
   spot: CoverSpot | null;
   /** A line of the script (Sprint 111): printed at a size that reads, not shrunk to the band. */
   caption?: boolean;
+  /** For a line of the script, the bands of the part at their times (Sprint 112). */
+  bands?: TimedSpot[];
 }
 
 /**
@@ -1735,7 +1748,7 @@ export function assembleCues(
           to,
           text: c.text,
           spot: shown!.spot,
-          ...(c.caption ? { caption: true } : {}),
+          ...(c.caption ? { caption: true, ...(shown!.bands ? { bands: shown!.bands } : {}) } : {}),
         });
     }
     start = start + p.length - T;
@@ -1922,11 +1935,27 @@ export function assembleSpots(
             height,
           )
         : null;
+    const bands: TimedSpot[] = [];
+    if (p.width && p.height)
+      for (const b of shownBands) {
+        if (b.mode !== 'color') continue;
+        const at = coverSpot(
+          { covers: [b], fit },
+          'story',
+          { width: p.width, height: p.height },
+          width,
+          height,
+        );
+        const bf = r3(Math.max(from, from + (b.fromSec ?? 0) - p.start));
+        const bt = r3(Math.min(to, from + (b.toSec ?? Infinity) - p.start));
+        if (at && bt - bf > 0.05) bands.push({ from: bf, to: bt, spot: { ...at, color: b.color } });
+      }
     // A band's colour goes with its spot (Sprint 111): a line of the script sits on a box of it.
     return {
       from,
       to,
       spot: spot && band?.mode === 'color' ? { ...spot, color: band.color } : spot,
+      ...(bands.length ? { bands } : {}),
     };
   });
 }
@@ -2087,8 +2116,13 @@ export function phraseRows(words: readonly string[], room: number): string[] {
 /** Rows of a line of the script shown at once (Sprint 112): a few words, read at a glance. */
 export const CAPTION_ROWS_MAX = 2;
 /** Margin of a caption's box around its words, against the letter size: sides, top and bottom. */
-const CAPTION_PAD_X = 0.4;
-const CAPTION_PAD_Y = 0.15;
+const CAPTION_PAD_X = 0.3;
+const CAPTION_PAD_Y = 0.08;
+/**
+ * How far the letters of a line of the script may shrink to stay inside the band over short old
+ * text (Sprint 112, asked by the owner: the band as close to the old text as it can be).
+ */
+export const CAPTION_SHRINK_MIN = 0.7;
 
 /** A few words of a line of the script, when they show, and the box they sit in (if any). */
 export interface CaptionPiece {
@@ -2138,65 +2172,87 @@ export function captionPieces(
     else runs.push({ text, parts: [c] });
   }
   const want = Math.max(BAND_TEXT_MIN, Math.round(size * CAPTION_SIZE));
+  const least = Math.max(BAND_TEXT_MIN, Math.round(want * CAPTION_SHRINK_MIN));
   const edge = Math.round(height * 0.045);
+  const px = (s: CoverSpot) => ({ w: (s.w / 100) * width, h: (s.h / 100) * height });
   const out: CaptionPiece[] = [];
   for (const run of runs) {
-    // As many rows as the thinnest band of the run holds, one at least.
-    const held = run.parts
-      .filter((p) => p.spot)
-      .map((p) =>
-        Math.floor(((p.spot!.h / 100) * height - 2 * CAPTION_PAD_Y * want) / (1.2 * want)),
-      );
-    const rowsAt = Math.max(
-      1,
-      Math.min(CAPTION_ROWS_MAX, ...(held.length ? held : [CAPTION_ROWS_MAX])),
-    );
-    const words = run.text.split(' ');
-    const room = (width * BAND_FILL_W) / (want * BOLD_WIDER);
-    const rows = phraseRows(words, room);
-    const groups: string[][] = [];
-    for (let i = 0; i < rows.length; i += rowsAt) groups.push(rows.slice(i, i + rowsAt));
-    const sized = groups.map((g) => {
-      const widest = Math.max(0.5, ...g.map(lineWidth));
-      const fs = Math.max(
-        BAND_TEXT_MIN,
-        Math.round(Math.min(want, (width * BAND_FILL_W) / (widest * BOLD_WIDER))),
-      );
-      return {
-        rows: g,
-        fs,
-        w: widest * fs * BOLD_WIDER,
-        h: g.length * fs * 1.2,
-        chars: g.join(' ').length,
-      };
-    });
-    // One box for the whole run: wide and tall enough for its largest piece.
-    const textW = Math.max(...sized.map((g) => g.w));
-    const textH = Math.max(...sized.map((g) => g.h));
     const from = run.parts[0]!.from;
     const to = run.parts[run.parts.length - 1]!.to;
-    const chars = sized.reduce((n, g) => n + g.chars, 0);
+    // The bands of the run at their times; a part without lines has its one area.
+    const bands: TimedSpot[] = run.parts.flatMap((p) =>
+      p.bands?.length ? p.bands : p.spot ? [{ from: p.from, to: p.to, spot: p.spot }] : [],
+    );
+    // How wide and tall the old text usually is over the run, by the time each band shows.
+    const shown = bands.reduce((n, b) => n + (b.to - b.from), 0);
+    const usualW = shown
+      ? bands.reduce((n, b) => n + px(b.spot).w * (b.to - b.from), 0) / shown
+      : width * BAND_FILL_W;
+    const thinnest = bands.length ? Math.min(...bands.map((b) => px(b.spot).h)) : Infinity;
+    // As many rows as the thinnest band holds at the usual size, one at least: one row of large
+    // letters reads better than two of small ones.
+    const rowsAt = Math.max(
+      1,
+      Math.min(
+        CAPTION_ROWS_MAX,
+        Math.floor((thinnest - 2 * CAPTION_PAD_Y * want) / (1.15 * want)),
+      ),
+    );
+    // Phrases no wider than the old text at the smallest size that reads, so a box rarely needs
+    // to be wider than its band; never narrower than half the frame, so phrases are not cut up.
+    const roomPx = Math.min(width * BAND_FILL_W, Math.max(width * 0.5, usualW * 0.96));
+    const rows = phraseRows(run.text.split(' '), roomPx / (least * BOLD_WIDER));
+    const groups: string[][] = [];
+    for (let i = 0; i < rows.length; i += rowsAt) groups.push(rows.slice(i, i + rowsAt));
+    const chars = groups.reduce((n, g) => n + g.join(' ').length, 0);
     let at = from;
-    sized.forEach((g, gi) => {
-      const end = gi === sized.length - 1 ? to : at + ((to - from) * g.chars) / chars;
-      for (const p of run.parts) {
-        const a = Math.max(at, p.from);
-        const b = Math.min(end, p.to);
-        if (b - a < 0.05) continue;
+    groups.forEach((g, gi) => {
+      const end = gi === groups.length - 1 ? to : at + ((to - from) * g.join(' ').length) / chars;
+      const widest = Math.max(0.5, ...g.map(lineWidth));
+      // Cut the phrase's time where the band under it changes (or the part ends).
+      const cuts = new Set([at, end]);
+      for (const p of run.parts) for (const t of [p.from, p.to]) if (t > at && t < end) cuts.add(t);
+      for (const b of bands) for (const t of [b.from, b.to]) if (t > at && t < end) cuts.add(t);
+      const times = [...cuts].sort((x, y) => x - y);
+      for (let k = 0; k + 1 < times.length; k++) {
+        const a = times[k]!;
+        const z = times[k + 1]!;
+        if (z - a < 0.05) continue;
+        const mid = (a + z) / 2;
+        const part = run.parts.find((p) => mid >= p.from && mid <= p.to);
+        if (!part) continue;
+        // The band of this moment: of those showing, the widest (the line being hidden).
+        const now = bands.filter((b) => mid >= b.from && mid <= b.to);
+        const band = now.length
+          ? now.reduce((x, y) => (y.spot.w > x.spot.w ? y : x)).spot
+          : part.bands?.length
+            ? null
+            : part.spot;
+        // Letters as large as fit the band, down to the size that still reads.
+        const bw = band ? px(band).w : width * BAND_FILL_W;
+        const bh = band ? px(band).h : Infinity;
+        const fs = Math.max(
+          least,
+          Math.round(
+            Math.min(
+              want,
+              Math.max(bw - 2 * CAPTION_PAD_X * least, width * 0.2) / (widest * BOLD_WIDER),
+              (bh - 2 * CAPTION_PAD_Y * least) / (g.length * 1.15),
+            ),
+          ),
+        );
         let box: CaptionPiece['box'] = null;
-        if (p.spot) {
+        if (band) {
+          // The band itself, grown only where the words need more room.
           const w = Math.min(
             width,
-            Math.max((p.spot.w / 100) * width, textW + 2 * CAPTION_PAD_X * want),
+            Math.max(bw, widest * fs * BOLD_WIDER + 2 * CAPTION_PAD_X * fs),
           );
-          const h = Math.min(
-            height,
-            Math.max((p.spot.h / 100) * height, textH + 2 * CAPTION_PAD_Y * want),
-          );
-          const cx = Math.min(width - w / 2, Math.max(w / 2, (p.spot.midX / 100) * width));
+          const h = Math.min(height, Math.max(bh, g.length * fs * 1.15 + 2 * CAPTION_PAD_Y * fs));
+          const cx = Math.min(width - w / 2, Math.max(w / 2, (band.midX / 100) * width));
           const cy = Math.min(
             height - edge - h / 2,
-            Math.max(edge + h / 2, (p.spot.mid / 100) * height),
+            Math.max(edge + h / 2, (band.mid / 100) * height),
           );
           box = {
             x: Math.round(cx - w / 2),
@@ -2205,14 +2261,14 @@ export function captionPieces(
             h: Math.round(h),
             cx: Math.round(cx),
             cy: Math.round(cy),
-            ...(p.spot.color ? { color: p.spot.color } : {}),
+            ...(band.color ? { color: band.color } : {}),
           };
         }
         out.push({
           from: Math.round(a * 1000) / 1000,
-          to: Math.round(b * 1000) / 1000,
-          rows: g.rows,
-          fs: g.fs,
+          to: Math.round(z * 1000) / 1000,
+          rows: g,
+          fs: box ? fs : want,
           box,
         });
       }
