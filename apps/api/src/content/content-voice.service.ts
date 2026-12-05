@@ -24,6 +24,10 @@ import {
   storyboardLineHint,
   STORYBOARD_VOICE_STYLE,
   storyboardVoiceSchema,
+  storyboardReadSchema,
+  storyboardSlots,
+  type StoryboardReadInput,
+  type StoryboardReadResponse,
   type StoryboardVoiceInput,
   type StoryboardVoiceResponse,
   type DubResponse,
@@ -432,6 +436,54 @@ export class ContentVoiceService {
     return { ...made, clips: done!.clips, times: done!.times, totalSec: done!.totalSec };
   }
 
+  /**
+   * AI dựng video, step 2 of the owner's order (Sprint 112): the script read with one voice, line
+   * after line, before any scene is picked. Each line then owns a stretch of the video as long as
+   * it takes to say (`storyboardSlots`), so the voice is placed now and the scenes picked later are
+   * cut to fill those stretches.
+   */
+  async storyboardRead(ctx: Ctx, raw: StoryboardReadInput): Promise<StoryboardReadResponse> {
+    const body = storyboardReadSchema.parse(raw);
+    const cues = body.lines.map((l) => ({ start: 0, end: 0, text: l.replace(/\s+/g, ' ').trim() }));
+    const chars = cues.reduce((n, c) => n + c.text.length, 0);
+    const plan = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
+      return { cues, chars, provider, apiKey, voice };
+    });
+    let placed: (ReturnType<typeof storyboardSlots> & { seconds: number[] }) | null = null;
+    const metadata: Record<string, unknown> = { language: body.language };
+    const language = SUBTITLE_LANGUAGE_LABEL[body.language];
+    const made = await this.read(ctx, plan, {
+      language: body.language,
+      style:
+        body.style ??
+        (body.language === 'vi' || body.language === 'en'
+          ? STORYBOARD_VOICE_STYLE[body.language]
+          : null),
+      lineHint: (i) =>
+        storyboardLineHint(
+          cues.map((c) => c.text),
+          i,
+          body.language === 'vi' ? 'vi' : 'en',
+        ),
+      tags: ['storyboard-voice'],
+      sourceAssetIds: [],
+      action: 'content.storyboard_voice.created',
+      title: (voice) => body.title ?? `Lời đọc AI dựng video · ${language} (${voice})`,
+      note: (label, model) => `Lời đọc AI ${label} theo kịch bản ${cues.length} câu (${model})`,
+      metadata,
+      place: (seconds) => {
+        placed = { ...storyboardSlots(seconds), seconds: [...seconds] };
+        metadata.totalSec = placed.totalSec;
+        return placed.times.map((t) => t.start);
+      },
+    });
+    const done = placed as (ReturnType<typeof storyboardSlots> & { seconds: number[] }) | null;
+    return { ...made, ...done! };
+  }
+
   /** The voice "auto" gives next: the voices take turns over the tenant's voice tracks. */
   private async nextVoice(tx: Tx, ctx: Ctx): Promise<Voice> {
     const [{ n }] = (await tx
@@ -556,7 +608,11 @@ export class ContentVoiceService {
           (plan.provider ? VOICEOVER_LIMITS.usdPerMillionChars : AZURE_SPEECH.usdPerMillionChars),
       ) / 1_000_000;
     const starts = job.place
-      ? job.place(clips.map((pcm) => trimSilence(pcm, DUB_LIMITS.sampleRate).length / DUB_LIMITS.sampleRate))
+      ? job.place(
+          clips.map(
+            (pcm) => trimSilence(pcm, DUB_LIMITS.sampleRate).length / DUB_LIMITS.sampleRate,
+          ),
+        )
       : cues.map((c) => c.start);
     const track = layDub(
       cues.map((_, i) => ({ start: starts[i]!, next: starts[i + 1] ?? null, pcm: clips[i]! })),

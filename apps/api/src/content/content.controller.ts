@@ -118,6 +118,13 @@ import {
   assemblyScriptSchema,
   storyboardSchema,
   storyboardVoiceSchema,
+  storyboardReadSchema,
+  storyboardScenesSchema,
+  type StoryboardReadInput,
+  type StoryboardReadResponse,
+  type StoryboardScenesInput,
+  type StoryboardScenesResponse,
+  type StoryboardScriptResponse,
   type StoryboardInput,
   type StoryboardResponse,
   type StoryboardVoiceInput,
@@ -957,7 +964,13 @@ export class ContentController {
     const p = await this.plans.previewFile(ctxOf(user, tenant, req), id);
     sendFile(
       res,
-      { stream: Readable.from(p.data), size: p.data.length, name: 'preview', mime: p.mime, inlineOk: p.mime.startsWith('image/') },
+      {
+        stream: Readable.from(p.data),
+        size: p.data.length,
+        name: 'preview',
+        mime: p.mime,
+        inlineOk: p.mime.startsWith('image/'),
+      },
       true,
     );
   }
@@ -1077,6 +1090,48 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<StoryboardVoiceResponse> {
     return this.voice.storyboardVoice(ctxOf(user, tenant, req), body);
+  }
+
+  /** AI dựng video in the owner's order (Sprint 112), step 1: the script alone. */
+  @Post('assemble/storyboard/script')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-storyboard', limit: 20, windowSec: 60, by: 'ip' })
+  storyboardScript(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(storyboardSchema)) body: StoryboardInput,
+    @Req() req: Request,
+  ): Promise<StoryboardScriptResponse> {
+    return this.scenes.storyboardScript(ctxOf(user, tenant, req), body);
+  }
+
+  /** Step 2: the script read aloud, each line owning the time it takes. */
+  @Post('assemble/storyboard/read')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-dub', limit: 20, windowSec: 60, by: 'ip' })
+  storyboardRead(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(storyboardReadSchema)) body: StoryboardReadInput,
+    @Req() req: Request,
+  ): Promise<StoryboardReadResponse> {
+    return this.voice.storyboardRead(ctxOf(user, tenant, req), body);
+  }
+
+  /** Step 4, once the videos are split and searched: the scenes of each line read. */
+  @Post('assemble/storyboard/scenes')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-storyboard', limit: 20, windowSec: 60, by: 'ip' })
+  storyboardScenes(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(storyboardScenesSchema)) body: StoryboardScenesInput,
+    @Req() req: Request,
+  ): Promise<StoryboardScenesResponse> {
+    return this.scenes.storyboardScenes(ctxOf(user, tenant, req), body);
   }
 
   /** An AI writes one line to read for each part of an assembly, sized to it (Sprint 109). */
@@ -1289,7 +1344,17 @@ export class ContentController {
   ): Promise<void> {
     const f = await this.subtitles.file(ctxOf(user, tenant, req), id, q.format);
     const data = Buffer.from(f.body, 'utf8');
-    sendFile(res, { stream: Readable.from(data), size: data.length, name: f.name, mime: f.mime, inlineOk: false }, false);
+    sendFile(
+      res,
+      {
+        stream: Readable.from(data),
+        size: data.length,
+        name: f.name,
+        mime: f.mime,
+        inlineOk: false,
+      },
+      false,
+    );
   }
 
   @Post('subtitles/:id/retry')
@@ -1342,7 +1407,6 @@ export class ContentController {
     return this.subtitles.remove(ctxOf(user, tenant, req), id);
   }
 }
-
 
 const outputQuery = z.object({
   preset: z.enum([...IMAGE_PRESETS, VIDEO_COVER, VIDEO_SCENES, VIDEO_ASSEMBLED]),

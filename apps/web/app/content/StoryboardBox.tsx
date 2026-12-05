@@ -10,8 +10,14 @@ import {
   TEXT_LEVEL_LABEL,
   VOICE_INFO,
   VOICE_STYLE_PRESETS,
-  type StoryboardResponse,
+  storyboardCuts,
+  storyboardShort,
+  sceneTextLevel,
+  type StoryboardReadResponse,
+  type StoryboardScenesResponse,
+  type StoryboardScriptResponse,
   type StoryboardVoiceResponse,
+  type TextLevel,
   type SubtitleLanguage,
   type TextSearchesResponse,
   type VideoAnalysesResponse,
@@ -21,28 +27,37 @@ import { api } from '@/lib/api';
 import { clock } from './ScenePicker';
 import { shortTitle } from './AssembleSubtitles';
 
-/** Where one video stands before AI can write from it. */
+/** Where one video stands before its scenes can be picked. */
 interface Prep {
   scenes: 'none' | 'moving' | 'done' | 'failed';
   notes: 'none' | 'moving' | 'done' | 'failed';
   text: 'none' | 'moving' | 'done' | 'failed';
   error: string | null;
+  /** Its scenes by how much old text they show, once split and searched. */
+  levels?: Record<TextLevel, number>;
+  /** What the search read in the places it will cover (old subtitles, a logo, a title). */
+  found?: string[];
 }
 const MOVING = ['queued', 'running'];
 const LENGTHS = [15, 30, 45, 60] as const;
 const LEVEL_CLS = { clean: 'text-green-500', easy: 'text-accent', hard: 'text-danger' } as const;
 
 /**
- * AI dựng video (Sprint 110), script first: the videos ticked (e.g. those of a folder) are made
- * ready (split into scenes, scenes described, old text searched), AI writes the lines and picks the
- * scenes of each, the person checks the table, and the lines are read aloud with the scenes cut to
- * the time each takes. The result fills the assembly form below, to check and make.
+ * AI dựng video in the owner's order (Sprint 112), one numbered step each: the script is written
+ * (by AI or by hand) and read aloud first; the videos ticked are then split into scenes, the scenes
+ * described and searched for old text and logos; AI then picks the scenes of each line, the
+ * cleanest first, cut to the time the line was read. The result fills the assembly form below.
  */
 export function StoryboardBox({
   videos,
   onApply,
   onReload,
+  Step,
+  first,
 }: {
+  /** How a numbered step of the form is drawn, and the number of the first one here. */
+  Step: (p: { n: number; title: string; children: React.ReactNode }) => React.ReactNode;
+  first: number;
   /** The videos to work from, each once. */
   videos: { id: string; title: string }[];
   onApply: (made: StoryboardVoiceResponse) => void;
@@ -56,8 +71,10 @@ export function StoryboardBox({
   const [style, setStyle] = useState('');
   const [preps, setPreps] = useState<Record<string, Prep>>({});
   const [preparing, setPreparing] = useState(false);
-  const [board, setBoard] = useState<StoryboardResponse | null>(null);
-  const [busy, setBusy] = useState<'write' | 'read' | null>(null);
+  const [script, setScript] = useState<string[]>([]);
+  const [said, setSaid] = useState<{ res: StoryboardReadResponse; lines: string[] } | null>(null);
+  const [board, setBoard] = useState<StoryboardScenesResponse | null>(null);
+  const [busy, setBusy] = useState<'write' | 'read' | 'pick' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   /** Videos whose scenes were sent to be described here, so each is sent once. */
@@ -128,6 +145,12 @@ export function StoryboardBox({
             : t.status === 'completed'
               ? 'done'
               : 'failed';
+        if (p.scenes === 'done' && a?.scenes && p.text === 'done' && t?.spans) {
+          const levels: Record<TextLevel, number> = { clean: 0, easy: 0, hard: 0 };
+          for (const sc of a.scenes) levels[sceneTextLevel(sc, t.spans)]++;
+          p.levels = levels;
+          p.found = (t.texts ?? []).filter(Boolean);
+        }
       } catch (e) {
         p.error = e instanceof Error ? e.message : 'Lỗi';
       }
@@ -179,17 +202,20 @@ export function StoryboardBox({
     (v) => preps[v.id]?.scenes === 'done' && preps[v.id]?.notes === 'done',
   );
 
+  const lines = script.map((l) => l.replace(/\s+/g, ' ').trim());
+  const fresh = !!said && said.lines.join('\n') === lines.join('\n');
+
   const write = async () => {
     setBusy('write');
     setProblem(null);
     setMade(null);
     try {
-      setBoard(
-        await api<StoryboardResponse>('/content/assemble/storyboard', {
-          method: 'POST',
-          body: JSON.stringify({ assetIds: videos.map((v) => v.id), goal, targetSec, language }),
-        }),
-      );
+      const r = await api<StoryboardScriptResponse>('/content/assemble/storyboard/script', {
+        method: 'POST',
+        body: JSON.stringify({ assetIds: videos.map((v) => v.id), goal, targetSec, language }),
+      });
+      setScript(r.lines);
+      setBoard(null);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'AI chưa viết được kịch bản');
     } finally {
@@ -197,46 +223,91 @@ export function StoryboardBox({
     }
   };
 
-  const picks = board ? board.lines.reduce((n, l) => n + l.scenes.length, 0) : 0;
-  const setLine = (i: number, change: Partial<StoryboardResponse['lines'][number]>) =>
-    setBoard(
-      (b) => b && { ...b, lines: b.lines.map((l, k) => (k === i ? { ...l, ...change } : l)) },
-    );
-
   const read = async () => {
-    if (!board) return;
-    const lines = board.lines.filter((l) => l.text.trim() && l.scenes.length);
-    if (lines.length === 0) return setProblem('Chưa có câu nào kèm cảnh.');
+    const kept = lines.filter(Boolean);
+    if (kept.length === 0) return setProblem('Kịch bản chưa có câu nào.');
     setBusy('read');
     setProblem(null);
+    setMade(null);
     try {
-      const r = await api<StoryboardVoiceResponse>('/content/assemble/storyboard/voice', {
+      const res = await api<StoryboardReadResponse>('/content/assemble/storyboard/read', {
         method: 'POST',
         body: JSON.stringify({
-          lines: lines.map((l) => ({
-            text: l.text.trim(),
-            scenes: l.scenes.map((ref) => {
-              const sc = board.scenes[ref]!;
-              return { assetId: sc.assetId, startSec: sc.start, endSec: sc.end };
-            }),
-          })),
+          lines: kept,
           language,
           voice,
           style: fixedStyle ? null : style || null,
         }),
       });
-      setMade(
-        `Đã đọc ${r.lines} câu, video dài khoảng ${Math.round(r.totalSec)} giây với ${r.clips.length} đoạn. Các đoạn, lời in trên đoạn và giọng đọc đã được điền vào khung dựng bên dưới: xem lại rồi bấm “Dựng video”.` +
-          (r.late
-            ? ` ${r.late} câu bị trễ vì cảnh ngắn hơn lời: nên rút gọn câu đó hoặc thêm cảnh.`
-            : ''),
-      );
-      onApply(r);
+      setScript(kept);
+      setSaid({ res, lines: kept });
+      setBoard(null);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Chưa đọc được lời');
     } finally {
       setBusy(null);
     }
+  };
+
+  const pick = async () => {
+    if (!said) return;
+    setBusy('pick');
+    setProblem(null);
+    setMade(null);
+    try {
+      setBoard(
+        await api<StoryboardScenesResponse>('/content/assemble/storyboard/scenes', {
+          method: 'POST',
+          body: JSON.stringify({
+            assetIds: videos.map((v) => v.id),
+            lines: said.lines.map((text, i) => {
+              const s = said.res.slots[i]!;
+              return { text, seconds: Math.max(0.1, Math.round((s.end - s.start) * 100) / 100) };
+            }),
+            language,
+          }),
+        }),
+      );
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'AI chưa chọn được cảnh');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const picks = board ? board.lines.reduce((n, l) => n + l.scenes.length, 0) : 0;
+  const setLine = (i: number, scenes: number[]) =>
+    setBoard((b) => b && { ...b, lines: b.lines.map((l, k) => (k === i ? { ...l, scenes } : l)) });
+  const cut =
+    board && said
+      ? storyboardCuts(
+          board.lines.map((l) => ({
+            text: l.text,
+            scenes: l.scenes.map((ref) => {
+              const sc = board.scenes[ref]!;
+              return { assetId: sc.assetId, startSec: sc.start, endSec: sc.end };
+            }),
+          })),
+          said.res.seconds,
+          board.durations,
+        )
+      : null;
+  const short = cut && said ? storyboardShort(cut.clips, said.res.slots) : [];
+  const empty = board ? board.lines.findIndex((l) => l.scenes.length === 0) : -1;
+  const lacking = short.findIndex((n) => n > 0);
+
+  const apply = () => {
+    if (!said || !cut) return;
+    const r: StoryboardVoiceResponse = {
+      ...said.res,
+      clips: cut.clips,
+      times: said.res.times,
+      totalSec: said.res.totalSec,
+    };
+    setMade(
+      `Đã điền ${cut.clips.length} đoạn, video dài khoảng ${Math.round(said.res.totalSec)} giây. Các đoạn, lời in trên đoạn và giọng đọc đã nằm trong khung dựng bên dưới: chọn nhạc ở bước tiếp theo rồi bấm “Dựng video”.`,
+    );
+    onApply(r);
   };
 
   const STEP: Record<Prep['scenes'], string> = {
@@ -245,21 +316,187 @@ export function StoryboardBox({
     done: 'xong',
     failed: 'lỗi',
   };
+  const none = videos.length === 0 && (
+    <p className="text-xs text-amber-700">Tích các video của sản phẩm ở bước 1 trước.</p>
+  );
+  const notes = (
+    <>
+      {made && <p className="text-xs text-green-500">{made}</p>}
+      {problem && <p className="text-xs text-danger">{problem}</p>}
+    </>
+  );
 
   return (
-    <div className="grid gap-3">
-      <div>
+    <>
+      <Step n={first} title="Kịch bản lời đọc">
         <p className="text-xs text-muted">
-          AI viết kịch bản lời đọc, chọn cho mỗi câu những cảnh hợp nhất từ các video đã tích ở bước
-          1, đọc từng câu rồi cắt cảnh đúng bằng thời gian đọc, nên lời và hình luôn khớp. Lời đọc
-          cũng được in lên video thay cho phụ đề. Làm lần lượt a, b, c bên dưới; xong thì mọi thứ
-          được điền vào các bước 3 đến 8 để anh/chị xem lại trước khi dựng.
+          AI viết lời đọc trước, từ mục tiêu và nội dung các video đã tích. Anh/chị sửa từng câu,
+          thêm hay bỏ câu tùy ý. Mỗi câu nên nói về một điều nhìn thấy được, để sau này chọn cảnh
+          khớp với lời.
         </p>
-      </div>
-      {videos.length === 0 ? (
-        <p className="text-xs text-amber-700">Tích các video của sản phẩm ở bước 1 trước.</p>
-      ) : (
-        <>
+        {none || (
+          <>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                className={`${inputCls} sm:col-span-2`}
+                placeholder="Mục tiêu, ví dụ: bán phao câu cho người mới, nhấn mạnh nhạy và bền"
+                maxLength={STORYBOARD.goalMax}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+              <select
+                aria-label="Độ dài video"
+                className={`${inputCls} !w-auto`}
+                value={targetSec}
+                onChange={(e) => setTargetSec(Number(e.target.value))}
+              >
+                {LENGTHS.map((n) => (
+                  <option key={n} value={n}>
+                    Khoảng {n} giây
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Ngôn ngữ lời đọc"
+                className={`${inputCls} !w-auto`}
+                value={language}
+                onChange={(e) => {
+                  const l = e.target.value as SubtitleLanguage;
+                  setLanguage(l);
+                  if (l !== 'vi' && voice !== 'auto' && VOICE_INFO[voice].azure) setVoice('auto');
+                }}
+              >
+                {SUBTITLE_LANGUAGES.map((l) => (
+                  <option key={l} value={l}>
+                    {SUBTITLE_LANGUAGE_LABEL[l]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnGhostCls} onClick={write} disabled={!!busy}>
+                {busy === 'write'
+                  ? 'AI đang viết…'
+                  : script.length
+                    ? 'AI viết lại kịch bản'
+                    : 'AI viết kịch bản'}
+              </button>
+              {script.length < STORYBOARD.linesMax && (
+                <button
+                  type="button"
+                  className="text-xs underline"
+                  onClick={() => setScript((cur) => [...cur, ''])}
+                >
+                  + Tự thêm một câu
+                </button>
+              )}
+            </div>
+            {script.length > 0 && (
+              <ol className="grid gap-2">
+                {script.map((l, i) => (
+                  <li key={i} className="grid gap-1">
+                    <div className="flex items-center gap-2 text-xs text-muted">
+                      <span>Câu {i + 1}</span>
+                      <span>
+                        {l.length}/{STORYBOARD.lineMax} ký tự
+                      </span>
+                      <button
+                        type="button"
+                        className="ml-auto underline"
+                        onClick={() => setScript((cur) => cur.filter((_, k) => k !== i))}
+                      >
+                        Bỏ câu này
+                      </button>
+                    </div>
+                    <textarea
+                      aria-label={`Câu ${i + 1}`}
+                      className={inputCls}
+                      rows={2}
+                      maxLength={STORYBOARD.lineMax}
+                      value={l}
+                      onChange={(e) =>
+                        setScript((cur) => cur.map((x, k) => (k === i ? e.target.value : x)))
+                      }
+                    />
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="text-xs text-muted">Viết kịch bản là một lần gọi AI có tính phí.</p>
+          </>
+        )}
+      </Step>
+
+      <Step n={first + 1} title="Giọng đọc">
+        {script.length === 0 ? (
+          <p className="text-xs text-muted">Viết kịch bản ở bước {first} trước.</p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Giọng đọc"
+                className={`${inputCls} !w-auto`}
+                value={voice}
+                onChange={(e) => {
+                  setVoice(e.target.value as (typeof LOCALIZATION_VOICES)[number]);
+                  setStyle('');
+                }}
+              >
+                {voices.map((v) => (
+                  <option key={v} value={v}>
+                    {v === 'auto' ? 'Giọng tự chọn' : VOICE_INFO[v].label}
+                  </option>
+                ))}
+              </select>
+              {!fixedStyle && (
+                <select
+                  aria-label="Phong cách đọc"
+                  className={`${inputCls} !w-auto`}
+                  value={style}
+                  onChange={(e) => setStyle(e.target.value)}
+                >
+                  <option value="">Phong cách mặc định</option>
+                  {info?.styles
+                    ? info.styles
+                        .filter((st) => st !== 'neutral')
+                        .map((st) => (
+                          <option key={st} value={st}>
+                            {AZURE_VOICE_STYLE_LABEL[st]}
+                          </option>
+                        ))
+                    : VOICE_STYLE_PRESETS.map((p) => (
+                        <option key={p.key} value={p.text}>
+                          {p.label}
+                        </option>
+                      ))}
+                </select>
+              )}
+              <button type="button" className={btnGhostCls} onClick={read} disabled={!!busy}>
+                {busy === 'read' ? 'Đang đọc…' : said ? 'Đọc lại kịch bản' : 'Đọc kịch bản'}
+              </button>
+            </div>
+            {said && fresh && (
+              <p className="text-xs text-green-500">
+                Đã đọc {said.res.lines} câu, dài khoảng {Math.round(said.res.totalSec)} giây (giọng{' '}
+                {said.res.voice}). Mỗi câu sẽ được ghép với cảnh dài đúng bằng thời gian đọc.
+              </p>
+            )}
+            {said && !fresh && (
+              <p className="text-xs text-amber-700">
+                Kịch bản đã sửa sau khi đọc: bấm “Đọc lại kịch bản” để giọng khớp lời.
+              </p>
+            )}
+            <p className="text-xs text-muted">Đọc lời là một lần gọi AI có tính phí.</p>
+          </>
+        )}
+      </Step>
+
+      <Step n={first + 2} title="Chia cảnh, tìm chữ và logo cũ trong từng cảnh">
+        <p className="text-xs text-muted">
+          Mỗi video được chia thành các cảnh, AI mô tả từng cảnh, rồi tìm chữ cũ, logo và phụ đề
+          trong video để biết cảnh nào sạch, cảnh nào phải che. Chỉ chỗ có chữ mới bị che.
+        </p>
+        {none || (
           <div className="grid gap-1 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -269,113 +506,106 @@ export function StoryboardBox({
                 disabled={preparing || moving}
               >
                 {preparing || moving
-                  ? 'Đang chuẩn bị video…'
-                  : `a. Chuẩn bị ${videos.length} video (chia cảnh, AI mô tả cảnh, tìm chữ cũ)`}
+                  ? 'Đang chia cảnh và tìm chữ…'
+                  : `Chia cảnh và tìm chữ, logo trong ${videos.length} video`}
               </button>
               <span className="text-muted">
-                Sẵn sàng {ready.length}/{videos.length} video. Cần Worker đang chạy; để trang này mở
-                tới khi xong.
+                Xong {ready.length}/{videos.length} video. Cần Worker đang chạy; để trang này mở tới
+                khi xong.
               </span>
             </div>
-            <ul className="grid gap-0.5 text-muted">
+            <ul className="grid gap-1 text-muted">
               {videos.map((v, i) => {
                 const p = preps[v.id];
                 return (
-                  <li key={v.id} className="truncate" title={v.title}>
-                    Video {i + 1}: {shortTitle(v.title, 40)}
-                    {p &&
-                      ` · chia cảnh ${STEP[p.scenes]} · mô tả cảnh ${STEP[p.notes]} · tìm chữ cũ ${STEP[p.text]}`}
-                    {p?.error && <span className="text-danger"> · {p.error}</span>}
+                  <li key={v.id} className="min-w-0">
+                    <div className="truncate" title={v.title}>
+                      Video {i + 1}: {shortTitle(v.title, 40)}
+                      {p &&
+                        ` · chia cảnh ${STEP[p.scenes]} · mô tả cảnh ${STEP[p.notes]} · tìm chữ ${STEP[p.text]}`}
+                      {p?.error && <span className="text-danger"> · {p.error}</span>}
+                    </div>
+                    {p?.levels && (
+                      <div>
+                        <span className={LEVEL_CLS.clean}>
+                          {p.levels.clean} cảnh {TEXT_LEVEL_LABEL.clean.toLowerCase()}
+                        </span>
+                        {' · '}
+                        <span className={LEVEL_CLS.easy}>
+                          {p.levels.easy} {TEXT_LEVEL_LABEL.easy.toLowerCase()}
+                        </span>
+                        {' · '}
+                        <span className={LEVEL_CLS.hard}>
+                          {p.levels.hard} {TEXT_LEVEL_LABEL.hard.toLowerCase()}
+                        </span>
+                        {p.found && p.found.length > 0 && (
+                          <span className="block truncate" title={p.found.join(' / ')}>
+                            Sẽ che:{' '}
+                            {p.found
+                              .slice(0, 4)
+                              .map((t) => `“${t}”`)
+                              .join(', ')}
+                            {p.found.length > 4 ? ` và ${p.found.length - 4} chỗ khác` : ''}
+                          </span>
+                        )}
+                        {p.found && p.found.length === 0 && (
+                          <span className="block">Không thấy chữ hay logo cũ: không che gì.</span>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ul>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input
-              className={`${inputCls} sm:col-span-2`}
-              placeholder="Mục tiêu, ví dụ: bán máy câu cho người mới, nhấn mạnh giá rẻ và bền"
-              maxLength={STORYBOARD.goalMax}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-            />
-            <select
-              aria-label="Độ dài video"
-              className={`${inputCls} !w-auto`}
-              value={targetSec}
-              onChange={(e) => setTargetSec(Number(e.target.value))}
-            >
-              {LENGTHS.map((n) => (
-                <option key={n} value={n}>
-                  Khoảng {n} giây
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Ngôn ngữ lời đọc"
-              className={`${inputCls} !w-auto`}
-              value={language}
-              onChange={(e) => {
-                const l = e.target.value as SubtitleLanguage;
-                setLanguage(l);
-                if (l !== 'vi' && voice !== 'auto' && VOICE_INFO[voice].azure) setVoice('auto');
-              }}
-            >
-              {SUBTITLE_LANGUAGES.map((l) => (
-                <option key={l} value={l}>
-                  {SUBTITLE_LANGUAGE_LABEL[l]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <button
-              type="button"
-              className={btnGhostCls}
-              onClick={write}
-              disabled={!!busy || ready.length === 0}
-              title={ready.length === 0 ? 'Chuẩn bị video trước' : undefined}
-            >
-              {busy === 'write'
-                ? 'AI đang viết…'
-                : board
-                  ? 'b. AI viết lại kịch bản'
-                  : 'b. AI viết kịch bản và chọn cảnh'}
-            </button>
-          </div>
-          {board && (
-            <>
-              {board.skipped.length > 0 && (
-                <p className="text-xs text-amber-700">
-                  Không dùng:{' '}
-                  {board.skipped.map((v) => `${shortTitle(v.title, 32)} (${v.reason})`).join('; ')}
-                </p>
-              )}
-              <ol className="grid gap-2">
-                {board.lines.map((l, i) => (
+        )}
+      </Step>
+
+      <Step n={first + 3} title="Chọn cảnh cho từng câu">
+        {!said || !fresh ? (
+          <p className="text-xs text-muted">Đọc kịch bản ở bước {first + 1} trước.</p>
+        ) : ready.length === 0 ? (
+          <p className="text-xs text-muted">Chia cảnh và tìm chữ ở bước {first + 2} trước.</p>
+        ) : (
+          <>
+            <div>
+              <button type="button" className={btnGhostCls} onClick={pick} disabled={!!busy}>
+                {busy === 'pick'
+                  ? 'AI đang chọn cảnh…'
+                  : board
+                    ? 'AI chọn lại cảnh'
+                    : 'AI chọn cảnh cho từng câu'}
+              </button>
+            </div>
+            <p className="text-xs text-muted">
+              AI ưu tiên cảnh sạch (không có chữ cũ), rồi đến cảnh dễ che. Mỗi cảnh được cắt dài
+              đúng bằng thời gian đọc câu của nó.
+            </p>
+          </>
+        )}
+        {board && said && fresh && (
+          <>
+            {board.skipped.length > 0 && (
+              <p className="text-xs text-amber-700">
+                Không dùng:{' '}
+                {board.skipped.map((v) => `${shortTitle(v.title, 32)} (${v.reason})`).join('; ')}
+              </p>
+            )}
+            <ol className="grid gap-2">
+              {board.lines.map((l, i) => {
+                const slot = said.res.slots[i]!;
+                return (
                   <li key={i} className="grid gap-1 rounded border border-line p-2">
-                    <div className="flex items-center gap-2 text-xs text-muted">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                       <span>Câu {i + 1}</span>
-                      <span>
-                        {l.text.length}/{STORYBOARD.lineMax} ký tự
-                      </span>
-                      <button
-                        type="button"
-                        className="ml-auto underline"
-                        onClick={() =>
-                          setBoard((b) => b && { ...b, lines: b.lines.filter((_, k) => k !== i) })
-                        }
-                      >
-                        Bỏ câu này
-                      </button>
+                      <span>cần {Math.round((slot.end - slot.start) * 10) / 10} giây hình</span>
+                      {short[i]! > 0 && (
+                        <span className="text-danger">
+                          thiếu {short[i]} giây: thêm cảnh cho câu này
+                        </span>
+                      )}
                     </div>
-                    <textarea
-                      className={inputCls}
-                      rows={2}
-                      maxLength={STORYBOARD.lineMax}
-                      value={l.text}
-                      onChange={(e) => setLine(i, { text: e.target.value })}
-                    />
+                    <p className="text-sm">{l.text}</p>
                     {l.scenes.map((ref, k) => {
                       const sc = board.scenes[ref]!;
                       return (
@@ -385,11 +615,10 @@ export function StoryboardBox({
                             className={`${inputCls} !w-auto min-w-0 max-w-full flex-1`}
                             value={ref}
                             onChange={(e) =>
-                              setLine(i, {
-                                scenes: l.scenes.map((x, j) =>
-                                  j === k ? Number(e.target.value) : x,
-                                ),
-                              })
+                              setLine(
+                                i,
+                                l.scenes.map((x, j) => (j === k ? Number(e.target.value) : x)),
+                              )
                             }
                           >
                             {board.scenes.map((s) => (
@@ -405,17 +634,18 @@ export function StoryboardBox({
                               {TEXT_LEVEL_LABEL[sc.level]}
                             </span>
                           )}
-                          {l.scenes.length > 1 && (
-                            <button
-                              type="button"
-                              className="underline"
-                              onClick={() =>
-                                setLine(i, { scenes: l.scenes.filter((_, j) => j !== k) })
-                              }
-                            >
-                              Bỏ cảnh
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className="underline"
+                            onClick={() =>
+                              setLine(
+                                i,
+                                l.scenes.filter((_, j) => j !== k),
+                              )
+                            }
+                          >
+                            Bỏ cảnh
+                          </button>
                         </div>
                       );
                     })}
@@ -427,79 +657,45 @@ export function StoryboardBox({
                           const free = board.scenes.find(
                             (s) => !board.lines.some((x) => x.scenes.includes(s.ref)),
                           );
-                          if (free) setLine(i, { scenes: [...l.scenes, free.ref] });
+                          if (free) setLine(i, [...l.scenes, free.ref]);
                         }}
                       >
                         + Thêm cảnh cho câu này
                       </button>
                     )}
-                    <p
-                      className="truncate text-xs text-muted"
-                      title={l.scenes.map((r) => title(board.scenes[r]!.assetId)).join(', ')}
-                    >
-                      Cảnh cho thấy: {l.scenes.map((r) => board.scenes[r]!.note).join(' / ')}
-                    </p>
+                    {l.scenes.length > 0 && (
+                      <p
+                        className="truncate text-xs text-muted"
+                        title={l.scenes.map((r) => title(board.scenes[r]!.assetId)).join(', ')}
+                      >
+                        Cảnh cho thấy: {l.scenes.map((r) => board.scenes[r]!.note).join(' / ')}
+                      </p>
+                    )}
                   </li>
-                ))}
-              </ol>
-              <p className="text-xs text-muted">
-                {picks}/{STORYBOARD.picksMax} cảnh. Sửa câu, đổi cảnh ở ô chọn, rồi chọn giọng và
-                bấm đọc. Mỗi cảnh chỉ được cắt dài bằng thời gian đọc câu của nó.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Giọng đọc"
-                  className={`${inputCls} !w-auto`}
-                  value={voice}
-                  onChange={(e) => {
-                    setVoice(e.target.value as (typeof LOCALIZATION_VOICES)[number]);
-                    setStyle('');
-                  }}
-                >
-                  {voices.map((v) => (
-                    <option key={v} value={v}>
-                      {v === 'auto' ? 'Giọng tự chọn' : VOICE_INFO[v].label}
-                    </option>
-                  ))}
-                </select>
-                {!fixedStyle && (
-                  <select
-                    aria-label="Phong cách đọc"
-                    className={`${inputCls} !w-auto`}
-                    value={style}
-                    onChange={(e) => setStyle(e.target.value)}
-                  >
-                    <option value="">Phong cách mặc định</option>
-                    {info?.styles
-                      ? info.styles
-                          .filter((st) => st !== 'neutral')
-                          .map((st) => (
-                            <option key={st} value={st}>
-                              {AZURE_VOICE_STYLE_LABEL[st]}
-                            </option>
-                          ))
-                      : VOICE_STYLE_PRESETS.map((p) => (
-                          <option key={p.key} value={p.text}>
-                            {p.label}
-                          </option>
-                        ))}
-                  </select>
-                )}
-                <button type="button" className={btnCls} onClick={read} disabled={!!busy}>
-                  {busy === 'read'
-                    ? 'Đang đọc và cắt cảnh…'
-                    : 'c. Đọc lời, cắt cảnh và điền vào các bước dưới'}
-                </button>
-              </div>
-              <p className="text-xs text-muted">
-                Viết kịch bản, mô tả cảnh và đọc lời là các lần gọi AI có tính phí.
-              </p>
-            </>
-          )}
-        </>
-      )}
-      {made && <p className="text-xs text-green-500">{made}</p>}
-      {problem && <p className="text-xs text-danger">{problem}</p>}
-    </div>
+                );
+              })}
+            </ol>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className={btnCls}
+                onClick={apply}
+                disabled={empty >= 0 || lacking >= 0}
+              >
+                Điền vào khung dựng
+              </button>
+              <span className="text-xs text-muted">
+                {empty >= 0
+                  ? `Câu ${empty + 1} chưa có cảnh.`
+                  : lacking >= 0
+                    ? `Câu ${lacking + 1} còn thiếu hình: thêm cảnh để lời và hình khớp nhau.`
+                    : `${picks}/${STORYBOARD.picksMax} cảnh.`}
+              </span>
+            </div>
+          </>
+        )}
+        {notes}
+      </Step>
+    </>
   );
 }
