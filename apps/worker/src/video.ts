@@ -223,6 +223,8 @@ export interface CoverSpot {
   h: number;
   /** The colour of the band there (Sprint 111), when the area is hidden by a band. */
   color?: string;
+  /** The old text there is erased rather than covered (Sprint 116): a line on it needs no box. */
+  erase?: boolean;
 }
 
 /** File name of the subtitles laid on a covered area, one line at a time (ASS). */
@@ -1295,7 +1297,7 @@ export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
           y,
           w: Math.max(a.x + a.w, b.x + b.w) - x,
           h: Math.max(a.y + a.h, b.y + b.h) - y,
-          mode: 'color',
+          mode: a.mode === 'erase' && b.mode === 'erase' ? 'erase' : 'color',
           color: a.w * a.h >= b.w * b.h ? a.color : b.color,
           ...(start > 0 ? { fromSec: start } : {}),
           ...(end < Infinity ? { toSec: end } : {}),
@@ -1919,6 +1921,9 @@ export function partBands(p: Pick<AssemblePart, 'covers' | 'start' | 'length'>):
   for (const c of p.covers ?? [])
     if (c.mode === 'color' && c.pieces?.length)
       lines.push(...c.pieces.map((piece) => bandOfLine(piece, c.color)));
+    else if (c.mode === 'erase' && c.pieces?.length)
+      // Erased line by line (Sprint 116): a line of the script goes where each was.
+      lines.push(...c.pieces.map((piece) => ({ ...bandOfLine(piece, c.color), mode: 'erase' as const })));
     else out.push(c);
   const end = p.start + p.length;
   for (const b of mergeBands(lines)) {
@@ -1969,7 +1974,7 @@ export function assembleSpots(
     const bands: TimedSpot[] = [];
     if (p.width && p.height)
       for (const b of shownBands) {
-        if (b.mode !== 'color') continue;
+        if (b.mode !== 'color' && b.mode !== 'erase') continue;
         const at = coverSpot(
           { covers: [b], fit },
           'story',
@@ -1979,7 +1984,12 @@ export function assembleSpots(
         );
         const bf = r3(Math.max(from, from + (b.fromSec ?? 0) - p.start));
         const bt = r3(Math.min(to, from + (b.toSec ?? Infinity) - p.start));
-        if (at && bt - bf > 0.05) bands.push({ from: bf, to: bt, spot: { ...at, color: b.color } });
+        if (at && bt - bf > 0.05)
+          bands.push({
+            from: bf,
+            to: bt,
+            spot: b.mode === 'erase' ? { ...at, erase: true } : { ...at, color: b.color },
+          });
       }
     // A band's colour goes with its spot (Sprint 111): a line of the script sits on a box of it.
     return {
@@ -2296,6 +2306,12 @@ export function captionPieces(
         }
       : null;
     const subs = snap && snap.b - snap.y <= height * CAPTION_SNAP_MAX_H ? snap : null;
+    // Old subtitles erased rather than covered (Sprint 116, the owner's choice to try): the words
+    // go just where they were, with their outline and no box.
+    const lowSpots = cues
+      .flatMap((c) => c.bands ?? [])
+      .filter((b) => b.spot.mid >= CAPTION_SNAP_FROM * 100);
+    const erased = lowSpots.length > 0 && lowSpots.every((b) => b.spot.erase);
     // The letters fit the old subtitles' place: as many rows as it holds at a size that reads
     // (two at most), no larger than the fixed size.
     const fit = subs
@@ -2380,9 +2396,14 @@ export function captionPieces(
               h: Math.round(Math.min(height, box.b) - Math.max(0, box.y)),
               cx: Math.round(cx),
               cy: Math.round(cy),
-              color: CAPTION_FIXED_FILL,
-              // Over the old subtitles nearly solid, so the bands under it do not show through.
-              alpha: subs ? CAPTION_FIXED_ALPHA_OVER : CAPTION_FIXED_ALPHA,
+              ...(erased && subs
+                ? {}
+                : {
+                    color: CAPTION_FIXED_FILL,
+                    // Over the old subtitles nearly solid, so the bands under it do not show
+                    // through.
+                    alpha: subs ? CAPTION_FIXED_ALPHA_OVER : CAPTION_FIXED_ALPHA,
+                  }),
             },
           });
         }

@@ -4203,6 +4203,13 @@ test('fixed lines move onto old subtitles low in the frame, one row, box no larg
       assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
     } else assert.ok(p.box!.h <= p.fs * 1.4 && p.box!.w < 0.8 * 1080, JSON.stringify(p));
   }
+  // Old subtitles erased rather than covered: the words just where they were, with no box.
+  const gone = line(spots);
+  gone.bands = gone.bands.map((b) => ({ ...b, spot: { ...b.spot, color: undefined as unknown as string, erase: true } }));
+  for (const p of captionPieces([gone], 1080, 1920, 86, 'fixed')) {
+    assert.equal(p.box!.color, undefined, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.8765 * 1920) < 4, JSON.stringify(p));
+  }
   // Old text high in the frame, or a tall block low, does not move the place.
   for (const spots of [[{ mid: 12, h: 5 }], [{ mid: 80, h: 30 }]])
     for (const p of captionPieces([line(spots)], 1080, 1920, 86, 'fixed'))
