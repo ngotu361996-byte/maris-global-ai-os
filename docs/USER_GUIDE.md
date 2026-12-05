@@ -145,17 +145,26 @@ nhận dạng người nên có thể chưa đúng khi nền chuyển động nh
 khung **Dựng video** tự mở, các video vừa tải đã được tích và đang chia cảnh. Lần sau chỉ cần chọn thư mục: bước 1 của khung dựng video
 chỉ hiện và tích sẵn các video trong thư mục đó (bấm **Hiện mọi video trong kho** để chọn thêm video khác).
 
-**Các bước trong khung dựng video** (Sprint 106): khung chia thành 7 bước theo thứ tự làm: 1. Chọn cảnh từ các video nguồn,
-2. Các đoạn sẽ nối thành video, 3. Che chữ cũ và phụ đề, 4. Chữ trên video, 5. Ảnh mở đầu, ảnh kết và chuyển cảnh, 6. Âm thanh,
-7. Khung hình, chất lượng và tên video. Khung **Chi tiết** của nội dung đang chọn nằm ngay dưới danh sách **Nội dung**.
+**Các bước trong khung dựng video** (Sprint 110): khung chia thành 8 bước theo thứ tự làm từ trên xuống: 1. Chọn các video
+nguồn, 2. AI dựng video (kịch bản, cảnh và giọng đọc), 3. Xem lại các đoạn sẽ nối thành video (có phần gấp "Hoặc tự chọn cảnh bằng
+tay"), 4. Che chữ cũ và phụ đề, 5. Âm thanh, 6. Chữ trên video, 7. Ảnh mở đầu, ảnh kết và chuyển cảnh, 8. Khung hình, chất lượng và
+tên video. Khung **Chi tiết** của nội dung đang chọn nằm ngay dưới danh sách **Nội dung**.
 
-**Thêm đoạn bằng cách chọn cảnh**: ở bước **1. Chọn cảnh từ các video nguồn**, tích một hay nhiều video, bấm **Chia cảnh các video
+**Thêm đoạn bằng cách chọn cảnh**: ở bước **3**, mở phần **Hoặc tự chọn cảnh bằng tay**, bấm **Chia cảnh các video
 đã tích** nếu video chưa được chia. Cảnh của mỗi video hiện dưới video trước; bấm từng cảnh để tích hoặc bỏ tích (không cần liền
 nhau, các cảnh liền nhau gộp thành một đoạn), hoặc bấm **Tích các cảnh sạch và dễ che**. Rồi bấm **+ Thêm các cảnh đã chọn**. Đoạn
 mới có sẵn "Từ" và "Đến", vẫn sửa tay được.
 
+**AI dựng video: viết lời trước, hình theo lời** (Sprint 110): cách nhanh nhất để làm một video từ một thư mục sản phẩm. Chọn
+thư mục, mở khung **Dựng video** (các video của thư mục đã được tích ở bước 1). Ở bước **2. AI dựng video**:
+a. Bấm **Chuẩn bị N video**: máy chia cảnh, tìm chữ cũ và AI mô tả cảnh cho những video còn thiếu. Để trang mở tới khi mọi
+video ghi "xong". b. Ghi mục tiêu, chọn độ dài và ngôn ngữ, bấm **AI viết kịch bản và chọn cảnh**. Mỗi câu có các cảnh đi kèm:
+sửa lời, đổi cảnh ở ô chọn, thêm hoặc bỏ cảnh. c. Chọn giọng, bấm **Đọc lời, cắt cảnh và điền vào khung dựng**. Mỗi cảnh được cắt
+dài đúng bằng lúc đọc câu của nó, giọng đọc nối các câu liền mạch như một lời quảng cáo, lời được in lên từng đoạn. Xem lại các bước bên dưới (có thể thêm nhạc nền, ảnh mở đầu) rồi bấm
+**Dựng video**. Cần cập nhật Worker để in lời lên đoạn.
+
 **Lời đọc cho video ghép từ nhiều video** (Sprint 109): giọng lồng tiếng của một video không khớp khi các đoạn lấy từ nhiều
-video. Nên bấm **AI mô tả các cảnh** cho các video trước. Xếp xong các đoạn, ở bước **6. Âm thanh**, khung **AI viết lời đọc
+video. Nên bấm **AI mô tả các cảnh** cho các video trước. Xếp xong các đoạn, ở bước **5. Âm thanh**, khung **AI viết lời đọc
 theo từng đoạn**: ghi mục tiêu (không bắt buộc), chọn ngôn ngữ, bấm **AI viết lời**. Mỗi đoạn có một câu, kèm thời điểm đọc và số
 ký tự gợi ý (đỏ khi dài quá). Sửa lời nếu cần, chọn giọng và phong cách, bấm **Đọc thành giọng đọc**. Giọng đọc mới được chọn sẵn
 ở ô **Giọng đọc** và tiếng gốc hạ xuống 30%. Đổi đoạn, thời điểm hay ảnh mở đầu thì bấm **AI viết lại**. Viết lời và đọc lời là
@@ -166,7 +175,7 @@ nhiều biến thể để thử quảng cáo**. Đánh dấu những đoạn mu
 chữ), đánh dấu các giọng đọc muốn thử. Mỗi cách kết hợp thành một video riêng tên "… · Biến thể 1, 2, 3…", tối đa 8 video một lần;
 dòng bên dưới báo sẽ dựng bao nhiêu video. Bấm **Dựng n biến thể**. Mọi thứ khác (khung hình, nhạc, chuyển cảnh) lấy theo bản dựng.
 
-**AI đề xuất bản dựng**: ở bước **1. Chọn cảnh từ các video nguồn**, tích video (nhiều video thì chọn video ở ô **AI đề xuất từ video**), bấm **Chia cảnh** rồi **AI mô tả các cảnh**
+**AI đề xuất bản dựng**: trong phần **Hoặc tự chọn cảnh bằng tay** ở bước **3** (nhiều video thì chọn video ở ô **AI đề xuất từ video**), bấm **Chia cảnh** rồi **AI mô tả các cảnh**
 (cần một AI Provider đang bật). Sau đó gõ **Mục tiêu của video** (có thể bỏ trống), đặt **Dài tối đa (giây)** và bấm **AI đề xuất
 bản dựng**. AI chọn cảnh, xếp thứ tự, viết chữ mở đầu, chữ kêu gọi cuối video và tên video rồi điền vào biểu mẫu, kèm lý do. AI chưa
 dựng gì cả: xem lại các đoạn và chữ, sửa nếu cần, rồi bấm **Dựng video**. Đề xuất mới thay các đoạn đang có trong danh sách. AI chỉ

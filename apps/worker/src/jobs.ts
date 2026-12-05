@@ -1002,6 +1002,12 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const partCues: (Cue[] | null)[] = [];
       if (intro) partCues.push(null);
       for (const [i, c] of input.clips.entries()) {
+        // A line of the script over the whole part (Sprint 110), in the video's own time.
+        if (c.caption) {
+          const p = parts[partCues.length]!;
+          partCues.push([{ start: p.start, end: p.start + p.length, text: c.caption }]);
+          continue;
+        }
         if (!c.subtitleId) {
           partCues.push(null);
           continue;
@@ -1383,6 +1389,7 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.subtitles',
   'media.assemble.text_color',
   'media.assemble.stills',
+  'media.assemble.captions',
 ];
 
 /**
