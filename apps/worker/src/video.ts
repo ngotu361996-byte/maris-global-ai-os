@@ -1203,7 +1203,7 @@ export function reframeShown(
  * the line's height on each side (Sprint 111): the box holds the letters closely, and their
  * outline, shadow or underline reach a little further (measured on the owner's videos).
  */
-export const BAND_GROW = 0.35;
+export const BAND_GROW = 0.15;
 /**
  * The tallest band laid over lines of text, in percent of the frame's height (Sprint 111): two
  * lines of a big title with their margins. Bands are not joined past it, and a taller one is left
@@ -1233,7 +1233,7 @@ const tooLarge = (b: VideoCover) =>
 
 /** The band laid over one line of old text (Sprint 111): its box grown by `BAND_GROW`, inside the frame. */
 export function bandOfLine(p: CoverPiece, color: string): VideoCover {
-  const m = Math.max(0.4, p.h * BAND_GROW);
+  const m = Math.max(0.3, p.h * BAND_GROW);
   const snap = (lo: number, hi: number) => [
     lo < BAND_EDGE_SNAP ? 0 : lo,
     hi > 100 - BAND_EDGE_SNAP ? 100 : hi,
@@ -2193,6 +2193,7 @@ export const CAPTION_FIXED_SIZE = 0.72;
 /** Its box: dark and a little see-through, so it reads on any picture and any band. */
 const CAPTION_FIXED_FILL = '#000000';
 const CAPTION_FIXED_ALPHA = 0x50;
+const CAPTION_FIXED_ALPHA_OVER = 0x18;
 /** Margin of that box above and below the words, against the letter size. */
 const CAPTION_FIXED_PAD_Y = 0.25;
 /**
@@ -2282,6 +2283,19 @@ export function captionPieces(
         }
       : null;
     const subs = snap && snap.b - snap.y <= height * CAPTION_SNAP_MAX_H ? snap : null;
+    // The letters fit the old subtitles' place: as many rows as it holds at a size that reads
+    // (two at most), no larger than the fixed size.
+    const fit = subs
+      ? (() => {
+          const h = subs.b - subs.y;
+          const least = Math.max(BAND_TEXT_MIN, Math.round(fixedFs * CAPTION_SHRINK_MIN));
+          const rowsH = (n: number) => h / (n * 1.15 + 2 * CAPTION_PAD_Y);
+          const rows = rowsH(2) >= least ? 2 : 1;
+          const fs = Math.max(least, Math.min(fixedFs, Math.floor(rowsH(rows))));
+          const room = (subs.r - subs.x - 2 * CAPTION_PAD_X * fs) / (fs * BOLD_WIDER);
+          return { rows, fs, room: Math.max(4, room) };
+        })()
+      : null;
     // One place for the whole video: phrases of up to two rows, each for its share of the run.
     for (const run of runs) {
       const from = run.parts[0]!.from;
@@ -2289,10 +2303,18 @@ export function captionPieces(
       // Phrases first, as long as two rows hold, then each phrase in its rows: a new box starts
       // where the sentence pauses, not in the middle of a phrase.
       const room = (width * CAPTION_FIXED_W) / (fixedFs * BOLD_WIDER);
-      const groups = phraseRows(run.text.split(' '), room * CAPTION_ROWS_MAX * 0.9).map((phrase) =>
-        // Two rows of about even width, broken where the phrase pauses if it can.
-        lineWidth(phrase) <= room ? [phrase] : twoRows(phrase.split(' '), room),
-      );
+      const words = run.text.split(' ');
+      const groups = fit
+        ? fit.rows === 1
+          ? // Old subtitles one row high: the line a phrase at a time, one row each.
+            phraseRows(words, fit.room).map((r) => [r])
+          : phraseRows(words, fit.room * 2 * 0.9).map((phrase) =>
+              lineWidth(phrase) <= fit.room ? [phrase] : twoRows(phrase.split(' '), fit.room),
+            )
+        : phraseRows(words, room * CAPTION_ROWS_MAX * 0.9).map((phrase) =>
+            // Two rows of about even width, broken where the phrase pauses if it can.
+            lineWidth(phrase) <= room ? [phrase] : twoRows(phrase.split(' '), room),
+          );
       const chars = groups.reduce((n, g) => n + g.join(' ').length, 0);
       let at = from;
       // The bands of the run, in pixels: a band the box overlaps is taken into the box, so no
@@ -2300,25 +2322,24 @@ export function captionPieces(
       const bands = run.parts.flatMap((p) => p.bands ?? []).map(toPx);
       groups.forEach((g, gi) => {
         const end = gi === groups.length - 1 ? to : at + ((to - from) * g.join(' ').length) / chars;
+        const fs = fit ? fit.fs : fixedFs;
         const widest = Math.max(0.5, ...g.map(lineWidth));
-        const tw = Math.min(width, widest * fixedFs * BOLD_WIDER + 2 * CAPTION_PAD_X * fixedFs);
-        const th = g.length * fixedFs * 1.15 + 2 * CAPTION_FIXED_PAD_Y * fixedFs;
-        const cy = Math.min(
-          height - edge - th / 2,
-          subs ? (subs.y + subs.b) / 2 : height * CAPTION_FIXED_Y,
-        );
-        const own = {
-          x: width / 2 - tw / 2,
-          y: cy - th / 2,
-          r: width / 2 + tw / 2,
-          b: cy + th / 2,
-        };
-        if (subs) {
-          own.x = Math.min(own.x, subs.x);
-          own.y = Math.min(own.y, subs.y);
-          own.r = Math.max(own.r, subs.r);
-          own.b = Math.max(own.b, subs.b);
-        }
+        const tw = Math.min(width, widest * fs * BOLD_WIDER + 2 * CAPTION_PAD_X * fs);
+        const th = g.length * fs * 1.15 + 2 * (fit ? CAPTION_PAD_Y : CAPTION_FIXED_PAD_Y) * fs;
+        const cx = subs ? (subs.x + subs.r) / 2 : width / 2;
+        const cy = subs
+          ? (subs.y + subs.b) / 2
+          : Math.min(height - edge - th / 2, height * CAPTION_FIXED_Y);
+        const own = subs
+          ? // Just where the old subtitles were (the owner, 12-06: "che đúng bằng chỗ cũ thôi"),
+            // taller only if the letters at their least size need it.
+            {
+              x: subs.x,
+              y: Math.min(subs.y, cy - th / 2),
+              r: subs.r,
+              b: Math.max(subs.b, cy + th / 2),
+            }
+          : { x: cx - tw / 2, y: cy - th / 2, r: cx + tw / 2, b: cy + th / 2 };
         // Cut where a band under it comes or goes.
         const cuts = new Set([at, end]);
         for (const b of bands) for (const t of [b.from, b.to]) if (t > at && t < end) cuts.add(t);
@@ -2329,27 +2350,29 @@ export function captionPieces(
           if (z - a < 0.05) continue;
           const mid = (a + z) / 2;
           const box = { ...own };
-          for (const b of bands)
-            if (mid >= b.from && mid <= b.to && b.b > box.y && b.y < box.b) {
-              box.x = Math.min(box.x, b.x);
-              box.y = Math.min(box.y, b.y);
-              box.r = Math.max(box.r, b.r);
-              box.b = Math.max(box.b, b.b);
-            }
+          if (!subs)
+            for (const b of bands)
+              if (mid >= b.from && mid <= b.to && b.b > box.y && b.y < box.b) {
+                box.x = Math.min(box.x, b.x);
+                box.y = Math.min(box.y, b.y);
+                box.r = Math.max(box.r, b.r);
+                box.b = Math.max(box.b, b.b);
+              }
           out.push({
             from: Math.round(a * 1000) / 1000,
             to: Math.round(z * 1000) / 1000,
             rows: g,
-            fs: fixedFs,
+            fs,
             box: {
               x: Math.round(Math.max(0, box.x)),
               y: Math.round(Math.max(0, box.y)),
               w: Math.round(Math.min(width, box.r) - Math.max(0, box.x)),
               h: Math.round(Math.min(height, box.b) - Math.max(0, box.y)),
-              cx: Math.round(width / 2),
+              cx: Math.round(cx),
               cy: Math.round(cy),
               color: CAPTION_FIXED_FILL,
-              alpha: CAPTION_FIXED_ALPHA,
+              // Over the old subtitles nearly solid, so the bands under it do not show through.
+              alpha: subs ? CAPTION_FIXED_ALPHA_OVER : CAPTION_FIXED_ALPHA,
             },
           });
         }

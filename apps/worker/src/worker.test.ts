@@ -3949,11 +3949,12 @@ test('old text is covered only while it shows (FFmpeg)', async (t) => {
 
 test('old text is hidden by bands line by line, joined where lines meet (Sprint 111)', async () => {
   const { bandOfLine, mergeBands, coverFilters, partBands } = await import('./video');
-  // A line's band reaches past its box by 0.35 of its height above and below, half that aside,
-  // in the colour around the line, or the area's when the line has none.
+  // A line's band reaches past its box by 0.15 of its height above and below (Sprint 116, the
+  // owner: "che đúng bằng chỗ cũ thôi"; 0.35 before), half that aside, in the colour around the
+  // line, or the area's when the line has none.
   const line = { x: 20, y: 70, w: 60, h: 4, fromSec: 1, toSec: 3, color: '#112233' };
   const b = bandOfLine(line, '#ffffff');
-  assert.deepEqual(b, { x: 19.3, y: 68.6, w: 61.4, h: 6.8, mode: 'color', color: '#112233', fromSec: 1, toSec: 3 });
+  assert.deepEqual(b, { x: 19.7, y: 69.4, w: 60.6, h: 5.2, mode: 'color', color: '#112233', fromSec: 1, toSec: 3 });
   assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').color, '#ffffff');
   assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').x, 0);
   // Two lines of a title at once become one band, in the colour of the larger; a line elsewhere
@@ -3977,8 +3978,8 @@ test('old text is hidden by bands line by line, joined where lines meet (Sprint 
   assert.ok(g.graph[1]!.includes('color=0x000000@1') && g.graph[1]!.includes("gte(t,3.000)"), g.graph[1]);
   assert.ok(!g.graph.some((l) => l.includes('w=1000:h=300')));
   // A new line sits on the bands that show while its part does.
-  assert.deepEqual(partBands({ covers: [cover], start: 0, length: 2 }).map((x) => x.y), [68.6]);
-  assert.deepEqual(partBands({ covers: [cover], start: 4, length: 2 }).map((x) => x.y), [78.6]);
+  assert.deepEqual(partBands({ covers: [cover], start: 0, length: 2 }).map((x) => x.y), [69.4]);
+  assert.deepEqual(partBands({ covers: [cover], start: 4, length: 2 }).map((x) => x.y), [79.4]);
   assert.deepEqual(partBands({ covers: [{ ...cover, mode: 'blur' }], start: 4, length: 2 }).map((x) => x.y), [60]);
 });
 
@@ -4165,9 +4166,13 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   }
   // A new box starts where the sentence pauses.
   assert.equal(pieces[0]!.rows.join(' '), 'Phanh kép chống rối dây:');
-  // In the subtitles file the box is drawn see-through.
+  // In the subtitles file the box is drawn nearly solid over the old subtitles (Sprint 116), so
+  // the bands under it do not show through, and see-through elsewhere.
   const ass = assembleTexts([], 1080, 1920, 6, [], [cue], undefined, 'fixed');
-  assert.ok(ass.includes('\\1c&H000000&\\1a&H50&\\p1'), ass);
+  assert.ok(ass.includes('\\1c&H000000&\\1a&H18&\\p1'), ass);
+  const high = { ...cue, bands: [{ from: 0, to: 6, spot: top }] };
+  const open = assembleTexts([], 1080, 1920, 6, [], [high], undefined, 'fixed');
+  assert.ok(open.includes('\\1c&H000000&\\1a&H50&\\p1'), open);
 });
 
 test('fixed lines move onto old subtitles low in the frame, in two even rows (Sprint 116)', async () => {
