@@ -64,6 +64,8 @@ const envSchema = z.object({
   KLING_API_URL: z.string().url().default('https://api-singapore.klingai.com'),
   // Azure Speech host for Vietnamese voices: the region of the Speech resource is in the name.
   AZURE_SPEECH_URL: z.string().url().default('https://southeastasia.tts.speech.microsoft.com'),
+  // ElevenLabs host for its voices (Sprint 117). Changed only for tests.
+  ELEVENLABS_URL: z.string().url().default('https://api.elevenlabs.io'),
   // Google sign-in, token and API hosts (spec Part 16). Changed only for tests.
   GOOGLE_ACCOUNTS_URL: z.string().url().default('https://accounts.google.com'),
   GOOGLE_OAUTH_URL: z.string().url().default('https://oauth2.googleapis.com'),

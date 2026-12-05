@@ -1260,6 +1260,16 @@ export const VOICES = [
   'azure-namminh',
   'azure-mai-grant',
   'azure-mai-harper',
+  'eleven-nu',
+  'eleven-nam',
+  'eleven-nu-2',
+  'eleven-nam-2',
+  'eleven-en-jessica',
+  'eleven-en-liam',
+  'eleven-en-sarah',
+  'eleven-en-brian',
+  'eleven-en-charlie',
+  'eleven-en-laura',
 ] as const;
 export type Voice = (typeof VOICES)[number];
 export const VOICE_INFO: Record<
@@ -1269,7 +1279,18 @@ export const VOICE_INFO: Record<
    * the speaking styles Azure lists for the voice (Sprint 86); a voice without them cannot be told
    * how to read.
    */
-  { label: string; gender: 'female' | 'male'; azure?: string; styles?: readonly AzureVoiceStyle[] }
+  {
+    label: string;
+    gender: 'female' | 'male';
+    azure?: string;
+    styles?: readonly AzureVoiceStyle[];
+    /**
+     * A voice of ElevenLabs (Sprint 117): `id` is a voice of the ElevenLabs default library; a voice
+     * with a `secret` is the tenant's own when it keeps a voice id in the Secret Vault under that
+     * name (for example a Vietnamese voice added from the Voice Library). It reads any language.
+     */
+    eleven?: { id: string; secret?: string };
+  }
 > = {
   nova: { label: 'Nova (nữ, sôi nổi)', gender: 'female' },
   coral: { label: 'Coral (nữ, ấm áp)', gender: 'female' },
@@ -1299,7 +1320,85 @@ export const VOICE_INFO: Record<
     azure: 'vi-VN-Harper:MAI-Voice-2.1',
     styles: ['audiobook', 'neutral'],
   },
+  'eleven-nu': {
+    label: 'ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)',
+    gender: 'female',
+    eleven: { id: 'cgSgspJ2msm6clMCkdW9', secret: 'elevenlabs.voice_nu' },
+  },
+  'eleven-nam': {
+    label: 'ElevenLabs-nam (thanh niên, tự tin)',
+    gender: 'male',
+    eleven: { id: 'TX3LPaxmHKxFdv7VOQHJ', secret: 'elevenlabs.voice_nam' },
+  },
+  'eleven-nu-2': {
+    label: 'ElevenLabs-nữ-2 (giọng nữ thứ hai của anh/chị)',
+    gender: 'female',
+    eleven: { id: 'FGY2WhTYpPnrIDTdsKH5', secret: 'elevenlabs.voice_nu_2' },
+  },
+  'eleven-nam-2': {
+    label: 'ElevenLabs-nam-2 (giọng nam thứ hai của anh/chị)',
+    gender: 'male',
+    eleven: { id: 'bIHbv24MWmeRgasZH58o', secret: 'elevenlabs.voice_nam_2' },
+  },
+  'eleven-en-jessica': {
+    label: 'Jessica (nữ trẻ, tươi vui, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'cgSgspJ2msm6clMCkdW9' },
+  },
+  'eleven-en-liam': {
+    label: 'Liam (nam trẻ, tự tin, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'TX3LPaxmHKxFdv7VOQHJ' },
+  },
+  'eleven-en-sarah': {
+    label: 'Sarah (nữ, nhẹ nhàng, chuyên nghiệp, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'EXAVITQu4vr4xnSDxMaL' },
+  },
+  'eleven-en-brian': {
+    label: 'Brian (nam, trầm ấm, dẫn chuyện, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'nPczCjzI2devNBz1zQrb' },
+  },
+  'eleven-en-charlie': {
+    label: 'Charlie (nam, sôi nổi, giọng Úc, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'IKne3meq5aSn9XLyUdCD' },
+  },
+  'eleven-en-laura': {
+    label: 'Laura (nữ trẻ, năng động, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'FGY2WhTYpPnrIDTdsKH5' },
+  },
 };
+/**
+ * ElevenLabs reads with its own voices (Sprint 117, asked by the owner: "cô gái hoạt ngôn và thanh
+ * niên tự tin"). Its key is a secret of this fixed name; like Azure it has no AI Provider row, so
+ * what it costs is in the audit record only.
+ */
+export const ELEVENLABS_SECRET_NAME = 'elevenlabs.api_key';
+export const ELEVENLABS = {
+  /**
+   * The newest model (the owner's ElevenLabs page showed "Eleven v4 đã ra mắt", 12-06), and the
+   * model that reads Vietnamese for sure, used when ElevenLabs refuses the newer one for this
+   * account or language.
+   */
+  model: 'eleven_v4',
+  fallbackModel: 'eleven_v3',
+  /** "Natural" of the model's three stability settings; expressive yet steady. */
+  stability: 0.5,
+  similarityBoost: 0.75,
+  /**
+   * What is recorded as the cost: ElevenLabs bills in credits of a monthly plan (one a character
+   * for this model), about USD 0.22 a thousand on the Creator plan. An estimate only.
+   */
+  usdPerMillionChars: 220,
+  /** Lines read at the same time when dubbing (the lower plans take 2 to 5 at once). */
+  parallel: 2,
+  retries: 4,
+  retryFactor: 8,
+  format: { mp3: 'mp3_44100_128', pcm: 'pcm_24000' },
+} as const;
 /**
  * How an OpenAI voice can be told to read (Sprint 86, after the owner said a dubbed video had no
  * style): the text is sent as the voice's instructions. A person may also write their own.
@@ -1388,6 +1487,14 @@ export function voiceStyleProblem(voice: Voice | 'auto', style: string | null): 
   if (!(info.styles as readonly string[]).includes(style))
     return `Giọng ${info.label.split(' ')[0]} chỉ có các phong cách: ${info.styles.join(', ')}`;
   return null;
+}
+/**
+ * A voice that reads in its own way and takes no words of style: the older Azure voices, and the
+ * ElevenLabs voices (Sprint 117), whose style is the voice itself.
+ */
+export function voiceHasFixedStyle(voice: Voice): boolean {
+  const info = VOICE_INFO[voice];
+  return (!!info.azure && !info.styles) || !!info.eleven;
 }
 const styleChecked = (v: { voice: Voice | 'auto'; style: string | null }, ctx: z.RefinementCtx) => {
   const problem = voiceStyleProblem(v.voice, v.style);
@@ -2100,16 +2207,33 @@ export interface StoryboardScriptResponse {
   lines: string[];
   /** Videos left out, and why. */
   skipped: { assetId: string; title: string; reason: string }[];
+  /**
+   * What the AI had of each video it wrote from (Sprint 115): the summary of its scenes, what is
+   * said in it (its speech turned into text), and the text printed on it.
+   */
+  looked: { assetId: string; described: boolean; heard: boolean; read: boolean }[];
   language: SubtitleLanguage;
   model: string;
 }
 
 export const STORYBOARD_SCRIPT_RULES =
-  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận mục tiêu, tên các video của cùng một sản phẩm và (nếu có) tóm tắt nội dung từng video. Hãy viết kịch bản lời đọc: văn nói tự nhiên như người dẫn bán hàng đang kể, các câu ngắn gọn, dễ đọc thành tiếng, nối với nhau bằng từ nối để nghe liền một mạch (không liệt kê rời rạc): câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh có thể thấy trong video, câu cuối kêu gọi mua hoặc xem thêm. Mỗi câu sẽ được ghép với những cảnh cho thấy đúng điều nó nói, nên mỗi câu chỉ nói về một điều nhìn thấy được. Không dùng biểu tượng cảm xúc, dấu #, ký hiệu hay chữ viết tắt khó đọc; số viết sao cho đọc lên rõ ràng. Viết đúng ngôn ngữ được yêu cầu, dịch ý từ tên video nếu tên viết bằng tiếng khác. Chỉ dựa trên tên video, tóm tắt và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": ["câu 1", "câu 2"]}, không thêm chữ nào khác.';
+  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận mục tiêu, tên các video của cùng một sản phẩm và (nếu có) tóm tắt nội dung từng video. Hãy viết kịch bản lời đọc: văn nói tự nhiên như người dẫn bán hàng đang kể, các câu ngắn gọn, dễ đọc thành tiếng, nối với nhau bằng từ nối để nghe liền một mạch (không liệt kê rời rạc): câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh có thể thấy trong video, câu cuối kêu gọi mua hoặc xem thêm. Mỗi câu sẽ được ghép với những cảnh cho thấy đúng điều nó nói, nên mỗi câu chỉ nói về một điều nhìn thấy được. Không dùng biểu tượng cảm xúc, dấu #, ký hiệu hay chữ viết tắt khó đọc; số viết sao cho đọc lên rõ ràng. Viết đúng ngôn ngữ được yêu cầu, dịch ý từ tên video nếu tên viết bằng tiếng khác. Chỉ dựa trên tên video, tóm tắt, lời nói trong video, chữ in trên video và mục tiêu: lời nói và chữ trên video thường là tiếng khác, hãy hiểu rồi dịch ý, lấy từ đó thông số và điểm mạnh của sản phẩm; máy nghe và máy đọc có thể sai vài chữ, chỗ nào vô nghĩa thì bỏ qua. Không nêu giá tiền hay khuyến mãi của video gốc (tiền tệ và chương trình ở nơi khác); không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": ["câu 1", "câu 2"]}, không thêm chữ nào khác.';
 
-/** The request for a script: the goal, the length, and each video with its summary if any. */
+/** Longest speech and printed text of one video given to the AI that writes a script (Sprint 115). */
+export const STORYBOARD_HEARD_MAX = 600;
+export const STORYBOARD_READ_MAX = 300;
+
+/**
+ * The request for a script: the goal, the length, and each video with what is known of it: the
+ * summary of its scenes, what is said in it and what is printed on it (Sprint 115).
+ */
 export function storyboardScriptPrompt(
-  videos: readonly { title: string; summary: string | null }[],
+  videos: readonly {
+    title: string;
+    summary: string | null;
+    heard?: { language: string | null; text: string } | null;
+    read?: string[];
+  }[],
   goal: string,
   targetSec: number,
   language: SubtitleLanguage,
@@ -2126,10 +2250,17 @@ export function storyboardScriptPrompt(
       : 'Mục tiêu của video: giới thiệu sản phẩm cho người xem mạng xã hội.',
     `Video dài khoảng ${targetSec} giây: khoảng ${lines} câu, tổng cộng khoảng ${chars} ký tự, mỗi câu không quá ${STORYBOARD.lineMax} ký tự.`,
     'Các video:',
-    ...videos.map(
-      (v, i) =>
-        `Video ${i + 1} “${v.title.slice(0, 200)}”${v.summary ? `: ${v.summary.slice(0, 400)}` : ''}`,
-    ),
+    ...videos.flatMap((v, i) => [
+      `Video ${i + 1} “${v.title.slice(0, 200)}”${v.summary ? `: ${v.summary.slice(0, 400)}` : ''}`,
+      ...(v.heard?.text
+        ? [
+            `  Lời nói trong video ${i + 1}${v.heard.language ? ` (tiếng ${v.heard.language})` : ''}: ${v.heard.text.slice(0, STORYBOARD_HEARD_MAX)}`,
+          ]
+        : []),
+      ...(v.read?.length
+        ? [`  Chữ in trên video ${i + 1}: ${v.read.join(' / ').slice(0, STORYBOARD_READ_MAX)}`]
+        : []),
+    ]),
   ].join('\n');
 }
 

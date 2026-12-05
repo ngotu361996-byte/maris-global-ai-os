@@ -10,6 +10,7 @@ import {
   TRANSCRIBE_LANGUAGES,
   AZURE_VOICE_STYLE_LABEL,
   VOICE_INFO,
+  voiceHasFixedStyle,
   VOICE_STYLE_PRESETS,
   VOICES,
   type AssetResponse,
@@ -491,14 +492,14 @@ export function SubtitlePanel({
                         {(() => {
                           const v = voiceFor(s);
                           const info = v === 'auto' ? null : VOICE_INFO[v];
-                          // The older Azure voices cannot be told how to read.
-                          if (info?.azure && !info.styles)
+                          // The older Azure voices and ElevenLabs cannot be told how to read.
+                          if (v !== 'auto' && voiceHasFixedStyle(v))
                             return (
                               <select
                                 aria-label="Phong cách đọc"
                                 className={narrowCls}
                                 disabled
-                                title="Giọng này của Azure không đổi được phong cách. Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
+                                title="Giọng này không đổi được phong cách (giọng cũ của Azure, hoặc giọng ElevenLabs đã có sẵn cách đọc). Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
                               >
                                 <option>Giọng này không đổi phong cách</option>
                               </select>

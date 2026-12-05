@@ -9,6 +9,7 @@ import {
   SUBTITLE_LANGUAGES,
   TEXT_LEVEL_LABEL,
   VOICE_INFO,
+  voiceHasFixedStyle,
   VOICE_STYLE_PRESETS,
   storyboardCuts,
   storyboardShort,
@@ -19,6 +20,7 @@ import {
   type StoryboardVoiceResponse,
   type TextLevel,
   type SubtitleLanguage,
+  type SubtitlesResponse,
   type TextSearchesResponse,
   type VideoAnalysesResponse,
 } from '@maris/contracts';
@@ -32,6 +34,11 @@ interface Prep {
   scenes: 'none' | 'moving' | 'done' | 'failed';
   notes: 'none' | 'moving' | 'done' | 'failed';
   text: 'none' | 'moving' | 'done' | 'failed';
+  /**
+   * What is said in the video, turned into text (Sprint 115); `off` when no worker can listen,
+   * which does not hold the other steps up.
+   */
+  speech?: 'none' | 'moving' | 'done' | 'failed' | 'off';
   error: string | null;
   /** Its scenes by how much old text they show, once split and searched. */
   levels?: Record<TextLevel, number>;
@@ -88,13 +95,15 @@ export function StoryboardBox({
   const [busy, setBusy] = useState<'write' | 'read' | 'pick' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
+  /** What the AI had of the videos when it last wrote the script (Sprint 115). */
+  const [looked, setLooked] = useState<StoryboardScriptResponse['looked'] | null>(null);
   /** Videos whose scenes were sent to be described here, so each is sent once. */
   const described = useRef(new Set<string>());
   const voices = LOCALIZATION_VOICES.filter(
     (v) => v === 'auto' || language === 'vi' || !VOICE_INFO[v].azure,
   );
   const info = voice === 'auto' ? null : VOICE_INFO[voice];
-  const fixedStyle = !!info?.azure && !info.styles;
+  const fixedStyle = voice !== 'auto' && voiceHasFixedStyle(voice);
   const ids = videos.map((v) => v.id).join(',');
   const title = (id: string) => videos.find((v) => v.id === id)?.title ?? 'Video';
   const videoNo = (id: string) => videos.findIndex((v) => v.id === id) + 1;
@@ -156,6 +165,28 @@ export function StoryboardBox({
             : t.status === 'completed'
               ? 'done'
               : 'failed';
+        // What is said in the video (Sprint 115), for the AI that writes the script.
+        const subs = await api<SubtitlesResponse>(`/content/assets/${v.id}/subtitles`);
+        let heard = subs.subtitles.find((x) => x.source === 'speech');
+        const listens = subs.workers.some((w) => w.online);
+        if (start && listens && (!heard || heard.status === 'failed')) {
+          await api(`/content/assets/${v.id}/subtitles`, {
+            method: 'POST',
+            body: JSON.stringify({ mode: 'transcribe' }),
+          }).catch(() => undefined);
+          heard = (
+            await api<SubtitlesResponse>(`/content/assets/${v.id}/subtitles`)
+          ).subtitles.find((x) => x.source === 'speech');
+        }
+        p.speech = !heard
+          ? listens
+            ? 'none'
+            : 'off'
+          : heard.status === 'transcribing'
+            ? 'moving'
+            : heard.status === 'ready'
+              ? 'done'
+              : 'failed';
         if (p.scenes === 'done' && a?.scenes && p.text === 'done' && t?.spans) {
           const levels: Record<TextLevel, number> = { clean: 0, easy: 0, hard: 0 };
           for (const sc of a.scenes) levels[sceneTextLevel(sc, t.spans)]++;
@@ -179,7 +210,8 @@ export function StoryboardBox({
   };
 
   const moving = Object.values(preps).some(
-    (p) => p.scenes === 'moving' || p.notes === 'moving' || p.text === 'moving',
+    (p) =>
+      p.scenes === 'moving' || p.notes === 'moving' || p.text === 'moving' || p.speech === 'moving',
   );
   useEffect(() => {
     if (!ids) return;
@@ -228,7 +260,11 @@ export function StoryboardBox({
       if (
         now &&
         !Object.values(now).some(
-          (p) => p.scenes === 'moving' || p.notes === 'moving' || p.text === 'moving',
+          (p) =>
+            p.scenes === 'moving' ||
+            p.notes === 'moving' ||
+            p.text === 'moving' ||
+            p.speech === 'moving',
         )
       ) {
         setPreparing(false);
@@ -247,6 +283,12 @@ export function StoryboardBox({
   const ready = videos.filter(
     (v) => preps[v.id]?.scenes === 'done' && preps[v.id]?.notes === 'done',
   );
+  // Seen in full: described, searched for text, and heard where a worker can listen.
+  const seen = ready.filter(
+    (v) => preps[v.id]?.text === 'done' && preps[v.id]?.speech !== 'moving',
+  );
+  const heardCount = videos.filter((v) => preps[v.id]?.speech === 'done').length;
+  const speechOff = videos.some((v) => preps[v.id]?.speech === 'off');
 
   const lines = script.map((l) => l.replace(/\s+/g, ' ').trim());
   const fresh = !!said && said.lines.join('\n') === lines.join('\n');
@@ -261,6 +303,7 @@ export function StoryboardBox({
         body: JSON.stringify({ assetIds: videos.map((v) => v.id), goal, targetSec, language }),
       });
       setScript(r.lines);
+      setLooked(r.looked);
       setBoard(null);
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'AI chưa viết được kịch bản');
@@ -419,6 +462,30 @@ export function StoryboardBox({
                 ))}
               </select>
             </div>
+            <div className="grid gap-1 rounded border border-line p-2 text-xs">
+              <p className="text-muted">
+                Để kịch bản đúng với sản phẩm, cho AI xem các video trước: chia cảnh và mô tả cảnh,
+                đọc chữ in trên video, nghe lời nói trong video. AI dịch ý những điều đó sang lời
+                đọc.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  onClick={prepare}
+                  disabled={preparing || moving}
+                >
+                  {preparing || moving
+                    ? 'AI đang xem các video…'
+                    : `Cho AI xem trước ${videos.length} video`}
+                </button>
+                <span className="text-muted">
+                  Đã xem xong {seen.length}/{videos.length} video
+                  {heardCount > 0 ? `, nghe được lời ${heardCount} video` : ''}
+                  {speechOff ? '. Chưa có Worker nghe lời nói, AI chỉ xem hình và đọc chữ' : ''}.
+                </span>
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={btnGhostCls} onClick={write} disabled={!!busy}>
                 {busy === 'write'
@@ -467,6 +534,13 @@ export function StoryboardBox({
                   </li>
                 ))}
               </ol>
+            )}
+            {looked && script.length > 0 && (
+              <p className="text-xs text-muted">
+                AI đã dựa vào: mô tả cảnh của {looked.filter((l) => l.described).length}, lời nói
+                của {looked.filter((l) => l.heard).length}, chữ trên video của{' '}
+                {looked.filter((l) => l.read).length} trong {looked.length} video.
+              </p>
             )}
             <p className="text-xs text-muted">Viết kịch bản là một lần gọi AI có tính phí.</p>
           </>
@@ -568,7 +642,7 @@ export function StoryboardBox({
                     <div className="truncate" title={v.title}>
                       Video {i + 1}: {shortTitle(v.title, 40)}
                       {p &&
-                        ` · chia cảnh ${STEP[p.scenes]} · mô tả cảnh ${STEP[p.notes]} · tìm chữ ${STEP[p.text]}`}
+                        ` · chia cảnh ${STEP[p.scenes]} · mô tả cảnh ${STEP[p.notes]} · tìm chữ ${STEP[p.text]}${p.speech && p.speech !== 'off' ? ` · nghe lời ${STEP[p.speech]}` : ''}`}
                       {p?.error && <span className="text-danger"> · {p.error}</span>}
                     </div>
                     {p?.levels && (

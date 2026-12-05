@@ -384,9 +384,11 @@ export function AssembleCovers({
                     onBand(v === 'ai' ? null : v === 'own' ? '#000000' : v);
                   }}
                 >
-                  <option value="band">Dải màu giống nền quanh chữ cũ (nên dùng)</option>
+                  <option value="erase">
+                    Xóa chữ, vá nền, lời mới đặt đúng chỗ đã xóa (nên dùng)
+                  </option>
+                  <option value="band">Dải màu giống nền quanh chữ cũ</option>
                   <option value="ai">Theo AI (xóa chữ nơi nền trơn, dải ở nơi khác)</option>
-                  <option value="erase">Xóa chữ, vá nền (chữ to dễ để lại vệt)</option>
                   <option value="own">Dải một màu tự chọn</option>
                 </select>
               </label>

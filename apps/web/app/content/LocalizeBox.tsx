@@ -6,6 +6,7 @@ import {
   LOCALIZATION_STATUS_LABEL,
   LOCALIZATION_VOICES,
   VOICE_INFO,
+  voiceHasFixedStyle,
   VOICE_STYLE_PRESETS,
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LANGUAGES,
@@ -81,7 +82,7 @@ export function LocalizeBox({
     (v) => v === 'auto' || language === 'vi' || !VOICE_INFO[v].azure,
   );
   const info = voice === 'auto' ? null : VOICE_INFO[voice];
-  const fixedStyle = !!info?.azure && !info.styles;
+  const fixedStyle = voice !== 'auto' && voiceHasFixedStyle(voice);
   const [busy, setBusy] = useState(false);
   const path = `/content/assets/${asset.id}/localize`;
   const moving = !!run && MOVING.includes(run.status);
@@ -204,7 +205,7 @@ export function LocalizeBox({
                 aria-label="Phong cách đọc của bản mới"
                 className={`${inputCls} !w-auto`}
                 disabled
-                title="Giọng này của Azure không đổi được phong cách. Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
+                title="Giọng này không đổi được phong cách (giọng cũ của Azure, hoặc giọng ElevenLabs đã có sẵn cách đọc). Hãy chọn giọng Grant, Harper hoặc một giọng OpenAI nếu cần phong cách."
               >
                 <option>Giọng này không đổi phong cách</option>
               </select>

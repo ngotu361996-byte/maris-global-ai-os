@@ -3949,11 +3949,12 @@ test('old text is covered only while it shows (FFmpeg)', async (t) => {
 
 test('old text is hidden by bands line by line, joined where lines meet (Sprint 111)', async () => {
   const { bandOfLine, mergeBands, coverFilters, partBands } = await import('./video');
-  // A line's band reaches past its box by 0.35 of its height above and below, half that aside,
-  // in the colour around the line, or the area's when the line has none.
+  // A line's band reaches past its box by 0.15 of its height above and below (Sprint 116, the
+  // owner: "che đúng bằng chỗ cũ thôi"; 0.35 before), half that aside, in the colour around the
+  // line, or the area's when the line has none.
   const line = { x: 20, y: 70, w: 60, h: 4, fromSec: 1, toSec: 3, color: '#112233' };
   const b = bandOfLine(line, '#ffffff');
-  assert.deepEqual(b, { x: 19.3, y: 68.6, w: 61.4, h: 6.8, mode: 'color', color: '#112233', fromSec: 1, toSec: 3 });
+  assert.deepEqual(b, { x: 19.7, y: 69.4, w: 60.6, h: 5.2, mode: 'color', color: '#112233', fromSec: 1, toSec: 3 });
   assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').color, '#ffffff');
   assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').x, 0);
   // Two lines of a title at once become one band, in the colour of the larger; a line elsewhere
@@ -3977,8 +3978,8 @@ test('old text is hidden by bands line by line, joined where lines meet (Sprint 
   assert.ok(g.graph[1]!.includes('color=0x000000@1') && g.graph[1]!.includes("gte(t,3.000)"), g.graph[1]);
   assert.ok(!g.graph.some((l) => l.includes('w=1000:h=300')));
   // A new line sits on the bands that show while its part does.
-  assert.deepEqual(partBands({ covers: [cover], start: 0, length: 2 }).map((x) => x.y), [68.6]);
-  assert.deepEqual(partBands({ covers: [cover], start: 4, length: 2 }).map((x) => x.y), [78.6]);
+  assert.deepEqual(partBands({ covers: [cover], start: 0, length: 2 }).map((x) => x.y), [69.4]);
+  assert.deepEqual(partBands({ covers: [cover], start: 4, length: 2 }).map((x) => x.y), [79.4]);
   assert.deepEqual(partBands({ covers: [{ ...cover, mode: 'blur' }], start: 4, length: 2 }).map((x) => x.y), [60]);
 });
 
@@ -4151,11 +4152,14 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   assert.equal(pieces[0]!.from, 0);
   assert.equal(pieces[pieces.length - 1]!.to, 6);
   for (const p of pieces) {
-    // Always the same place, dark and see-through, never on the band at the top.
-    assert.equal(p.box!.cy, Math.round(1920 * CAPTION_FIXED_Y));
+    // Always the same place, dark and see-through, never on the band at the top: on the low band,
+    // where the old subtitles were (Sprint 116), even before that band shows.
+    assert.equal(p.box!.cy, Math.round(1920 * 0.77));
     assert.equal(p.box!.color, '#000000');
     assert.ok(p.box!.alpha! > 0, JSON.stringify(p));
-    assert.ok(p.rows.length <= 2, JSON.stringify(p));
+    // One row in letters about as big as the old subtitles' (Sprint 116: "vẫn to").
+    assert.equal(p.rows.length, 1, JSON.stringify(p));
+    assert.ok(p.fs < Math.round(86 * 0.72), JSON.stringify(p));
   }
   // While the low band shows, the box covers it whole (no strip of it around the box).
   for (const p of pieces.filter((x) => x.from >= 3)) {
@@ -4164,9 +4168,64 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   }
   // A new box starts where the sentence pauses.
   assert.equal(pieces[0]!.rows.join(' '), 'Phanh kép chống rối dây:');
-  // In the subtitles file the box is drawn see-through.
+  // Before it shows, the box is only as large as its words.
+  assert.ok(pieces[0]!.box!.w < 0.8 * 1080 - 2, JSON.stringify(pieces[0]));
+  // In the subtitles file the box is drawn nearly solid over the old subtitles (Sprint 116), so
+  // the bands under it do not show through, and see-through elsewhere.
   const ass = assembleTexts([], 1080, 1920, 6, [], [cue], undefined, 'fixed');
-  assert.ok(ass.includes('\\1c&H000000&\\1a&H50&\\p1'), ass);
+  assert.ok(ass.includes('\\1c&H000000&\\1a&H18&\\p1'), ass);
+  const high = { ...cue, bands: [{ from: 0, to: 6, spot: top }] };
+  const open = assembleTexts([], 1080, 1920, 6, [], [high], undefined, 'fixed');
+  assert.ok(open.includes('\\1c&H000000&\\1a&H50&\\p1'), open);
+});
+
+test('fixed lines move onto old subtitles low in the frame, one row, box no larger than the old line (Sprint 116)', async () => {
+  const { captionPieces, CAPTION_FIXED_Y, twoRows, lineWidth } = await import('./video');
+  const line = (spots: { mid: number; h: number }[]) => ({
+    from: 0,
+    to: 4,
+    text: 'Rãnh trơn, đâm cá nhanh và ngọt.',
+    spot: null,
+    caption: true,
+    bands: spots.map((s, i) => ({ from: i, to: i + 1, spot: { midX: 50, w: 80, color: '#e0e0e0', ...s } })),
+  });
+  // Old subtitles one and two rows high at the bottom: the words in one row at their place, the
+  // box covering the old line of the moment and no more.
+  const spots = [{ mid: 87.6, h: 3.4 }, { mid: 87.7, h: 7 }];
+  const low = captionPieces([line(spots)], 1080, 1920, 86, 'fixed');
+  for (const p of low) {
+    assert.equal(p.rows.length, 1, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.8765 * 1920) < 4, JSON.stringify(p));
+    const mid = (p.from + p.to) / 2;
+    const s = mid < 2 ? spots[Math.floor(mid)]! : null;
+    if (s) {
+      assert.ok(p.box!.y <= (s.mid - s.h / 2) * 19.2 + 1 && p.box!.y + p.box!.h >= (s.mid + s.h / 2) * 19.2 - 1, JSON.stringify(p));
+      assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
+    } else assert.ok(p.box!.h <= p.fs * 1.4 && p.box!.w < 0.8 * 1080, JSON.stringify(p));
+  }
+  // Old subtitles erased rather than covered: the words just where they were, with no box.
+  const gone = line(spots);
+  gone.bands = gone.bands.map((b) => ({ ...b, spot: { ...b.spot, color: undefined as unknown as string, erase: true } }));
+  for (const p of captionPieces([gone], 1080, 1920, 86, 'fixed')) {
+    assert.equal(p.box!.color, undefined, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.8765 * 1920) < 4, JSON.stringify(p));
+  }
+  // Erased lines low but spread over more than a fifth of the frame: the words on the erased line
+  // shown longest, still with no box (the owner's reel video, 12-06).
+  const spread = line([{ mid: 72.5, h: 5 }, { mid: 72.5, h: 5 }, { mid: 90, h: 3 }]);
+  spread.bands = spread.bands.map((b) => ({ ...b, spot: { ...b.spot, color: undefined as unknown as string, erase: true } }));
+  for (const p of captionPieces([spread], 1080, 1920, 86, 'fixed')) {
+    assert.equal(p.box!.color, undefined, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.725 * 1920) < 4, JSON.stringify(p));
+  }
+  // Old text high in the frame, or a tall block low, does not move the place.
+  for (const spots of [[{ mid: 12, h: 5 }], [{ mid: 80, h: 30 }]])
+    for (const p of captionPieces([line(spots)], 1080, 1920, 86, 'fixed'))
+      assert.equal(p.box!.cy, Math.round(1920 * CAPTION_FIXED_Y));
+  // Two rows break where the phrase pauses when that is about as even, else as evenly as can be.
+  const room = lineWidth('Rãnh trơn, đâm cá nhanh') + 1;
+  assert.deepEqual(twoRows('Rãnh trơn, đâm cá nhanh và ngọt.'.split(' '), room), ['Rãnh trơn,', 'đâm cá nhanh và ngọt.']);
+  assert.deepEqual(twoRows('một hai ba bốn năm sáu bảy tám'.split(' '), 100), ['một hai ba bốn', 'năm sáu bảy tám']);
 });
 
 test('assembling: the owner\'s logo goes over the whole video, under the texts (Sprint 114)', async () => {

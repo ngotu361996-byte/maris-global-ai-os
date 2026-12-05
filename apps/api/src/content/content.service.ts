@@ -48,6 +48,7 @@ import {
   type ItemResponse,
   type ItemStatus,
   type QaReport,
+  type VisualCheckMode,
   type VisualFinding,
   type Publish,
   type Review,
@@ -1119,6 +1120,12 @@ export class ContentService {
           )
       : [];
     const sourceById = new Map(sources.map((s) => [s.id, s]));
+    // A check made against a video is an assembled video's own check (Sprint 116).
+    const visualMode: VisualCheckMode = sourceById
+      .get(visual?.sourceAssetId ?? '')
+      ?.mime?.startsWith('video/')
+      ? 'assembled'
+      : 'source';
     const skillIds = [...new Set(versions.map((v) => v.skillId).filter((x): x is string => !!x))];
     const skills = skillIds.length
       ? await tx
@@ -1175,10 +1182,12 @@ export class ContentService {
         item,
         versions.find((v) => v.version === item.currentVersion),
         visual,
+        visualMode,
       ),
       visualCheck: visual
         ? {
             version: visual.version,
+            mode: visualMode,
             sourceAssetId: visual.sourceAssetId,
             verdict: visual.verdict,
             findings: visual.findings as VisualFinding[],
@@ -1425,7 +1434,12 @@ function versionResponse(
 }
 
 /** The quality checks of an item's current version, or null when it has none. */
-function qaOf(item: ItemRow, v: VersionRow | undefined, visual?: VisualRow): QaReport | null {
+function qaOf(
+  item: ItemRow,
+  v: VersionRow | undefined,
+  visual?: VisualRow,
+  mode: VisualCheckMode = 'source',
+): QaReport | null {
   if (!v) return null;
   const report = qaReport({
     kind: item.kind,
@@ -1439,7 +1453,11 @@ function qaOf(item: ItemRow, v: VersionRow | undefined, visual?: VisualRow): QaR
     durationMs: v.durationMs,
   });
   return visual && visual.version === v.version
-    ? withVisualFindings(report, visual.findings as VisualFinding[])
+    ? withVisualFindings(
+        report,
+        visual.findings as VisualFinding[],
+        mode === 'assembled' ? 'AI tự kiểm tra video dựng' : undefined,
+      )
     : report;
 }
 

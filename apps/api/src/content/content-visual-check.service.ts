@@ -8,7 +8,11 @@ import {
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { schema, uuidv7 } from '@maris/db';
+import { and, eq } from 'drizzle-orm';
 import {
+  LOGO_POSITION_LABEL,
+  VISUAL_ASSEMBLED_RULES,
+  visualAssembledPrompt,
   COVER_REVIEW_LIMITS,
   COVER_REVIEW_RULES,
   coverReviewPrompt,
@@ -37,7 +41,7 @@ import { mediaInfo } from '../files/media-info';
 import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentService } from './content.service';
 
-const { aiProviderCalls, contentVisualChecks } = schema;
+const { aiProviderCalls, contentVisualChecks, workerJobs } = schema;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
 const SENDABLE = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const MAX_BYTES = VISUAL_CHECK_LIMITS.maxImageMb * 1024 * 1024;
@@ -92,9 +96,33 @@ export class ContentVisualCheckService {
   ): Promise<ItemDetailResponse> {
     const prepared = await this.prepare(ctx, itemId, 'video');
     const sheet = await readSheet(body, VIDEO_CHECK_LIMITS);
+    const frames = { mime: 'image/jpeg', data: sheet.toString('base64') };
+    const more = {
+      mode: prepared.assembled ? 'assembled' : 'source',
+      frames: times,
+      framesFrom: 'browser',
+      sheetSha256: createHash('sha256').update(sheet).digest('hex'),
+    };
+    // A video assembled from other videos (Sprint 116) has no image to compare with: the AI checks
+    // its frames alone, told which lines and logo were put on it.
+    if (prepared.assembled)
+      return this.compare(
+        ctx,
+        itemId,
+        prepared,
+        [
+          { role: 'system', content: VISUAL_ASSEMBLED_RULES },
+          {
+            role: 'user',
+            content: visualAssembledPrompt({ note: prepared.note, times, ...prepared.assembled }),
+            images: [frames],
+          },
+        ],
+        more,
+      );
     const images = [
       await read(this.content.assetFile(ctx, prepared.source.id), prepared.source.mime),
-      { mime: 'image/jpeg', data: sheet.toString('base64') },
+      frames,
     ];
     return this.compare(
       ctx,
@@ -104,11 +132,7 @@ export class ContentVisualCheckService {
         { role: 'system', content: VISUAL_VIDEO_RULES },
         { role: 'user', content: visualVideoPrompt(prepared.note, times), images },
       ],
-      {
-        frames: times,
-        framesFrom: 'browser',
-        sheetSha256: createHash('sha256').update(sheet).digest('hex'),
-      },
+      more,
     );
   }
 
@@ -131,15 +155,26 @@ export class ContentVisualCheckService {
           'VISUAL_TOO_LARGE',
           `Ảnh lớn hơn ${VISUAL_CHECK_LIMITS.maxImageMb} MB nên không gửi cho AI được`,
         );
-      // The first source that is an image the AI can read is the one compared with.
+      // The first source that is an image the AI can read is the one compared with. A video made
+      // from other videos (Sprint 116) is checked on its own: its first video stands as the source.
       let source: { id: string; title: string; mime: string } | null = null;
+      let assembled: Awaited<ReturnType<ContentVisualCheckService['assembledLook']>> | null = null;
       for (const id of version.sourceAssetIds) {
         const a = await this.content.assetIn(tx, ctx, id);
-        if (a.storageKey && SENDABLE.has(a.mime ?? '') && (a.sizeBytes ?? 0) <= MAX_BYTES) {
-          source = { id: a.id, title: a.title, mime: a.mime! };
+        if (kind === 'video' && a.storageKey && a.mime?.startsWith('video/')) {
+          source = { id: a.id, title: a.title, mime: a.mime };
+          assembled = await this.assembledLook(tx, version.workerJobId);
           break;
         }
       }
+      if (!source)
+        for (const id of version.sourceAssetIds) {
+          const a = await this.content.assetIn(tx, ctx, id);
+          if (a.storageKey && SENDABLE.has(a.mime ?? '') && (a.sizeBytes ?? 0) <= MAX_BYTES) {
+            source = { id: a.id, title: a.title, mime: a.mime! };
+            break;
+          }
+        }
       if (!source)
         throw bad(
           'VISUAL_NO_SOURCE',
@@ -151,9 +186,49 @@ export class ContentVisualCheckService {
         mime: version.mime!,
         note: version.note ?? '',
         source,
+        assembled,
         candidates,
       };
     });
+  }
+
+  /**
+   * The new lines and the logo the assembly job put on a video (Sprint 116), for the AI to tell
+   * them from old text; nothing when the video was not made by an assembly job.
+   */
+  private async assembledLook(
+    tx: Parameters<Parameters<DbService['withContext']>[1]>[0],
+    jobId: string | null,
+  ): Promise<{
+    known: boolean;
+    lines: string[];
+    subtitles: boolean;
+    logo: { at: string; sizePct: number } | null;
+  }> {
+    const none = { known: false, lines: [], subtitles: false, logo: null };
+    if (!jobId) return none;
+    const [job] = await tx
+      .select({ input: workerJobs.input })
+      .from(workerJobs)
+      .where(and(eq(workerJobs.id, jobId), eq(workerJobs.kind, 'media.assemble')));
+    if (!job) return none;
+    const input = job.input as {
+      clips?: { caption?: unknown; subtitleId?: unknown }[];
+      logoAssetId?: unknown;
+      logo?: { position?: keyof typeof LOGO_POSITION_LABEL; sizePct?: number };
+    };
+    const lines = (input.clips ?? [])
+      .map((c) => (typeof c?.caption === 'string' ? c.caption : ''))
+      .filter((l) => l.trim());
+    const logo =
+      typeof input.logoAssetId === 'string'
+        ? {
+            at: LOGO_POSITION_LABEL[input.logo?.position ?? 'top-left'] ?? 'Góc trên trái',
+            sizePct: Number(input.logo?.sizePct) || 22,
+          }
+        : null;
+    const subtitles = (input.clips ?? []).some((c) => typeof c?.subtitleId === 'string');
+    return { known: true, lines, subtitles, logo };
   }
 
   /** The providers that may look at pictures, a model marked "vision" first; refuses when none. */
@@ -345,6 +420,7 @@ export class ContentVisualCheckService {
         targetId: itemId,
         metadata: {
           version: prepared.version,
+          mode: 'source',
           sourceAssetId: prepared.source.id,
           verdict: found.verdict,
           findings: found.findings.map((f) => f.kind),
