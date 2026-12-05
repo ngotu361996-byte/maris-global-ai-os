@@ -5,7 +5,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
   ASSEMBLE_LIMITS,
@@ -52,6 +52,8 @@ import {
   sceneTextLevel,
   textAreasResultSchema,
   textSpans,
+  textsFromTextAreas,
+  STORYBOARD_HEARD_MAX,
   type TextLevel,
 } from '@maris/contracts';
 import type { ChatTurn } from '../ai/adapters';
@@ -68,7 +70,7 @@ import { SecretVaultService } from '../secrets/secret-vault.service';
 import { ContentMediaService } from './content-media.service';
 import { ContentService } from './content.service';
 
-const { aiProviderCalls, contentMediaOutputs, contentSceneNotes } = schema;
+const { aiProviderCalls, contentMediaOutputs, contentSceneNotes, contentSubtitles } = schema;
 const bad = (code: string, message: string) => new BadRequestException({ code, message });
 /** How long the AI may take to look at the sheet and answer. */
 const DESCRIBE_TIMEOUT_MS = 120_000;
@@ -729,7 +731,13 @@ export class ContentScenesService {
     const input = storyboardSchema.parse(raw);
     const prepared = await this.db.withContext(ctx, async (tx) => {
       await this.control.assertRunning(tx, ctx.tenantId);
-      const videos: { title: string; summary: string | null }[] = [];
+      const videos: {
+        title: string;
+        summary: string | null;
+        heard: { language: string | null; text: string } | null;
+        read: string[];
+      }[] = [];
+      const looked: StoryboardScriptResponse['looked'] = [];
       const skipped: StoryboardScriptResponse['skipped'] = [];
       for (const id of new Set(input.assetIds)) {
         const asset = await this.content.assetIn(tx, ctx, id);
@@ -755,11 +763,52 @@ export class ContentScenesService {
             );
           summary = row?.summary || null;
         }
-        videos.push({ title: asset.title, summary });
+        // What is said in the video (Sprint 115): its latest speech turned into text.
+        const [speech] = await tx
+          .select({ language: contentSubtitles.language, cues: contentSubtitles.cues })
+          .from(contentSubtitles)
+          .where(
+            and(
+              eq(contentSubtitles.tenantId, ctx.tenantId),
+              eq(contentSubtitles.assetId, id),
+              eq(contentSubtitles.source, 'speech'),
+              eq(contentSubtitles.status, 'ready'),
+            ),
+          )
+          .orderBy(desc(contentSubtitles.createdAt))
+          .limit(1);
+        const said = (speech?.cues ?? [])
+          .map((c) => c.text.replace(/\s+/g, ' ').trim())
+          .filter(Boolean)
+          .join(' ')
+          .slice(0, STORYBOARD_HEARD_MAX);
+        const heard = said ? { language: speech!.language, text: said } : null;
+        // And what is printed on it: the text its latest search read surely, each once.
+        const [search] = await this.jobs.findByInput(tx, ctx, 'media.find_text', 'assetId', id, 1);
+        const result =
+          search?.response.status === 'completed'
+            ? textAreasResultSchema.safeParse(search.response.result)
+            : null;
+        const read = result?.success
+          ? [
+              ...new Set(
+                textsFromTextAreas(result.data)
+                  .map((t) => t.trim())
+                  .filter(Boolean),
+              ),
+            ]
+          : [];
+        videos.push({ title: asset.title, summary, heard, read });
+        looked.push({
+          assetId: id,
+          described: !!summary,
+          heard: !!heard,
+          read: read.length > 0,
+        });
       }
       if (videos.length === 0)
         throw bad('STORYBOARD_NO_VIDEO', 'Không có video nào dùng được trong các video đã chọn');
-      return { videos, skipped, candidates: await this.candidates(tx, ctx) };
+      return { videos, skipped, looked, candidates: await this.candidates(tx, ctx) };
     });
     const routed = await this.ask(ctx, prepared.candidates, [
       { role: 'system', content: STORYBOARD_SCRIPT_RULES },
@@ -815,6 +864,7 @@ export class ContentScenesService {
     return {
       lines,
       skipped: prepared.skipped,
+      looked: prepared.looked,
       language: input.language,
       model: routed.model ?? '',
     };

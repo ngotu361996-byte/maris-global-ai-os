@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'reac
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
+  ASSEMBLED_CHECK,
   ASSET_KIND_LABEL,
   ITEM_KIND_LABEL,
   ITEM_KINDS,
@@ -28,7 +29,7 @@ import { useMe } from '@/lib/useMe';
 import { AiWriter } from './AiWriter';
 import { MetaPublish } from './MetaPublish';
 import { QaBadge, QaPanel } from './QaPanel';
-import { VisualCheck } from './VisualCheck';
+import { assembledVideo, VisualCheck } from './VisualCheck';
 import { VoiceOver } from './VoiceOver';
 import { TiktokPublish } from './TiktokPublish';
 import { YoutubePublish } from './YoutubePublish';
@@ -258,13 +259,16 @@ function ItemsPage() {
     try {
       const base = `/content/items/${detail.id}`;
       url = await fileUrl(`${base}/versions/${detail.currentVersion}/file?inline=1`);
-      const { file, times } = await frameSheet(url);
+      const own = assembledVideo(detail);
+      const { file, times } = await frameSheet(url, own ? ASSEMBLED_CHECK.frames : undefined);
       done(
         await uploadTo<ItemDetailResponse>(
           `${base}/visual-check-video?times=${times.join(',')}`,
           file,
         ),
-        `AI đã so ${times.length} khung hình của video với ảnh gốc.`,
+        own
+          ? `AI đã kiểm tra ${times.length} khung hình của video dựng.`
+          : `AI đã so ${times.length} khung hình của video với ảnh gốc.`,
       );
     } catch (err) {
       fail(err);

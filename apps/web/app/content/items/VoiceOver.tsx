@@ -8,6 +8,7 @@ import {
   type Voice,
   VOICE_DEFAULT_STYLE,
   AZURE_SPEECH_SECRET_NAME,
+  ELEVENLABS_SECRET_NAME,
   VOICE_INFO,
   VOICEOVER_LIMITS,
   VOICES,
@@ -93,6 +94,7 @@ export function VoiceOver({
               thanh mới (bản nháp).
               {lang === 'vi' &&
                 ` Các giọng có chữ “Azure” là giọng tiếng Việt của Azure Speech: cần secret tên “${AZURE_SPEECH_SECRET_NAME}” trong Secret Vault, và tiền trả cho Azure không tính vào ngân sách AI. Grant và Harper (MAI-Voice, bản thử nghiệm của Azure) đọc biểu cảm hơn và có phong cách riêng; giá của chúng Azure chưa công bố rõ nên số tiền MARIS ghi lại chỉ là ước lượng.`}
+              {` Các giọng “ElevenLabs” đọc được mọi ngôn ngữ: cần secret tên “${ELEVENLABS_SECRET_NAME}” trong Secret Vault. Bốn giọng ElevenLabs-nữ, -nam, -nữ-2, -nam-2 là chỗ cho giọng riêng của anh/chị: thêm secret “elevenlabs.voice_nu”, “elevenlabs.voice_nam”, “elevenlabs.voice_nu_2” hoặc “elevenlabs.voice_nam_2” chứa mã giọng (Voice ID) lấy từ Voice Library. Jessica, Liam, Sarah, Brian, Charlie, Laura là giọng tiếng Anh có sẵn. ElevenLabs tính theo ký tự của gói tháng, số tiền MARIS ghi lại chỉ là ước lượng.`}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>
@@ -125,7 +127,11 @@ export function VoiceOver({
                 </select>
               </label>
             </div>
-            {info?.azure && !info.styles ? (
+            {info?.eleven ? (
+              <p className="text-xs text-muted">
+                Giọng ElevenLabs đọc theo cách riêng của giọng, không nhận phong cách hay tốc độ.
+              </p>
+            ) : info?.azure && !info.styles ? (
               <p className="text-xs text-muted">
                 Giọng này của Azure không đổi được phong cách đọc. Hãy chọn giọng Grant, Harper hoặc
                 một giọng OpenAI nếu cần phong cách.

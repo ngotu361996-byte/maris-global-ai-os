@@ -271,6 +271,42 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 117 – Giọng đọc ElevenLabs (Giai đoạn 15)
+
+Chủ hệ thống thích giọng "cô gái hoạt ngôn và thanh niên tự tin" và hỏi gắn CapCut; CapCut không cho phần mềm khác dùng giọng của
+họ, nên chủ hệ thống chọn ElevenLabs (2026-12-06):
+
+- Giọng mới ở mọi chỗ chọn giọng (đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động), đọc được mọi ngôn ngữ:
+  bốn chỗ cho giọng riêng `eleven-nu` (cô gái trẻ hoạt ngôn), `eleven-nam` (thanh niên tự tin), `eleven-nu-2`, `eleven-nam-2`,
+  và sáu giọng tiếng Anh có sẵn của ElevenLabs (Jessica, Liam, Sarah, Brian, Charlie, Laura; chủ hệ thống xin thêm giọng hay).
+- Key trong Secret Vault tên cố định `elevenlabs.api_key` (`ELEVENLABS_SECRET_NAME`); máy chủ là `ELEVENLABS_URL` (mặc định
+  `https://api.elevenlabs.io`). Model `eleven_v4` (trang ElevenLabs của chủ hệ thống báo v4 vừa ra); ElevenLabs từ chối model đó (lỗi 400/404/422 có nhắc tới model) thì dùng `eleven_v3` từ đó về sau. Độ ổn định 0,5 ("Natural"). Mã giọng mặc định nằm ở `VOICE_INFO[...].eleven.id`; bốn
+  chỗ giọng riêng được thay bằng Voice ID trong secret `elevenlabs.voice_nu`, `_nam`, `_nu_2`, `_nam_2` (ví dụ giọng tiếng Việt từ
+  Voice Library).
+- Không nhận phong cách hay tốc độ (`voiceHasFixedStyle`); câu dài hơn thời gian của nó vẫn được đọc nhanh lên khi ghép như cũ.
+- Bận (429) thì chờ rồi thử lại tối đa 4 lần; từ chối key, hết ký tự của gói, không tìm thấy giọng đều báo rõ bằng tiếng Việt.
+  Chi phí ghi trong audit là ước lượng (`usdPerMillionChars` 220, theo gói Creator), không vào ngân sách AI.
+- Chưa chạy với tài khoản ElevenLabs thật: tài liệu ElevenLabs bị chặn trong môi trường làm việc, nên địa chỉ, header và tham số
+  theo hiểu biết sẵn có; test dùng máy giả lập. Không có migration, không đổi Worker.
+
+## Sprint 116 – AI tự kiểm tra video dựng (Giai đoạn 15)
+
+Khâu 6 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:
+
+- `POST content/items/:id/visual-check-video` nhận ra video dựng từ video khác (nguồn có video): AI chỉ xem bảng khung hình (trình duyệt lấy `ASSEMBLED_CHECK.frames` 12 khung thay vì 6), theo luật `VISUAL_ASSEMBLED_RULES`: chữ cũ hay logo cũ còn sót, dải che quá to hoặc để vệt, lời mới bị cắt hay khó đọc, logo mới có vấn đề. Chữ in trên sản phẩm không tính là chữ cũ.
+- Lời mới (`caption` của từng đoạn, mỗi câu một lần) và chỗ, cỡ logo được đọc từ việc `media.assemble` đã làm ra phiên bản (`item_versions.worker_job_id`), để AI không coi chúng là chữ cũ. Video có nguồn là video nhưng không do việc dựng làm ra thì AI được báo là không rõ lời mới.
+- `VisualCheckResponse.mode` = `source` | `assembled`; loại lỗi mới `caption` (QA `VISUAL_CAPTION`); cảnh báo ghi "AI tự kiểm tra video dựng – …". Bản ghi audit có `mode`.
+- Lời cố định (Sprint 114) dời xuống đúng chỗ phụ đề cũ khi phụ đề cũ nằm thấp (giữa vùng từ 60% chiều cao trở xuống, cả khối cao không quá 20%): một khung đen vừa che chữ cũ vừa mang lời mới, không còn hai khối (video thử lưỡi câu của chủ hệ thống, 2026-12-06). Câu quá dài cho một hàng chia hai hàng gần đều nhau, ưu tiên ngắt ở dấu phẩy (`twoRows`). Sau đó chủ hệ thống xem 3 mẫu quảng cáo phao và yêu cầu "che đúng bằng chỗ cũ thôi": khung lời đúng bằng chỗ phụ đề cũ, chữ thu nhỏ cho vừa (một hoặc hai hàng, không nhỏ hơn `CAPTION_SHRINK_MIN`), khung gần đặc (`1a&H18`) để dải che bên dưới không lộ màu; dải che mỗi dòng chữ cũ chỉ rộng hơn khung chữ 0,15 chiều cao dòng (`BAND_GROW`, trước là 0,35). Lần sau chủ hệ thống vẫn thấy "vẫn to": lời giờ một hàng, cỡ chữ theo chiều cao dòng chữ cũ (`text * 0.62`, trong khoảng 60–100% cỡ cố định), câu dài hiện từng cụm (`oneRowPieces`, ngắt ở dấu câu); khung chỉ ôm chữ mới và dòng chữ cũ đang hiện lúc đó, không ôm cả vùng của mọi dòng. Kiểu xóa (`erase`) có từng dòng (`pieces`) cũng cho chỗ đặt lời theo từng dòng: lời cố định đặt đúng chỗ dòng chữ cũ đã xóa, không có khung, chỉ chữ có viền (chủ hệ thống muốn thử, 2026-12-06). Chủ hệ thống chốt kiểu này: khung dựng giờ mặc định cách che là **xóa chữ, vá nền, lời mới đặt đúng chỗ đã xóa** (`erase`), đứng đầu danh sách. Khi các dòng chữ cũ ở thấp trải quá 20% chiều cao mà đều đã xóa, lời mới đặt lên dòng đã xóa hiện lâu nhất, không có khung (video máy câu 1 của chủ hệ thống). Worker cần chạy lại; không có migration.
+
+## Sprint 115 – AI nghe và đọc video nguồn trước khi viết kịch bản (Giai đoạn 15)
+
+Khâu 1 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:
+
+- `POST content/assemble/storyboard/script` đưa cho AI, với mỗi video, lời nói trong video (phụ đề `speech` mới nhất đã xong, tối đa `STORYBOARD_HEARD_MAX` 600 ký tự) và chữ in trên video (chữ lần tìm chữ mới nhất đọc chắc, mỗi chữ một lần, tối đa 300 ký tự), ngoài tóm tắt cảnh. Luật viết: hiểu rồi dịch ý, lấy thông số và điểm mạnh từ đó, bỏ chỗ máy nghe hay đọc sai, không nêu giá hay khuyến mãi của video gốc.
+- Kết quả có thêm `looked` (mỗi video: có mô tả cảnh, có lời nói, có chữ trên video hay không); khung dựng ghi "AI đã dựa vào…".
+- Bước 2 của khung dựng có nút **Cho AI xem trước N video**: chia cảnh, mô tả cảnh, tìm chữ và (khi có Worker nghe được) nghe lời nói. Không có Worker nghe lời thì AI vẫn xem hình và đọc chữ.
+- Khâu "chọn cảnh ít chữ cũ" đã có từ Sprint 112 (AI ưu tiên cảnh Sạch rồi Dễ che). Không có migration, không đổi Worker.
+
 ## Sprint 114 – Lời cố định một chỗ, logo riêng, hỏi chữ chưa chắc (Giai đoạn 15)
 
 Theo đề xuất chủ hệ thống chọn ngày 2026-12-06 sau khi xem video thử hai máy câu ("sửa đi"):

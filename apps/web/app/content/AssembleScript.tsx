@@ -8,6 +8,7 @@ import {
   SUBTITLE_LANGUAGE_LABEL,
   SUBTITLE_LANGUAGES,
   VOICE_INFO,
+  voiceHasFixedStyle,
   VOICE_STYLE_PRESETS,
   type AssemblyScriptInput,
   type AssemblyScriptResponse,
@@ -55,7 +56,7 @@ export function AssembleScript({
     (v) => v === 'auto' || language === 'vi' || !VOICE_INFO[v].azure,
   );
   const info = voice === 'auto' ? null : VOICE_INFO[voice];
-  const fixedStyle = !!info?.azure && !info.styles;
+  const fixedStyle = voice !== 'auto' && voiceHasFixedStyle(voice);
   const sources = useMemo(
     () => (typeof parts === 'string' ? [] : [...new Set(parts.map((p) => p.assetId))]),
     [parts],

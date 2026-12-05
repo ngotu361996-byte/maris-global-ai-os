@@ -254,6 +254,16 @@ export const LOCALIZATION_VOICES = [
   'azure-namminh',
   'azure-mai-grant',
   'azure-mai-harper',
+  'eleven-nu',
+  'eleven-nam',
+  'eleven-nu-2',
+  'eleven-nam-2',
+  'eleven-en-jessica',
+  'eleven-en-liam',
+  'eleven-en-sarah',
+  'eleven-en-brian',
+  'eleven-en-charlie',
+  'eleven-en-laura',
 ] as const;
 
 /** A run as asked, before the style is checked against the voice (see `localizeSchema`). */

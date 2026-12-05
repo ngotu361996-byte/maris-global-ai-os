@@ -171,6 +171,26 @@ dễ che, khó che và những chữ sẽ bị che. Bước **5**: bấm **AI ch
 nhiêu giây hình; đổi, thêm hay bỏ cảnh ở ô chọn. Câu nào thiếu hình thì thêm cảnh, rồi bấm **Điền vào khung dựng**. Sau đó chọn
 nhạc ở bước **7** và bấm **Dựng video**. Viết kịch bản, mô tả cảnh, đọc lời và chọn cảnh là các lần gọi AI có tính phí.
 
+**AI nghe và đọc video trước khi viết kịch bản** (Sprint 115): ở bước **2. Kịch bản lời đọc**, bấm **Cho AI xem trước N video**
+và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả cảnh, đọc chữ in trên video và nghe lời nói trong video (cần Worker
+có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
+video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
+
+**Giọng đọc ElevenLabs** (Sprint 117): có thêm hai giọng **ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)** và **ElevenLabs-nam
+(thanh niên, tự tin)** ở mọi ô chọn giọng (đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động). Cần một tài khoản
+ElevenLabs: vào elevenlabs.io, mục **API Keys**, tạo key rồi vào **Secret Vault** của MARIS thêm secret tên `elevenlabs.api_key`
+và dán key. Bốn giọng **ElevenLabs-nữ**, **-nam**, **-nữ-2**, **-nam-2** là chỗ cho giọng riêng (ví dụ giọng tiếng Việt thêm
+từ **Voice Library** của ElevenLabs): chép **Voice ID** của giọng đó vào secret `elevenlabs.voice_nu`, `elevenlabs.voice_nam`,
+`elevenlabs.voice_nu_2` hoặc `elevenlabs.voice_nam_2`. Giọng tiếng Anh có sẵn: Jessica (nữ trẻ tươi vui), Liam (nam trẻ tự tin),
+Sarah (nữ nhẹ nhàng), Brian (nam trầm ấm), Charlie (nam sôi nổi, giọng Úc), Laura (nữ trẻ năng động). Giọng ElevenLabs đọc theo cách
+riêng của giọng, không nhận phong cách hay tốc độ. ElevenLabs tính theo ký tự của gói tháng; số tiền MARIS ghi lại chỉ là ước lượng
+và không tính vào ngân sách AI.
+
+**AI tự kiểm tra video dựng** (Sprint 116): mở video dựng trong **Kho thành phẩm**, ở khung **AI tự kiểm tra video dựng** bấm
+**Cho AI kiểm tra video**. Trình duyệt lấy 12 khung hình đều trong video, AI xem và chỉ ra chữ cũ hay logo cũ còn sót, dải che
+xấu hoặc che mất sản phẩm, lời mới bị cắt hay khó đọc, logo mới có vấn đề. Lỗi hiện thành cảnh báo trong Kiểm định tự động, ghi
+rõ khung và giây. AI chỉ thấy 12 khung, không nghe tiếng: người duyệt vẫn tự xem hết video. Mỗi lần kiểm tra tốn một ít tiền.
+
 **Lời cố định, logo riêng và chữ chưa chắc** (Sprint 114): ở bước **8. Che chữ cũ và phụ đề**, ô **Lời của từng đoạn nằm ở
 đâu** mặc định là **Cố định một chỗ phía dưới**: lời nằm yên trong khung tối, không nhảy theo chữ cũ. Ô **Logo của anh/chị** chọn
 một ảnh trong kho (PNG nền trong suốt là đẹp nhất); logo được đặt ở góc có logo cũ, chỉnh góc và độ rộng được. Nếu AI đọc thấy
