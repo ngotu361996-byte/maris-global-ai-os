@@ -23,6 +23,7 @@ import {
   VIDEO_QUALITIES,
   VIDEO_QUALITY_LABEL,
   WORKER_JOB_STATUS_LABEL,
+  type AssembleCaptionPlace,
   type AssembleTextPosition,
   type AssembleTextWhen,
   type AssembleTransition,
@@ -43,6 +44,7 @@ import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
 import { AssembleCovers, bandCovers, type CoversByAsset } from './AssembleCovers';
+import { AssembleLook, type AssembleLogo } from './AssembleLook';
 import { AssembleSubtitles, shortTitle, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 import { AssembleScript } from './AssembleScript';
@@ -214,6 +216,9 @@ export function AssemblePanel({
   const [textColor, setTextColor] = useState<string>(ASSEMBLE_TEXT_COLOR);
   const [textOutline, setTextOutline] = useState<string>(ASSEMBLE_TEXT_OUTLINE);
   const [coversBy, setCoversBy] = useState<CoversByAsset>({});
+  // Lines of the script at one fixed place, and the owner's logo (Sprint 114).
+  const [captionAt, setCaptionAt] = useState<AssembleCaptionPlace>('fixed');
+  const [logo, setLogo] = useState<AssembleLogo | null>(null);
   const [subLanguage, setSubLanguage] = useState<SubtitleLanguage | ''>('');
   const [subtitlesBy, setSubtitlesBy] = useState<SubtitleByAsset>({});
   const [busy, setBusy] = useState(false);
@@ -410,6 +415,9 @@ export function AssemblePanel({
       duckMusic: duck,
       textColor,
       textOutline,
+      captionAt,
+      logoAssetId: logo?.assetId ?? null,
+      ...(logo ? { logo: { position: logo.position, sizePct: logo.sizePct } } : {}),
       title: title.trim() || null,
       transition,
       intro: intro ? { assetId: intro, seconds: introSec } : null,
@@ -1065,6 +1073,14 @@ export function AssemblePanel({
                 onLanguage={setSubLanguage}
                 onSubtitles={setSubtitlesBy}
                 hidesText={hideText}
+              />
+              <AssembleLook
+                captionAt={captionAt}
+                onCaptionAt={setCaptionAt}
+                logo={logo}
+                onLogo={setLogo}
+                images={images}
+                covers={hideText ? coversBy : {}}
               />
             </div>
           </AssembleStep>

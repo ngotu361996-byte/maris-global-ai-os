@@ -84,6 +84,8 @@ const USES_COVER_ERASE = sql`(jsonb_path_exists(${schema.workerJobs.input}, '$.c
 /** A still picture before the first part or after the last of an assembly (Sprint 103). */
 const USES_ASSEMBLE_STILLS = sql`(jsonb_typeof(${schema.workerJobs.input}->'intro') = 'object'
   OR jsonb_typeof(${schema.workerJobs.input}->'outro') = 'object')`;
+/** The owner's logo over an assembly (Sprint 114): a worker that cannot would leave it out. */
+const USES_ASSEMBLE_LOGO = sql`(${schema.workerJobs.input}->>'logoAssetId') IS NOT NULL`;
 const USES_ASSEMBLE_TEXT_COLOR = sql`((jsonb_array_length(COALESCE(${schema.workerJobs.input}->'texts', '[]'::jsonb)) > 0
     OR jsonb_path_exists(${schema.workerJobs.input}, '$.clips[*] ? (@.subtitleId != null)'))
   AND (lower(COALESCE(${schema.workerJobs.input}->>'textColor', '#ffffff')) <> '#ffffff'
@@ -466,6 +468,9 @@ export class WorkerJobsService {
             caps.includes('media.assemble.stills')
               ? sql`true`
               : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_STILLS})`,
+            caps.includes('media.assemble.logo')
+              ? sql`true`
+              : sql`NOT (${workerJobs.kind} = 'media.assemble' AND ${USES_ASSEMBLE_LOGO})`,
             sql`${workerJobs.minFreeRamMb} <= ${freeRam}`,
             sql`(NOT (${d.id}::uuid = ANY(${workerJobs.excludedDeviceIds}))
                  OR ${workerJobs.targetDeviceId} = ${d.id}
