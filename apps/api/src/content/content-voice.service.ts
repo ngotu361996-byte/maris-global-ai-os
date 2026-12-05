@@ -718,8 +718,10 @@ export class ContentVoiceService {
           'VOICE_NO_ELEVENLABS_KEY',
           `Chưa có key ElevenLabs. Vào Secret Vault, thêm một secret tên "${ELEVENLABS_SECRET_NAME}" và dán API key của tài khoản ElevenLabs.`,
         );
-      const own = await this.vault.resolveByName(tx, ctx.tenantId, eleven).catch(() => null);
-      return { provider: null, apiKey, voiceId: own?.trim() || ELEVENLABS.voices[voice]! };
+      const own = eleven.secret
+        ? await this.vault.resolveByName(tx, ctx.tenantId, eleven.secret).catch(() => null)
+        : null;
+      return { provider: null, apiKey, voiceId: own?.trim() || eleven.id };
     }
     if (voice !== 'auto' && VOICE_INFO[voice].azure) {
       if (language && language !== 'vi')

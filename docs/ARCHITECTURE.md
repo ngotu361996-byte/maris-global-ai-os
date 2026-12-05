@@ -474,10 +474,10 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 - Giọng đọc tiếng Việt của Azure (Sprint 80): hai giọng `azure-*` trong `VOICES` được `ContentVoiceService` gửi tới Azure Speech
   (`AZURE_SPEECH_URL`, key trong Secret Vault tên `azure.speech_key`) dưới dạng SSML thay vì tới AI Provider OpenAI;
   không có dòng `ai.provider_calls`, chi phí chỉ nằm trong audit. Chỉ đọc tiếng Việt.
-- Giọng ElevenLabs (Sprint 117): `eleven-nu`, `eleven-nam` trong `VOICES` (`VOICE_INFO.eleven`) được gửi tới ElevenLabs
+- Giọng ElevenLabs (Sprint 117): các giọng `eleven-*` trong `VOICES` (`VOICE_INFO.eleven` = mã giọng mặc định, và tên secret
+  giữ mã giọng riêng của tenant cho bốn chỗ `eleven-nu`, `-nam`, `-nu-2`, `-nam-2`) được gửi tới ElevenLabs
   (`ELEVENLABS_URL`, `POST /v1/text-to-speech/{voice_id}`, header `xi-api-key`, model `ELEVENLABS.model`), key trong Secret Vault
-  tên `elevenlabs.api_key`, mã giọng riêng của tenant trong `elevenlabs.voice_nu`/`elevenlabs.voice_nam` (không có thì giọng mặc
-  định `ELEVENLABS.voices`). Như Azure: không có dòng `ai.provider_calls`, chi phí ước lượng nằm trong audit. Đọc mọi ngôn ngữ.
+  tên `elevenlabs.api_key`. Như Azure: không có dòng `ai.provider_calls`, chi phí ước lượng nằm trong audit. Đọc mọi ngôn ngữ.
 - Phong cách đọc (Sprint 86): hai giọng MAI-Voice `azure-mai-*` có `styles` trong `VOICE_INFO`; `azureSsml` bọc lời đọc bằng
   `mstts:express-as` khi có phong cách (`azureStyleOf`), `voiceStyleProblem` từ chối phong cách không thuộc giọng đó
 - Bản tự động (Sprint 89): `content.localizations.style` giữ phong cách đọc của lần chạy; `localizeSchema` kiểm tra phong cách

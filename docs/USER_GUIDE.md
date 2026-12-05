@@ -179,8 +179,10 @@ video sang lời đọc, lấy thông số từ đó, không lấy giá của vi
 **Giọng đọc ElevenLabs** (Sprint 117): có thêm hai giọng **ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)** và **ElevenLabs-nam
 (thanh niên, tự tin)** ở mọi ô chọn giọng (đọc bài, lồng tiếng phụ đề, giọng đọc khi dựng video, bản tự động). Cần một tài khoản
 ElevenLabs: vào elevenlabs.io, mục **API Keys**, tạo key rồi vào **Secret Vault** của MARIS thêm secret tên `elevenlabs.api_key`
-và dán key. Muốn dùng giọng khác (ví dụ một giọng tiếng Việt thêm từ **Voice Library** của ElevenLabs), chép **Voice ID** của giọng
-đó vào secret `elevenlabs.voice_nu` (thay giọng nữ) hoặc `elevenlabs.voice_nam` (thay giọng nam). Giọng ElevenLabs đọc theo cách
+và dán key. Bốn giọng **ElevenLabs-nữ**, **-nam**, **-nữ-2**, **-nam-2** là chỗ cho giọng riêng (ví dụ giọng tiếng Việt thêm
+từ **Voice Library** của ElevenLabs): chép **Voice ID** của giọng đó vào secret `elevenlabs.voice_nu`, `elevenlabs.voice_nam`,
+`elevenlabs.voice_nu_2` hoặc `elevenlabs.voice_nam_2`. Giọng tiếng Anh có sẵn: Jessica (nữ trẻ tươi vui), Liam (nam trẻ tự tin),
+Sarah (nữ nhẹ nhàng), Brian (nam trầm ấm), Charlie (nam sôi nổi, giọng Úc), Laura (nữ trẻ năng động). Giọng ElevenLabs đọc theo cách
 riêng của giọng, không nhận phong cách hay tốc độ. ElevenLabs tính theo ký tự của gói tháng; số tiền MARIS ghi lại chỉ là ước lượng
 và không tính vào ngân sách AI.
 

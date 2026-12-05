@@ -1262,6 +1262,14 @@ export const VOICES = [
   'azure-mai-harper',
   'eleven-nu',
   'eleven-nam',
+  'eleven-nu-2',
+  'eleven-nam-2',
+  'eleven-en-jessica',
+  'eleven-en-liam',
+  'eleven-en-sarah',
+  'eleven-en-brian',
+  'eleven-en-charlie',
+  'eleven-en-laura',
 ] as const;
 export type Voice = (typeof VOICES)[number];
 export const VOICE_INFO: Record<
@@ -1277,10 +1285,11 @@ export const VOICE_INFO: Record<
     azure?: string;
     styles?: readonly AzureVoiceStyle[];
     /**
-     * A voice of ElevenLabs (Sprint 117): the voice id is the tenant's own when it keeps one in
-     * the Secret Vault under this name, else `ELEVENLABS.voices`. It reads any language.
+     * A voice of ElevenLabs (Sprint 117): `id` is a voice of the ElevenLabs default library; a voice
+     * with a `secret` is the tenant's own when it keeps a voice id in the Secret Vault under that
+     * name (for example a Vietnamese voice added from the Voice Library). It reads any language.
      */
-    eleven?: 'elevenlabs.voice_nu' | 'elevenlabs.voice_nam';
+    eleven?: { id: string; secret?: string };
   }
 > = {
   nova: { label: 'Nova (nữ, sôi nổi)', gender: 'female' },
@@ -1314,12 +1323,52 @@ export const VOICE_INFO: Record<
   'eleven-nu': {
     label: 'ElevenLabs-nữ (cô gái trẻ, hoạt ngôn)',
     gender: 'female',
-    eleven: 'elevenlabs.voice_nu',
+    eleven: { id: 'cgSgspJ2msm6clMCkdW9', secret: 'elevenlabs.voice_nu' },
   },
   'eleven-nam': {
     label: 'ElevenLabs-nam (thanh niên, tự tin)',
     gender: 'male',
-    eleven: 'elevenlabs.voice_nam',
+    eleven: { id: 'TX3LPaxmHKxFdv7VOQHJ', secret: 'elevenlabs.voice_nam' },
+  },
+  'eleven-nu-2': {
+    label: 'ElevenLabs-nữ-2 (giọng nữ thứ hai của anh/chị)',
+    gender: 'female',
+    eleven: { id: 'FGY2WhTYpPnrIDTdsKH5', secret: 'elevenlabs.voice_nu_2' },
+  },
+  'eleven-nam-2': {
+    label: 'ElevenLabs-nam-2 (giọng nam thứ hai của anh/chị)',
+    gender: 'male',
+    eleven: { id: 'bIHbv24MWmeRgasZH58o', secret: 'elevenlabs.voice_nam_2' },
+  },
+  'eleven-en-jessica': {
+    label: 'Jessica (nữ trẻ, tươi vui, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'cgSgspJ2msm6clMCkdW9' },
+  },
+  'eleven-en-liam': {
+    label: 'Liam (nam trẻ, tự tin, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'TX3LPaxmHKxFdv7VOQHJ' },
+  },
+  'eleven-en-sarah': {
+    label: 'Sarah (nữ, nhẹ nhàng, chuyên nghiệp, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'EXAVITQu4vr4xnSDxMaL' },
+  },
+  'eleven-en-brian': {
+    label: 'Brian (nam, trầm ấm, dẫn chuyện, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'nPczCjzI2devNBz1zQrb' },
+  },
+  'eleven-en-charlie': {
+    label: 'Charlie (nam, sôi nổi, giọng Úc, tiếng Anh, ElevenLabs)',
+    gender: 'male',
+    eleven: { id: 'IKne3meq5aSn9XLyUdCD' },
+  },
+  'eleven-en-laura': {
+    label: 'Laura (nữ trẻ, năng động, tiếng Anh, ElevenLabs)',
+    gender: 'female',
+    eleven: { id: 'FGY2WhTYpPnrIDTdsKH5' },
   },
 };
 /**
@@ -1331,14 +1380,6 @@ export const ELEVENLABS_SECRET_NAME = 'elevenlabs.api_key';
 export const ELEVENLABS = {
   /** The most expressive model that reads Vietnamese. */
   model: 'eleven_v3',
-  /**
-   * Voices of the ElevenLabs default library, used until the tenant keeps its own voice id (for
-   * example a Vietnamese voice added from the Voice Library) under the voice's secret name.
-   */
-  voices: { 'eleven-nu': 'cgSgspJ2msm6clMCkdW9', 'eleven-nam': 'TX3LPaxmHKxFdv7VOQHJ' } as Record<
-    string,
-    string
-  >,
   /** "Natural" of the model's three stability settings; expressive yet steady. */
   stability: 0.5,
   similarityBoost: 0.75,

@@ -2,7 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import { ELEVENLABS, localizeSchema } from '@maris/contracts';
+import { ELEVENLABS, localizeSchema, VOICE_INFO } from '@maris/contracts';
 import { admin, resetDatabase, startApp } from './helpers';
 
 /**
@@ -163,7 +163,7 @@ describe('Sprint 117 (e2e): voices of ElevenLabs', () => {
     expect(r.costUsd).toBeCloseTo((TEXT.length * ELEVENLABS.usdPerMillionChars) / 1_000_000, 6);
     const sent = eleven.requests.at(-1)!;
     expect(sent.path).toBe(
-      `/v1/text-to-speech/${ELEVENLABS.voices['eleven-nu']}?output_format=mp3_44100_128`,
+      `/v1/text-to-speech/${VOICE_INFO['eleven-nu'].eleven!.id}?output_format=mp3_44100_128`,
     );
     expect(sent.headers['xi-api-key']).toBe('el-key-117');
     expect(sent.headers.authorization).toBeUndefined();
@@ -185,7 +185,12 @@ describe('Sprint 117 (e2e): voices of ElevenLabs', () => {
     });
     // English is read too.
     await speak(ids.english, { voice: 'eleven-nam' }).expect(201);
-    expect(eleven.requests.at(-1)!.path).toContain(ELEVENLABS.voices['eleven-nam']!);
+    expect(eleven.requests.at(-1)!.path).toContain(VOICE_INFO['eleven-nam'].eleven!.id);
+    // An English voice of the default library is used as it is, with no voice id of the tenant.
+    await speak(ids.english, { voice: 'eleven-en-brian' }).expect(201);
+    expect(eleven.requests.at(-1)!.path).toBe(
+      '/v1/text-to-speech/nPczCjzI2devNBz1zQrb?output_format=mp3_44100_128',
+    );
   });
 
   it('dubs with the tenant own voice id, waiting out a busy answer', async () => {
