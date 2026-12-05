@@ -21,6 +21,8 @@ import {
   type AssemblyVoiceInput,
   scenesResultSchema,
   storyboardCuts,
+  storyboardLineHint,
+  STORYBOARD_VOICE_STYLE,
   storyboardVoiceSchema,
   type StoryboardVoiceInput,
   type StoryboardVoiceResponse,
@@ -400,7 +402,18 @@ export class ContentVoiceService {
     const language = SUBTITLE_LANGUAGE_LABEL[body.language];
     const made = await this.read(ctx, plan, {
       language: body.language,
-      style: body.style,
+      // Read as one flowing narration unless a style is chosen.
+      style:
+        body.style ??
+        (body.language === 'vi' || body.language === 'en'
+          ? STORYBOARD_VOICE_STYLE[body.language]
+          : null),
+      lineHint: (i) =>
+        storyboardLineHint(
+          cues.map((c) => c.text),
+          i,
+          body.language === 'vi' ? 'vi' : 'en',
+        ),
       tags: ['storyboard-voice'],
       sourceAssetIds: sources,
       action: 'content.storyboard_voice.created',
@@ -457,6 +470,8 @@ export class ContentVoiceService {
        * time it starts. Without it, each line goes at its cue's time.
        */
       place?: (seconds: number[]) => number[];
+      /** What the voice is told about each line besides the style (Sprint 110). */
+      lineHint?: (i: number) => string;
     },
   ): Promise<DubResponse> {
     const { cues } = plan;
@@ -504,7 +519,12 @@ export class ContentVoiceService {
               model: VOICEOVER_LIMITS.model,
               voice: plan.voice,
               input: cue.text,
-              instructions: quick ? speedHint(style, 1.3, hintLang) : style,
+              instructions: [
+                quick ? speedHint(style, 1.3, hintLang) : style,
+                job.lineHint?.(i) ?? '',
+              ]
+                .join(' ')
+                .trim(),
               azureStyle: azureStyleOf(plan.voice, job.style),
               response_format: 'pcm',
             });

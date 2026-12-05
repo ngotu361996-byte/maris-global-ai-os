@@ -247,14 +247,13 @@ export function StoryboardBox({
   };
 
   return (
-    <div className="grid gap-3 rounded border border-accent p-3">
+    <div className="grid gap-3">
       <div>
-        <p className="font-medium">AI dựng video: viết lời trước, hình theo lời</p>
         <p className="text-xs text-muted">
           AI viết kịch bản lời đọc, chọn cho mỗi câu những cảnh hợp nhất từ các video đã tích ở bước
           1, đọc từng câu rồi cắt cảnh đúng bằng thời gian đọc, nên lời và hình luôn khớp. Lời đọc
-          cũng được in lên video thay cho phụ đề. Xong thì mọi thứ được điền vào các bước bên dưới
-          để anh/chị xem lại trước khi dựng.
+          cũng được in lên video thay cho phụ đề. Làm lần lượt a, b, c bên dưới; xong thì mọi thứ
+          được điền vào các bước 3 đến 8 để anh/chị xem lại trước khi dựng.
         </p>
       </div>
       {videos.length === 0 ? (
@@ -271,7 +270,7 @@ export function StoryboardBox({
               >
                 {preparing || moving
                   ? 'Đang chuẩn bị video…'
-                  : `1. Chuẩn bị ${videos.length} video (chia cảnh, AI mô tả cảnh, tìm chữ cũ)`}
+                  : `a. Chuẩn bị ${videos.length} video (chia cảnh, AI mô tả cảnh, tìm chữ cũ)`}
               </button>
               <span className="text-muted">
                 Sẵn sàng {ready.length}/{videos.length} video. Cần Worker đang chạy; để trang này mở
@@ -292,9 +291,9 @@ export function StoryboardBox({
               })}
             </ul>
           </div>
-          <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+          <div className="grid gap-2 sm:grid-cols-2">
             <input
-              className={inputCls}
+              className={`${inputCls} sm:col-span-2`}
               placeholder="Mục tiêu, ví dụ: bán máy câu cho người mới, nhấn mạnh giá rẻ và bền"
               maxLength={STORYBOARD.goalMax}
               value={goal}
@@ -340,8 +339,8 @@ export function StoryboardBox({
               {busy === 'write'
                 ? 'AI đang viết…'
                 : board
-                  ? '2. AI viết lại kịch bản'
-                  : '2. AI viết kịch bản và chọn cảnh'}
+                  ? 'b. AI viết lại kịch bản'
+                  : 'b. AI viết kịch bản và chọn cảnh'}
             </button>
           </div>
           {board && (
@@ -489,7 +488,7 @@ export function StoryboardBox({
                 <button type="button" className={btnCls} onClick={read} disabled={!!busy}>
                   {busy === 'read'
                     ? 'Đang đọc và cắt cảnh…'
-                    : '3. Đọc lời, cắt cảnh và điền vào khung dựng'}
+                    : 'c. Đọc lời, cắt cảnh và điền vào các bước dưới'}
                 </button>
               </div>
               <p className="text-xs text-muted">

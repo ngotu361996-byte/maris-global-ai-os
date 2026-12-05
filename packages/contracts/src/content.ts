@@ -1798,9 +1798,40 @@ export const STORYBOARD = {
   targetSecDefault: 30,
   /** Picture before a line is read, and after it (more after the last one). */
   leadSec: 0.15,
-  tailSec: 0.35,
+  tailSec: 0.2,
   endSec: 0.8,
 } as const;
+/**
+ * How a script is read when no style is chosen (Sprint 110): as one flowing narration, not as
+ * separate sentences, since each line is read on its own.
+ */
+export const STORYBOARD_VOICE_STYLE: Record<'vi' | 'en', string> = {
+  vi: 'Đọc bằng tiếng Việt giọng chuẩn như người dẫn quảng cáo đang kể liền một mạch: giọng ấm, tự nhiên, nhịp đều và hơi nhanh, nối câu mượt, không ngắt nghỉ dài, không lên giọng hay xuống giọng gượng ép ở đầu và cuối câu.',
+  en: 'Speak like a warm, natural ad narrator telling one flowing story: steady, slightly brisk pace, smooth links between sentences, no long pauses, no forced rise or fall at the start and end of each sentence.',
+};
+/**
+ * What the voice is told about the line before and after (Sprint 110), so a script read line by
+ * line still sounds like one narration.
+ */
+export function storyboardLineHint(
+  lines: readonly string[],
+  i: number,
+  language: 'vi' | 'en',
+): string {
+  const before = lines[i - 1];
+  const last = i === lines.length - 1;
+  if (language === 'en')
+    return [
+      `This is sentence ${i + 1} of ${lines.length} of one continuous ad narration.`,
+      before ? `It follows: "${before}". Carry on from it naturally, without starting afresh.` : 'It opens the narration: catch attention.',
+      last ? 'It ends the narration: close warmly.' : 'More follows: do not sound finished.',
+    ].join(' ');
+  return [
+    `Đây là câu ${i + 1}/${lines.length} của một lời quảng cáo liền mạch.`,
+    before ? `Câu ngay trước là: “${before}”. Đọc nối tiếp tự nhiên, không như bắt đầu lại.` : 'Đây là câu mở đầu: gây chú ý.',
+    last ? 'Đây là câu kết: kết thúc ấm áp, dứt khoát.' : 'Còn câu tiếp theo: đừng đọc như đã kết thúc.',
+  ].join(' ');
+}
 
 export const storyboardSchema = z
   .object({
@@ -1849,7 +1880,7 @@ export interface StoryboardResponse {
 }
 
 export const STORYBOARD_RULES =
-  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận danh sách các cảnh có sẵn (lấy từ nhiều video của cùng một sản phẩm), mỗi cảnh có số, độ dài, mức chữ cũ và mô tả. Hãy viết kịch bản lời đọc trước: các câu ngắn, tự nhiên như người dẫn bán hàng, nối thành một mạch: câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh nhìn thấy được trong cảnh, câu cuối kêu gọi mua hoặc xem thêm. Rồi với mỗi câu, chọn 1 đến 3 cảnh cho thấy đúng điều câu đó nói, theo thứ tự hiện. Ưu tiên cảnh "Sạch" rồi "Dễ che", chỉ dùng cảnh "Khó che" khi không còn cảnh nào hợp; không dùng một cảnh hai lần; tổng số cảnh không quá số được phép. Viết đúng ngôn ngữ được yêu cầu. Chỉ dựa trên mô tả cảnh, tên video và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": [{"text": "...", "scenes": [số cảnh, ...]}]}, không thêm chữ nào khác.';
+  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận danh sách các cảnh có sẵn (lấy từ nhiều video của cùng một sản phẩm), mỗi cảnh có số, độ dài, mức chữ cũ và mô tả. Hãy viết kịch bản lời đọc trước: văn nói tự nhiên như người dẫn bán hàng đang kể, các câu ngắn gọn, dễ đọc thành tiếng, nối với nhau bằng từ nối để nghe liền một mạch (không liệt kê rời rạc): câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh nhìn thấy được trong cảnh, câu cuối kêu gọi mua hoặc xem thêm. Không dùng biểu tượng cảm xúc, dấu #, ký hiệu hay chữ viết tắt khó đọc; số viết sao cho đọc lên rõ ràng. Rồi với mỗi câu, chọn 1 đến 3 cảnh cho thấy đúng điều câu đó nói, theo thứ tự hiện. Ưu tiên cảnh "Sạch" rồi "Dễ che", chỉ dùng cảnh "Khó che" khi không còn cảnh nào hợp; không dùng một cảnh hai lần; tổng số cảnh không quá số được phép. Viết đúng ngôn ngữ được yêu cầu. Chỉ dựa trên mô tả cảnh, tên video và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": [{"text": "...", "scenes": [số cảnh, ...]}]}, không thêm chữ nào khác.';
 
 /** The request: the length to aim for, the goal, and every scene with its number. */
 export function storyboardPrompt(

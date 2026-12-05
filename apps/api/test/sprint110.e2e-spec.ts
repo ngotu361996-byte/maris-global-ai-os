@@ -80,16 +80,16 @@ describe('Sprint 110: the script, its scenes and the cuts', () => {
       { [A]: 20 },
     );
     expect(r.clips).toEqual([
-      { assetId: A, startSec: 0, endSec: 2.33, line: 0, caption: 'Câu một' },
-      { assetId: B, startSec: 10, endSec: 11.17, line: 0, caption: 'Câu một' },
+      { assetId: A, startSec: 0, endSec: 2.23, line: 0, caption: 'Câu một' },
+      { assetId: B, startSec: 10, endSec: 11.12, line: 0, caption: 'Câu một' },
       // Read longer than the scene: the part runs on into what follows it, more at the end.
       { assetId: A, startSec: 4, endSec: 6.95, line: 1, caption: 'Câu hai' },
     ]);
     expect(r.times).toEqual([
       { start: 0.15, end: 3.15 },
-      { start: 3.65, end: 5.65 },
+      { start: 3.5, end: 5.5 },
     ]);
-    expect(r.totalSec).toBe(6.45);
+    expect(r.totalSec).toBe(6.3);
   });
 
   it("stops at the scene when the video's length is unknown, and drops a slice too short", () => {
@@ -431,7 +431,18 @@ describe('Sprint 110 (e2e): AI dựng video from a folder of videos', () => {
     ).body;
     expect(speeches().length - before).toBe(2);
     expect(r).toMatchObject({ voice: 'nova', lines: 2, late: 0 });
-    // 18 letters take 0.9 s: 0.15 s before, 0.35 s after.
+    // Read as one narration: each line knows the one before it and whether more follows.
+    const said = (text: string) =>
+      speeches()
+        .slice(-2)
+        .find((q) => q.body.input === text)!.body.instructions as string;
+    const asked = [said('Máy câu bền và nhẹ'), said('Mua ngay hôm nay')];
+    expect(asked[0]).toContain('liền một mạch');
+    expect(asked[0]).toContain('câu 1/2');
+    expect(asked[0]).toContain('Còn câu tiếp theo');
+    expect(asked[1]).toContain('Câu ngay trước là: “Máy câu bền và nhẹ”');
+    expect(asked[1]).toContain('câu kết');
+    // 18 letters take 0.9 s: 0.15 s before, 0.2 s after.
     expect(r.clips).toHaveLength(3);
     expect(r.clips[0]).toMatchObject({
       assetId: ids.a,
@@ -439,16 +450,16 @@ describe('Sprint 110 (e2e): AI dựng video from a folder of videos', () => {
       line: 0,
       caption: 'Máy câu bền và nhẹ',
     });
-    expect(r.clips[0].endSec).toBeCloseTo(5.4, 1);
+    expect(r.clips[0].endSec).toBeCloseTo(5.25, 1);
     // 16 letters take 0.8 s, then 0.8 s at the end: 1.75 s shared 3 to 4 between the scenes.
     expect(r.clips[1]).toMatchObject({ assetId: ids.a, startSec: 15.34, line: 1 });
     expect(r.clips[1].endSec).toBeCloseTo(16.09, 1);
     expect(r.clips[2]).toMatchObject({ assetId: ids.b, startSec: 0, line: 1 });
     expect(r.clips[2].endSec).toBeCloseTo(1, 1);
     expect(r.times[0].start).toBe(0.15);
-    expect(r.times[1].start).toBeCloseTo(1.55, 1);
-    expect(r.totalSec).toBeGreaterThan(3);
-    expect(r.totalSec).toBeLessThan(3.4);
+    expect(r.times[1].start).toBeCloseTo(1.4, 1);
+    expect(r.totalSec).toBeGreaterThan(2.8);
+    expect(r.totalSec).toBeLessThan(3.3);
 
     const [item] = await db`SELECT tags, status FROM content.items WHERE id = ${r.itemId}`;
     expect(item!.tags).toEqual(expect.arrayContaining(['nova', 'storyboard-voice']));
