@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEVICE_KINDS, type DeviceKind } from './devices';
+import { DEVICE_KINDS, type DeviceKind, WORKER_CAPABILITIES_MAX } from './devices';
 import { devTestProfileSchema } from './dev';
 import { subtitleStyleSchema, TRANSCRIBE_LANGUAGES } from './subtitles';
 
@@ -850,7 +850,7 @@ const logLine = z.object({
 export const claimJobSchema = z.object({
   capabilities: z
     .array(z.string().regex(/^[a-z][a-z0-9_.]{1,39}$/))
-    .max(32)
+    .max(WORKER_CAPABILITIES_MAX)
     .optional(),
 });
 export type ClaimJob = z.input<typeof claimJobSchema>;

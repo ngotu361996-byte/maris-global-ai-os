@@ -91,6 +91,12 @@ export const pairDeviceSchema = z.object({
 });
 export type PairDevice = z.input<typeof pairDeviceSchema>;
 
+/**
+ * The most job kinds and features a worker may report (Sprint 110 fix): room to grow, since every
+ * new feature adds one. A worker with 33 was refused when this was 32.
+ */
+export const WORKER_CAPABILITIES_MAX = 128;
+
 export const heartbeatSchema = z.object({
   cpuPct: num(100).nullable(),
   ramUsedMb: num(100_000_000).nullable(),
@@ -103,7 +109,7 @@ export const heartbeatSchema = z.object({
   /** Job kinds this worker can run right now (see WORKER_JOB_KINDS). Unknown kinds are ignored. */
   capabilities: z
     .array(z.string().regex(/^[a-z][a-z0-9_.]{1,39}$/))
-    .max(32)
+    .max(WORKER_CAPABILITIES_MAX)
     .optional(),
 });
 export type Heartbeat = z.input<typeof heartbeatSchema>;
