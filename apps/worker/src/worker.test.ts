@@ -3999,7 +3999,7 @@ test('lines keep their colour for workers that know it, and unsure text is not c
 });
 
 test('a line of the script reads at one size on any band, inside the frame (Sprint 111)', async () => {
-  const { assembleTexts, CAPTION_SIZE } = await import('./video');
+  const { assembleTexts, CAPTION_SIZE, CAPTION_SHRINK_MIN } = await import('./video');
   const thin = { mid: 75, midX: 50, w: 40, h: 1.5 };
   const text = 'Với hệ thống phanh kép, bạn sẽ dễ dàng bắt được những con cá lớn mà không lo bị rối dây.';
   const ass = assembleTexts([], 1080, 1920, 10, [], [
@@ -4010,8 +4010,8 @@ test('a line of the script reads at one size on any band, inside the frame (Spri
   const caption = all[0];
   const subtitle = all[all.length - 1];
   const fs = (l: string) => Number(/\\fs(\d+(?:\.\d+)?)/.exec(l)![1]);
-  // The caption keeps (nearly) the size asked for; a subtitle on the same thin band shrinks to it.
-  assert.ok(fs(caption!) >= Math.round(1080 * 0.08 * CAPTION_SIZE) * 0.8, caption);
+  // The caption shrinks no further than reads (Sprint 112); a subtitle on the same thin band shrinks to it.
+  assert.ok(fs(caption!) >= Math.round(Math.round(1080 * 0.08 * CAPTION_SIZE) * CAPTION_SHRINK_MIN), caption);
   assert.ok(fs(subtitle!) < 30, subtitle);
   assert.ok(caption!.includes('\\pos(540,'), caption);
   // A band at the very top still leaves the caption inside the frame.
@@ -4050,7 +4050,7 @@ test('a line of the script sits inside a box of its band, grown only to hold it 
 });
 
 test('a long line of the script shows a phrase at a time, in a box no larger than the band needs (Sprint 112)', async () => {
-  const { assembleTexts, captionPieces, phraseRows } = await import('./video');
+  const { assembleTexts, captionPieces, phraseRows, lineWidth } = await import('./video');
   const text = 'Bạn có thích câu cá không? Đây là một sản phẩm không thể thiếu cho mỗi người đam mê.';
   // Rows break where a reader pauses.
   assert.deepEqual(phraseRows(text.split(' '), 14).slice(0, 1), ['Bạn có thích câu cá không?']);
@@ -4067,14 +4067,47 @@ test('a long line of the script shows a phrase at a time, in a box no larger tha
   assert.equal(pieces[0]!.from, 0);
   assert.equal(pieces[pieces.length - 1]!.to, 5);
   for (let i = 1; i < pieces.length; i++) assert.ok(Math.abs(pieces[i]!.from - pieces[i - 1]!.to) < 0.01);
-  // The box: as wide as the band, hardly taller than it, and the same all through the line.
-  const box = pieces[0]!.box!;
-  assert.ok(box.w >= 0.74 * 1080 - 1 && box.h <= 0.046 * 1920 * 1.3, JSON.stringify(box));
-  assert.ok(pieces.every((p) => p.box!.h === box.h && p.box!.w === box.w));
+  // The box: at least the band, hardly taller than it, and no wider than the words need.
+  for (const p of pieces) {
+    const b = p.box!;
+    const words = Math.max(...p.rows.map(lineWidth)) * p.fs * 1.1;
+    assert.ok(b.w >= 0.74 * 1080 - 1 && b.h <= 0.046 * 1920 * 1.3, JSON.stringify(p));
+    assert.ok(b.w <= Math.max(0.74 * 1080 + 1, words + 0.6 * p.fs + 1), JSON.stringify(p));
+  }
   const ass = assembleTexts([], 1080, 1920, 5, [], cues);
   assert.ok(!ass.includes(text), 'the whole line is never printed at once');
   // Over a part that covers nothing, no box: the words sit at the bottom.
   const bare = captionPieces([{ from: 0, to: 3, text, spot: null, caption: true }], 1080, 1920, 86);
   assert.ok(bare.every((p) => p.box === null && p.rows.length <= 2), JSON.stringify(bare));
+});
+
+test('over short old text the box hugs the band of the moment, the letters shrinking to fit (Sprint 112)', async () => {
+  const { captionPieces, CAPTION_SIZE, CAPTION_SHRINK_MIN } = await import('./video');
+  const text = 'Đầu phao ngắn gọn, phần chân được gia cố chắc nên dùng được lâu.';
+  const wide = { mid: 75, midX: 50, w: 74, h: 5, color: '#112233' };
+  const short = { mid: 75, midX: 50, w: 25, h: 5, color: '#445566' };
+  // The part's widest band is 74 % wide, but only a short line shows in its second half.
+  const cue = {
+    from: 0,
+    to: 6,
+    text,
+    spot: wide,
+    caption: true,
+    bands: [
+      { from: 0, to: 3, spot: wide },
+      { from: 3, to: 6, spot: short },
+    ],
+  };
+  const pieces = captionPieces([cue], 1080, 1920, 86);
+  const want = Math.round(86 * CAPTION_SIZE);
+  const late = pieces.filter((p) => p.from >= 3);
+  assert.ok(late.length > 0, JSON.stringify(pieces));
+  for (const p of late) {
+    // Far narrower than the widest band, in the short band's colour, letters still readable.
+    assert.ok(p.box!.w < 0.6 * 1080, JSON.stringify(p));
+    assert.equal(p.box!.color, '#445566');
+    assert.ok(p.fs >= Math.round(want * CAPTION_SHRINK_MIN) && p.fs <= want, JSON.stringify(p));
+  }
+  for (const p of pieces.filter((x) => x.to <= 3)) assert.equal(p.box!.color, '#112233');
 });
 

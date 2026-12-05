@@ -295,6 +295,7 @@ và tính chỗ xóa chữ, logo trong từng cảnh, chọn cảnh, rồi mới
   worker: cụm lời, khung không cao hơn dải cần, không in cả câu một lần. Thử trên video phao câu của chủ dự án bằng bộ tìm chữ thật
   và trình dựng thật: khung chỉ một dòng, cỡ gần bằng phụ đề cũ
 - Không đổi run.py, Dockerfile hay migration: không cần chạy lại `media-ai setup`
+- Chủ dự án yêu cầu "dải che gọn sát vùng che nhất có thể": khung lời không còn lấy dải rộng nhất của đoạn mà lấy dải của dòng chữ cũ đang hiện lúc đó (`PartSpot.bands`, `TimedSpot`), cùng màu dải đó; chữ mới thu nhỏ để nằm trong dải, nhỏ nhất 70% cỡ thường (`CAPTION_SHRINK_MIN`), khung chỉ nới ra khi chữ ở cỡ đó vẫn không vừa; lề khung còn 0,3 cỡ chữ hai bên và 0,08 trên dưới. Thử trên video phao câu: khung bằng đúng chỗ phụ đề cũ ở cảnh chữ dài, chữ cũ ngắn thì khung chỉ hơi rộng hơn chữ cũ
 - Sau khi gộp, chủ dự án báo khu vực bước 2 đến 5 "bấm cái mất luôn": việc của bước 2 đến 5 (kịch bản, giọng đọc đã đọc, cảnh đã chọn) giờ được giữ trong trình duyệt theo bộ video đã tích, nên rời trang, tải lại trang hay chờ chia cảnh lâu không làm mất. Thử trên trình duyệt: viết, đọc, chia cảnh, tải lại trang, kịch bản và giọng đọc vẫn còn, chọn cảnh được
 
 ## Sprint 111 – Che chữ cũ bằng dải gọn theo từng dòng, lời mới in lên dải (Giai đoạn 15)
