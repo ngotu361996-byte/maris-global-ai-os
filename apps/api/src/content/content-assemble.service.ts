@@ -127,6 +127,9 @@ export class ContentAssembleService {
       usableFile(await this.content.assetIn(tx, ctx, input.intro.assetId), 'image', 'Ảnh mở đầu');
     if (input.outro)
       usableFile(await this.content.assetIn(tx, ctx, input.outro.assetId), 'image', 'Ảnh kết');
+    // The owner's logo (Sprint 114) is a picture of the library too.
+    if (input.logoAssetId)
+      usableFile(await this.content.assetIn(tx, ctx, input.logoAssetId), 'image', 'Logo');
     // A part's subtitles are those of its own video, ready and with lines.
     for (const c of input.clips)
       if (c.subtitleId) await this.media.subtitle(tx, ctx, c.subtitleId, c.assetId);
@@ -173,6 +176,8 @@ export class ContentAssembleService {
         texts: input.texts.map((t) => t.text),
         intro: input.intro,
         outro: input.outro,
+        captionAt: input.captionAt,
+        logoAssetId: input.logoAssetId,
         ...(variant ?? {}),
       },
       ip: ctx.ip,

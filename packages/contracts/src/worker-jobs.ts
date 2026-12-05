@@ -221,6 +221,13 @@ export const ASSEMBLE_LIMITS = {
   stillSecDefault: 3,
 } as const;
 /** How one part of an assembled video gives way to the next. */
+/** Where the lines of the script go on an assembled video (Sprint 114). */
+export const ASSEMBLE_CAPTION_PLACES = ['fixed', 'band'] as const;
+export type AssembleCaptionPlace = (typeof ASSEMBLE_CAPTION_PLACES)[number];
+export const ASSEMBLE_CAPTION_PLACE_LABEL: Record<AssembleCaptionPlace, string> = {
+  fixed: 'Cố định một chỗ phía dưới (nên dùng)',
+  band: 'Nằm trên dải che chữ cũ của từng lúc',
+};
 export const ASSEMBLE_TRANSITIONS = ['none', 'fade'] as const;
 export type AssembleTransition = (typeof ASSEMBLE_TRANSITIONS)[number];
 export const ASSEMBLE_TRANSITION_LABEL: Record<AssembleTransition, string> = {
@@ -451,7 +458,7 @@ export const JOB_POLL_SEC = 5;
 /** Largest result a worker may send back, in bytes of JSON. */
 export const JOB_RESULT_MAX_BYTES = 64 * 1024;
 
-const logoSchema = z
+const logoLook = z
   .object({
     position: z.enum(LOGO_POSITIONS).default('bottom-right'),
     /** Logo width as a share of the image width. */
@@ -459,8 +466,13 @@ const logoSchema = z
     opacity: z.number().min(0.1).max(1).default(1),
     marginPct: z.number().int().min(0).max(10).default(3),
   })
-  .strict()
-  .default({ position: 'bottom-right', sizePct: 15, opacity: 1, marginPct: 3 });
+  .strict();
+const logoSchema = logoLook.default({
+  position: 'bottom-right',
+  sizePct: 15,
+  opacity: 1,
+  marginPct: 3,
+});
 
 const seconds = z.number().min(0).max(MEDIA_LIMITS.videoMaxSec);
 
@@ -745,6 +757,19 @@ export const mediaAssembleObject = z
     /** The colour of the texts and subtitles printed on the result, and of their outline (Sprint 94). */
     textColor: textHex.default(ASSEMBLE_TEXT_COLOR),
     textOutline: textHex.default(ASSEMBLE_TEXT_OUTLINE),
+    /**
+     * Where the lines of the script are printed (Sprint 114, asked by the owner): `fixed` at one
+     * place low in the frame for the whole video, in a box of their own, so they do not jump from
+     * band to band; `band` (or left out) on the band over the old text of the moment (Sprint 112).
+     * Left out rather than defaulted, so a job without it reads as it did for older workers.
+     */
+    captionAt: z.enum(ASSEMBLE_CAPTION_PLACES).optional(),
+    /**
+     * The owner's logo, an image of the library laid over the whole video (Sprint 114): in the
+     * corner where the source's own logo was covered, as a brand of their own.
+     */
+    logoAssetId: z.uuid().nullable().optional(),
+    logo: logoLook.optional(),
     quality: z.enum(VIDEO_QUALITIES).default('standard'),
     title: z.string().trim().min(1).max(160).nullable().default(null),
     /** Output folder for the new item. */
@@ -999,6 +1024,8 @@ export const WORKER_FEATURES = [
   'media.assemble.text_color',
   'media.assemble.stills',
   'media.assemble.captions',
+  'media.assemble.caption_place',
+  'media.assemble.logo',
   'media.cover_times',
   'media.cover_erase',
   'media.cover_pieces',
@@ -1027,6 +1054,8 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.assemble.text_color': 'đổi màu chữ trên video dựng',
   'media.assemble.stills': 'thêm ảnh mở đầu và ảnh kết cho video dựng',
   'media.assemble.captions': 'in lời của từng đoạn lên video dựng',
+  'media.assemble.caption_place': 'in lời cố định một chỗ trên video dựng',
+  'media.assemble.logo': 'gắn logo lên video dựng',
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.cover_erase': 'xóa chữ cũ và vá nền',
   'media.cover_pieces': 'xóa chữ cũ gọn theo từng dòng',
@@ -1134,6 +1163,8 @@ export function jobFeatures(kind: string, input: unknown): WorkerFeature[] {
     if (textsOnCover(i)) need.push('media.assemble.text_on_cover');
     if (clipsHaveSubtitles(i)) need.push('media.assemble.subtitles');
     if (clipsHaveCaptions(i)) need.push('media.assemble.captions');
+    if (i.captionAt === 'fixed' && clipsHaveCaptions(i)) need.push('media.assemble.caption_place');
+    if (typeof i.logoAssetId === 'string') need.push('media.assemble.logo');
     if (textColoured(i)) need.push('media.assemble.text_color');
     if ((i.intro && typeof i.intro === 'object') || (i.outro && typeof i.outro === 'object'))
       need.push('media.assemble.stills');
@@ -1196,6 +1227,11 @@ export function jobInputFor(
     if (!capabilities.includes('media.assemble.stills')) {
       delete out.intro;
       delete out.outro;
+    }
+    if (!capabilities.includes('media.assemble.caption_place')) delete out.captionAt;
+    if (!capabilities.includes('media.assemble.logo')) {
+      delete out.logoAssetId;
+      delete out.logo;
     }
     // An older worker does not know a part's `covers` or `subtitleId` and would refuse the whole
     // job for either.
@@ -1496,11 +1532,64 @@ export function textsFromTextAreas(result: TextAreasResult): string[] {
  */
 export const COVER_SURE_MIN = 0.85;
 
-function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string }[] {
+/**
+ * Text read less surely than `COVER_SURE_MIN` but surely enough to be worth asking about (Sprint
+ * 114, asked by the owner: a title of big bold letters read 0.59 and was left uncovered). Only its
+ * lines that stay put a while and are wide enough count: those are text laid over the video, while
+ * the parts of the product the search took for letters come and go in a frame or two.
+ */
+export const MAYBE_TEXT = { sureMin: 0.5, lineMinSec: 1.5, lineMinW: 8 } as const;
+
+/**
+ * Text the search is not sure of (Sprint 114), as areas to cover that the person ticks: each is
+ * the box of its steady lines, while they show.
+ */
+export function maybeCoversFromTextAreas(result: TextAreasResult): VideoCover[] {
+  return foundCovers(result, true).map((f) => f.cover);
+}
+
+/** What was read in each of `maybeCoversFromTextAreas`, in the same order. */
+export function maybeTextsFromTextAreas(result: TextAreasResult): string[] {
+  return foundCovers(result, true).map((f) => f.text);
+}
+
+type FoundArea = TextAreasResult['areas'][number];
+/** An area read unsurely, narrowed to its steady lines; null when it has none or is sure. */
+function maybeArea(a: FoundArea): FoundArea | null {
+  if (a.sure === undefined || a.sure >= COVER_SURE_MIN || a.sure < MAYBE_TEXT.sureMin) return null;
+  const lines = (a.pieces ?? []).filter(
+    (p) =>
+      p.fromSec !== undefined &&
+      p.toSec !== undefined &&
+      p.toSec - p.fromSec >= MAYBE_TEXT.lineMinSec &&
+      p.w >= MAYBE_TEXT.lineMinW,
+  );
+  if (lines.length === 0) return null;
+  const x = Math.min(...lines.map((p) => p.x));
+  const y = Math.min(...lines.map((p) => p.y));
+  return {
+    ...a,
+    x,
+    y,
+    w: Math.max(...lines.map((p) => p.x + p.w)) - x,
+    h: Math.max(...lines.map((p) => p.y + p.h)) - y,
+    fromSec: Math.min(...lines.map((p) => p.fromSec!)),
+    toSec: Math.max(...lines.map((p) => p.toSec!)),
+    color: lines.find((p) => p.color)?.color ?? a.color,
+    pieces: lines,
+  };
+}
+
+function foundCovers(
+  result: TextAreasResult,
+  maybe = false,
+): { cover: VideoCover; text: string }[] {
   const r1 = (n: number) => Math.round(n * 10) / 10;
   const out: { cover: VideoCover; text: string }[] = [];
-  for (const a of result.areas) {
-    if (a.sure !== undefined && a.sure < COVER_SURE_MIN) continue;
+  for (const found of result.areas) {
+    const a = maybe ? maybeArea(found) : found;
+    if (!a) continue;
+    if (!maybe && a.sure !== undefined && a.sure < COVER_SURE_MIN) continue;
     const x = Math.min(99, r1(a.x));
     const y = Math.min(99, r1(a.y));
     const w = r1(Math.min(a.w, 100 - x));

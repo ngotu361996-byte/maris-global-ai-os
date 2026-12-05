@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import {
   IMAGE_PRESET_INFO,
+  type AssembleCaptionPlace,
   type CoverPiece,
   type SubtitleStyle,
   type VideoCover,
@@ -1209,18 +1210,45 @@ export const BAND_GROW = 0.35;
  * out: on the owner's third video one band hid most of the picture.
  */
 export const BAND_MAX_H = 20;
+/**
+ * A band this close to an edge of the frame, in percent, reaches the edge (Sprint 114): on the
+ * owner's video the first letter of a logo at the very edge was missed, and a sliver of picture
+ * between a band and the edge looks like a mistake anyway.
+ */
+export const BAND_EDGE_SNAP = 3;
+/**
+ * A logo in a corner is taller than lines of text (Sprint 114, the owner's video: a logo of a mark
+ * and a name, 25% of the height with its margins): a band in a corner, touching two edges, is kept
+ * up to this tall and this wide, in percent of the frame.
+ */
+export const BAND_CORNER_MAX_H = 30;
+export const BAND_CORNER_MAX_W = 50;
+
+/** A band touching two edges of the frame that meet: over a logo. */
+export const cornerBand = (b: Pick<VideoCover, 'x' | 'y' | 'w' | 'h'>) =>
+  (b.x <= 0 || b.x + b.w >= 100) && (b.y <= 0 || b.y + b.h >= 100);
+/** A band left out as too large to be over text (it would hide the picture). */
+const tooLarge = (b: VideoCover) =>
+  b.h > BAND_MAX_H && !(cornerBand(b) && b.h <= BAND_CORNER_MAX_H && b.w <= BAND_CORNER_MAX_W);
 
 /** The band laid over one line of old text (Sprint 111): its box grown by `BAND_GROW`, inside the frame. */
 export function bandOfLine(p: CoverPiece, color: string): VideoCover {
   const m = Math.max(0.4, p.h * BAND_GROW);
-  const x = Math.max(0, p.x - m * 0.5);
-  const y = Math.max(0, p.y - m);
+  const snap = (lo: number, hi: number) => [
+    lo < BAND_EDGE_SNAP ? 0 : lo,
+    hi > 100 - BAND_EDGE_SNAP ? 100 : hi,
+  ];
+  const [x, right] = snap(Math.max(0, p.x - m * 0.5), Math.min(100, p.x + p.w + m * 0.5)) as [
+    number,
+    number,
+  ];
+  const [y, bottom] = snap(Math.max(0, p.y - m), Math.min(100, p.y + p.h + m)) as [number, number];
   const r1 = (n: number) => Math.round(n * 100) / 100;
   return {
     x: r1(x),
     y: r1(y),
-    w: r1(Math.min(100, p.x + p.w + m * 0.5) - x),
-    h: r1(Math.min(100, p.y + p.h + m) - y),
+    w: r1(right - x),
+    h: r1(bottom - y),
     mode: 'color',
     color: p.color ?? color,
     ...(p.fromSec !== undefined ? { fromSec: p.fromSec } : {}),
@@ -1236,7 +1264,8 @@ export function bandOfLine(p: CoverPiece, color: string): VideoCover {
 export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
   // A band taller than lines of text get is not over a line (the search took part of the picture
   // for text): it would hide the picture, so it is left out (Sprint 111, owner's video 3).
-  bands = bands.filter((b) => b.h <= BAND_MAX_H);
+  // A logo in a corner is kept (Sprint 114).
+  bands = bands.filter((b) => !tooLarge(b));
   const from = (b: VideoCover) => b.fromSec ?? 0;
   const to = (b: VideoCover) => b.toSec ?? Infinity;
   const near = (a: VideoCover, b: VideoCover) => {
@@ -1893,6 +1922,8 @@ export function partBands(p: Pick<AssemblePart, 'covers' | 'start' | 'length'>):
     else out.push(c);
   const end = p.start + p.length;
   for (const b of mergeBands(lines)) {
+    // A band over a logo in a corner (Sprint 114) is no place for a line of text.
+    if (b.h > BAND_MAX_H) continue;
     const from = Math.max(p.start, b.fromSec ?? 0);
     const to = Math.min(end, b.toSec ?? Infinity);
     if (to - from >= Math.min(0.5, p.length / 2)) out.push(b);
@@ -1980,6 +2011,8 @@ export function assembleTexts(
   cues: readonly PlacedCue[] = [],
   /** The colour of the letters and of their outline, as #rrggbb (Sprint 94). */
   look: { color: string; outline: string } = { color: '#ffffff', outline: '#000000' },
+  /** Where the lines of the script go (Sprint 114). */
+  captionAt: AssembleCaptionPlace = 'band',
 ): string {
   const size = Math.round(Math.min(width, height) * 0.08);
   const side = Math.round(width * 0.06);
@@ -2039,7 +2072,7 @@ export function assembleTexts(
       .join('\n');
   });
   // The lines of the script (Sprint 112): a few words at a time, inside a box of the band.
-  for (const piece of captionPieces(cues, width, height, size)) {
+  for (const piece of captionPieces(cues, width, height, size, captionAt)) {
     const when = `${assTime(piece.from)},${assTime(piece.to)}`;
     const text = piece.rows.join('\\N');
     if (!piece.box) {
@@ -2049,7 +2082,7 @@ export function assembleTexts(
     const b = piece.box;
     if (b.color)
       lines.push(
-        `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${b.x},${b.y})\\bord0\\shad0\\1c${assColour(b.color).replace('&H00', '&H')}&\\1a&H00&\\p1}m 0 0 l ${b.w} 0 ${b.w} ${b.h} 0 ${b.h}{\\p0}`,
+        `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${b.x},${b.y})\\bord0\\shad0\\1c${assColour(b.color).replace('&H00', '&H')}&\\1a&H${(b.alpha ?? 0).toString(16).padStart(2, '0').toUpperCase()}&\\p1}m 0 0 l ${b.w} 0 ${b.w} ${b.h} 0 ${b.h}{\\p0}`,
       );
     lines.push(
       `Dialogue: 1,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${b.cx},${b.cy})\\fs${piece.fs}}${text}`,
@@ -2139,8 +2172,29 @@ export interface CaptionPiece {
     cx: number;
     cy: number;
     color?: string;
+    /** How see-through the box is, as ASS writes it (0 solid, 255 clear); solid if left out. */
+    alpha?: number;
   } | null;
 }
+
+/**
+ * A line of the script at one fixed place (Sprint 114, asked by the owner): the middle of its box
+ * this far down the frame, in parts of the height. Low, where people read captions, and above the
+ * name, the description and the buttons a short-video app lays over the bottom fifth.
+ */
+export const CAPTION_FIXED_Y = 0.76;
+/** Widest a row of it may be, in parts of the frame's width. */
+const CAPTION_FIXED_W = 0.86;
+/**
+ * Its letters against the size of other texts: a little smaller than on a band, so a phrase of
+ * five or six words holds one row (the owner's sample of 12-06 read well at this size).
+ */
+export const CAPTION_FIXED_SIZE = 0.72;
+/** Its box: dark and a little see-through, so it reads on any picture and any band. */
+const CAPTION_FIXED_FILL = '#000000';
+const CAPTION_FIXED_ALPHA = 0x50;
+/** Margin of that box above and below the words, against the letter size. */
+const CAPTION_FIXED_PAD_Y = 0.25;
 
 /**
  * The lines of the script as they are printed (Sprint 112, asked by the owner: "cover only what
@@ -2154,6 +2208,8 @@ export function captionPieces(
   width: number,
   height: number,
   size: number,
+  /** On the band of the moment, or at one fixed place (Sprint 114). */
+  place: AssembleCaptionPlace = 'band',
 ): CaptionPiece[] {
   const runs: { text: string; parts: PlacedCue[] }[] = [];
   for (const c of cues) {
@@ -2176,6 +2232,85 @@ export function captionPieces(
   const edge = Math.round(height * 0.045);
   const px = (s: CoverSpot) => ({ w: (s.w / 100) * width, h: (s.h / 100) * height });
   const out: CaptionPiece[] = [];
+  if (place === 'fixed') {
+    const fixedFs = Math.max(BAND_TEXT_MIN, Math.round(size * CAPTION_FIXED_SIZE));
+    // One place for the whole video: phrases of up to two rows, each for its share of the run.
+    for (const run of runs) {
+      const from = run.parts[0]!.from;
+      const to = run.parts[run.parts.length - 1]!.to;
+      // Phrases first, as long as two rows hold, then each phrase in its rows: a new box starts
+      // where the sentence pauses, not in the middle of a phrase.
+      const room = (width * CAPTION_FIXED_W) / (fixedFs * BOLD_WIDER);
+      const groups = phraseRows(run.text.split(' '), room * CAPTION_ROWS_MAX * 0.9).map((phrase) =>
+        // Two rows of about even width, broken where the phrase pauses if it can.
+        lineWidth(phrase) <= room
+          ? [phrase]
+          : phraseRows(phrase.split(' '), Math.min(room, lineWidth(phrase) * 0.62)),
+      );
+      const chars = groups.reduce((n, g) => n + g.join(' ').length, 0);
+      let at = from;
+      // The bands of the run, in pixels: a band the box overlaps is taken into the box, so no
+      // strip of it shows around the box.
+      const bands = run.parts
+        .flatMap((p) => p.bands ?? [])
+        .map((b) => {
+          const bw = (b.spot.w / 100) * width;
+          const bh = (b.spot.h / 100) * height;
+          const bx = (b.spot.midX / 100) * width - bw / 2;
+          const by = (b.spot.mid / 100) * height - bh / 2;
+          return { from: b.from, to: b.to, x: bx, y: by, r: bx + bw, b: by + bh };
+        });
+      groups.forEach((g, gi) => {
+        const end = gi === groups.length - 1 ? to : at + ((to - from) * g.join(' ').length) / chars;
+        const widest = Math.max(0.5, ...g.map(lineWidth));
+        const tw = Math.min(width, widest * fixedFs * BOLD_WIDER + 2 * CAPTION_PAD_X * fixedFs);
+        const th = g.length * fixedFs * 1.15 + 2 * CAPTION_FIXED_PAD_Y * fixedFs;
+        const cy = Math.min(height - edge - th / 2, height * CAPTION_FIXED_Y);
+        const own = {
+          x: width / 2 - tw / 2,
+          y: cy - th / 2,
+          r: width / 2 + tw / 2,
+          b: cy + th / 2,
+        };
+        // Cut where a band under it comes or goes.
+        const cuts = new Set([at, end]);
+        for (const b of bands) for (const t of [b.from, b.to]) if (t > at && t < end) cuts.add(t);
+        const times = [...cuts].sort((x, y) => x - y);
+        for (let k = 0; k + 1 < times.length; k++) {
+          const a = times[k]!;
+          const z = times[k + 1]!;
+          if (z - a < 0.05) continue;
+          const mid = (a + z) / 2;
+          const box = { ...own };
+          for (const b of bands)
+            if (mid >= b.from && mid <= b.to && b.b > box.y && b.y < box.b) {
+              box.x = Math.min(box.x, b.x);
+              box.y = Math.min(box.y, b.y);
+              box.r = Math.max(box.r, b.r);
+              box.b = Math.max(box.b, b.b);
+            }
+          out.push({
+            from: Math.round(a * 1000) / 1000,
+            to: Math.round(z * 1000) / 1000,
+            rows: g,
+            fs: fixedFs,
+            box: {
+              x: Math.round(Math.max(0, box.x)),
+              y: Math.round(Math.max(0, box.y)),
+              w: Math.round(Math.min(width, box.r) - Math.max(0, box.x)),
+              h: Math.round(Math.min(height, box.b) - Math.max(0, box.y)),
+              cx: Math.round(width / 2),
+              cy: Math.round(cy),
+              color: CAPTION_FIXED_FILL,
+              alpha: CAPTION_FIXED_ALPHA,
+            },
+          });
+        }
+        at = end;
+      });
+    }
+    return out;
+  }
   for (const run of runs) {
     const from = run.parts[0]!.from;
     const to = run.parts[run.parts.length - 1]!.to;
@@ -2322,6 +2457,8 @@ export function assembleArgs(o: {
   transitionSec?: number;
   /** The texts are in ASSEMBLE_TEXT_FILE of FFmpeg's working folder. */
   texts?: boolean;
+  /** The owner's logo over the whole video, under the texts (Sprint 114). */
+  logo?: { file: string } & VideoInput['logo'];
   out: string;
 }): { args: string[]; durationSec: number } {
   const { width: W, height: H } = o;
@@ -2337,6 +2474,8 @@ export function assembleArgs(o: {
     );
   if (o.music) args.push('-stream_loop', '-1', '-i', o.music.file);
   if (o.voice) args.push('-i', o.voice.file);
+  const logoIdx = o.parts.length + (o.music ? 1 : 0) + (o.voice ? 1 : 0);
+  if (o.logo) args.push('-i', o.logo.file);
   const frame =
     o.fit === 'cover'
       ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
@@ -2361,7 +2500,7 @@ export function assembleArgs(o: {
         : `anullsrc=r=48000:cl=stereo,atrim=0:${p.length}[a${i}]`,
     );
   }
-  const picture = o.texts ? '[joined]' : '[v]';
+  const picture = o.texts || o.logo ? '[joined]' : '[v]';
   if (T > 0) {
     // Each part fades into the next: picture and sound overlap for T seconds at every joint.
     let offset = 0;
@@ -2377,7 +2516,20 @@ export function assembleArgs(o: {
     const laid = o.parts.map((_, i) => `[v${i}][a${i}]`).join('');
     graph.push(`${laid}concat=n=${o.parts.length}:v=1:a=1${picture}[sound]`);
   }
-  if (o.texts) graph.push(`[joined]subtitles=${ASSEMBLE_TEXT_FILE}:charenc=UTF-8[v]`);
+  let shown = '[joined]';
+  if (o.logo) {
+    // The logo, scaled to its share of the width, in its corner (as on a processed video).
+    const margin = Math.round((Math.min(W, H) * o.logo.marginPct) / 100);
+    const lw = Math.max(2, Math.round((W * o.logo.sizePct) / 100));
+    const opacity = o.logo.opacity < 1 ? `,colorchannelmixer=aa=${o.logo.opacity}` : '';
+    const [x, y] = LOGO_AT[o.logo.position].map((e) => e.replace(/M/g, String(margin)));
+    graph.push(
+      `[${logoIdx}:v]scale=${lw}:-2,format=rgba${opacity}[logo]`,
+      `[joined][logo]overlay=${x}:${y}:format=auto:eof_action=repeat,format=yuv420p${o.texts ? '[logoed]' : '[v]'}`,
+    );
+    shown = '[logoed]';
+  }
+  if (o.texts) graph.push(`${shown}subtitles=${ASSEMBLE_TEXT_FILE}:charenc=UTF-8[v]`);
   // The sound: the parts, then the music and the voice over them.
   const mixed = ['[sound]'];
   const voiceIdx = o.parts.length + (o.music ? 1 : 0);

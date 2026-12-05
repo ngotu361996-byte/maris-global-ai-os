@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type {
-  CoverReviewResponse,
-  TextSearchResponse,
-  TextSearchesResponse,
-  VideoCover,
+import {
+  VIDEO_COVERS_MAX,
+  type CoverReviewResponse,
+  type TextSearchResponse,
+  type TextSearchesResponse,
+  type VideoCover,
 } from '@maris/contracts';
 import { btnGhostCls, inputCls } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
@@ -50,6 +51,11 @@ export function bandPlace(c: VideoCover): string {
         ? ', AI chọn dải màu'
         : '';
   return `Dải ${where} (rộng ${Math.round(c.w)}%, cao ${Math.round(c.h)}% khung hình${coverWhen(c)}${how})`;
+}
+
+/** The unsure areas the user ticked to cover (Sprint 114), by their place in the list. */
+export function tickedMaybes(maybes: readonly VideoCover[], on: readonly number[] = []) {
+  return maybes.filter((_, i) => on.includes(i));
 }
 
 /** The found areas without those the user turned off, by their place in the list. */
@@ -109,6 +115,11 @@ export function AssembleCovers({
   const [busy, setBusy] = useState(false);
   /** The areas of each video the user does not want covered, by their place in the found list. */
   const [off, setOff] = useState<Record<string, number[]>>({});
+  /**
+   * Text read unsurely that the user ticked to cover too (Sprint 114), by its place in the list of
+   * `maybeCovers`.
+   */
+  const [maybeOn, setMaybeOn] = useState<Record<string, number[]>>({});
   /** What the AI that looks at pictures said of each area of a video (Sprint 98). */
   const [reviews, setReviews] = useState<Record<string, CoverReviewResponse['areas']>>({});
   const [reviewing, setReviewing] = useState<string | null>(null);
@@ -142,11 +153,15 @@ export function AssembleCovers({
     const out: CoversByAsset = {};
     for (const v of videos) {
       const s = searches[v.id];
-      if (s?.status === 'completed' && s.covers) out[v.id] = keptCovers(s.covers, off[v.id]);
+      if (s?.status === 'completed' && s.covers)
+        out[v.id] = [
+          ...keptCovers(s.covers, off[v.id]),
+          ...tickedMaybes(s.maybeCovers ?? [], maybeOn[v.id]),
+        ].slice(0, VIDEO_COVERS_MAX);
     }
     onCovers(out);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tell when a search or the list changes
-  }, [searches, ids, off]);
+  }, [searches, ids, off, maybeOn]);
 
   const todo = videos.filter((v) => {
     const s = searches[v.id];
@@ -164,6 +179,7 @@ export function AssembleCovers({
         setSearches((cur) => ({ ...cur, [v.id]: made }));
         // A new search finds its own areas: what was turned off belonged to the old one.
         setOff((cur) => ({ ...cur, [v.id]: [] }));
+        setMaybeOn((cur) => ({ ...cur, [v.id]: [] }));
         setReviews((cur) => ({ ...cur, [v.id]: [] }));
       }
     } catch (e) {
@@ -240,6 +256,49 @@ export function AssembleCovers({
                 </li>
               ))}
             </ul>
+          )}
+          {videos.some((v) => (searches[v.id]?.maybeCovers ?? []).length > 0) && (
+            <div className="mt-2 rounded border border-amber-600/40 p-2">
+              <p className="text-amber-700">
+                Có thể còn chữ AI đọc chưa chắc. Xem video, chỗ nào đúng là chữ chèn thêm thì tích
+                để che. Chữ in trên sản phẩm hay hộp thì để trống.
+              </p>
+              <ul className="mt-1 list-none space-y-0.5">
+                {videos.map((v) => {
+                  const s = searches[v.id];
+                  const maybes = s?.maybeCovers ?? [];
+                  if (maybes.length === 0) return null;
+                  return (
+                    <li key={v.id}>
+                      {shortTitle(v.title)}
+                      <ul className="ml-4 mt-0.5 list-none space-y-0.5">
+                        {maybes.map((c, i) => (
+                          <li key={i}>
+                            <label className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={(maybeOn[v.id] ?? []).includes(i)}
+                                onChange={(e) =>
+                                  setMaybeOn((cur) => {
+                                    const was = (cur[v.id] ?? []).filter((x) => x !== i);
+                                    return {
+                                      ...cur,
+                                      [v.id]: e.target.checked ? [...was, i] : was,
+                                    };
+                                  })
+                                }
+                              />
+                              Có thể là chữ: {bandPlace(c)}
+                              {s?.maybeTexts?.[i] ? `, AI đọc được “${s.maybeTexts[i]}”` : ''}
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
           <details className="mt-2">
             <summary className="cursor-pointer text-muted">

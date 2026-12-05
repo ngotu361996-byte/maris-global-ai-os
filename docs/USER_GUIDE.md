@@ -171,6 +171,12 @@ dễ che, khó che và những chữ sẽ bị che. Bước **5**: bấm **AI ch
 nhiêu giây hình; đổi, thêm hay bỏ cảnh ở ô chọn. Câu nào thiếu hình thì thêm cảnh, rồi bấm **Điền vào khung dựng**. Sau đó chọn
 nhạc ở bước **7** và bấm **Dựng video**. Viết kịch bản, mô tả cảnh, đọc lời và chọn cảnh là các lần gọi AI có tính phí.
 
+**Lời cố định, logo riêng và chữ chưa chắc** (Sprint 114): ở bước **8. Che chữ cũ và phụ đề**, ô **Lời của từng đoạn nằm ở
+đâu** mặc định là **Cố định một chỗ phía dưới**: lời nằm yên trong khung tối, không nhảy theo chữ cũ. Ô **Logo của anh/chị** chọn
+một ảnh trong kho (PNG nền trong suốt là đẹp nhất); logo được đặt ở góc có logo cũ, chỉnh góc và độ rộng được. Nếu AI đọc thấy
+chữ nhưng chưa chắc, khung **Có thể còn chữ AI đọc chưa chắc** hiện từng chỗ: xem video, tích chỗ nào đúng là chữ chèn thêm, để
+trống chữ in trên sản phẩm hay hộp.
+
 **Lời đọc cho video ghép từ nhiều video** (Sprint 109): giọng lồng tiếng của một video không khớp khi các đoạn lấy từ nhiều
 video. Nên bấm **AI mô tả các cảnh** cho các video trước. Xếp xong các đoạn, ở bước **7. Nhạc nền và âm thanh**, khung **AI viết lời đọc
 theo từng đoạn**: ghi mục tiêu (không bắt buộc), chọn ngôn ngữ, bấm **AI viết lời**. Mỗi đoạn có một câu, kèm thời điểm đọc và số

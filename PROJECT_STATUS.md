@@ -271,6 +271,16 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 114 – Lời cố định một chỗ, logo riêng, hỏi chữ chưa chắc (Giai đoạn 15)
+
+Theo đề xuất chủ hệ thống chọn ngày 2026-12-06 sau khi xem video thử hai máy câu ("sửa đi"):
+
+- **Lời của kịch bản nằm cố định một chỗ** (`captionAt: 'fixed'`, mặc định của khung dựng): giữa khung tối hơi trong ở 76% chiều cao, mỗi lần một cụm tối đa hai dòng, ngắt ở chỗ câu nghỉ (`CAPTION_FIXED_Y`, `CAPTION_FIXED_SIZE` 0.72). Dải che nằm dưới khung thì khung trùm luôn dải đó. Bỏ trống `captionAt` (hoặc `band`) giữ cách Sprint 112.
+- **Dải che sát mép**: dải cách mép khung dưới 3% thì kéo tới mép (`BAND_EDGE_SNAP`); dải ở góc (chạm hai mép) như logo được giữ tới cao 30%, rộng 50% (`BAND_CORNER_MAX_H/W`), không còn bị bỏ vì cao quá 20%, và không dùng làm chỗ đặt lời.
+- **Logo riêng** (`logoAssetId`, `logo`): ảnh trong kho đặt lên cả video, dưới chữ; khung dựng tự chọn góc có logo cũ. Ảnh phải là ảnh dùng được; Worker cũ không nhận việc có logo (tính năng `media.assemble.logo`).
+- **Chữ AI đọc chưa chắc** (0,5 tới dưới 0,85): kết quả tìm chữ có thêm `maybeCovers`/`maybeTexts`, chỉ gồm các dòng đứng yên từ 1,5 giây và rộng từ 8% (`MAYBE_TEXT`). Khung dựng hiện chúng ở ô "Có thể là chữ", mặc định không tích.
+- Tính năng Worker mới: `media.assemble.caption_place`, `media.assemble.logo`. Không có migration. Worker phải cập nhật (git pull, pnpm build, chạy lại Worker); không cần `media-ai setup`.
+
 ## Sprint 112 – Che vừa đủ chỗ chữ cũ; dựng video theo thứ tự kịch bản, giọng đọc, chia cảnh, chọn cảnh, nhạc (Giai đoạn 15)
 
 Video chủ dự án dựng sau Sprint 111 (bộ ba phao câu, phụ đề cũ một dòng): khung lời mới cao bốn dòng, to hơn nhiều so với phụ đề

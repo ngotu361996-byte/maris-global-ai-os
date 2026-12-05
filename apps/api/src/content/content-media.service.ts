@@ -11,6 +11,8 @@ import { schema, uuidv7 } from '@maris/db';
 import {
   analyzeVideoSchema,
   coversFromTextAreas,
+  maybeCoversFromTextAreas,
+  maybeTextsFromTextAreas,
   createItemSchema,
   findTextSchema,
   IMAGE_PRESET_INFO,
@@ -85,6 +87,8 @@ function textSearch(j: WorkerJobResponse): TextSearchResponse {
     covers: result?.success ? coversFromTextAreas(result.data) : null,
     texts: result?.success ? textsFromTextAreas(result.data) : null,
     spans: result?.success ? textSpans(result.data) : null,
+    maybeCovers: result?.success ? maybeCoversFromTextAreas(result.data) : null,
+    maybeTexts: result?.success ? maybeTextsFromTextAreas(result.data) : null,
   };
 }
 /**
@@ -461,8 +465,8 @@ export class ContentMediaService {
     // An assembly (Sprint 61) may read the videos of its parts and its music...
     if (job.kind === ASSEMBLE_KIND) {
       const a = job.input as AssembleInput;
-      // ...and its opening and closing pictures (Sprint 103).
-      const stills = [a.intro?.assetId, a.outro?.assetId];
+      // ...and its opening and closing pictures (Sprint 103) and logo (Sprint 114).
+      const stills = [a.intro?.assetId, a.outro?.assetId, a.logoAssetId ?? undefined];
       if (
         assetId !== a.musicAssetId &&
         !stills.includes(assetId) &&
@@ -742,11 +746,12 @@ export class ContentMediaService {
               ...(input.musicAssetId ? [input.musicAssetId] : []),
               ...(input.intro ? [input.intro.assetId] : []),
               ...(input.outro ? [input.outro.assetId] : []),
+              ...(input.logoAssetId ? [input.logoAssetId] : []),
               ...(voice?.sources ?? []),
             ]),
           ],
           workerJobId: job.id,
-          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${input.clips.some((c) => c.subtitleId) ? ', có phụ đề' : ''}${input.intro ? ', có ảnh mở đầu' : ''}${input.outro ? ', có ảnh kết' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
+          note: `Video dựng từ ${input.clips.length} đoạn${input.musicAssetId ? ', có nhạc nền' : ''}${input.clips.some((c) => c.covers.length > 0) ? ', có che chữ cũ' : ''}${input.clips.some((c) => c.subtitleId) ? ', có phụ đề' : ''}${input.intro ? ', có ảnh mở đầu' : ''}${input.outro ? ', có ảnh kết' : ''}${input.logoAssetId ? ', có logo' : ''}${voice ? `, giọng đọc “${voice.title}”` : ''}, do Worker “${device.name}” làm bằng FFmpeg`,
         });
         await tx.insert(contentMediaOutputs).values({
           id: uuidv7(),
