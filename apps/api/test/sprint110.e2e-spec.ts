@@ -1,6 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
+  claimJobSchema,
+  heartbeatSchema,
+  WORKER_FEATURES,
+  WORKER_JOB_KINDS,
   jobFeatures,
   jobInputFor,
   parseStoryboard,
@@ -197,6 +201,24 @@ describe('Sprint 110: the script, its scenes and the cuts', () => {
   });
 });
 
+describe('Sprint 110: a worker that knows every job kind and feature', () => {
+  it('may report them all in its heartbeat and when it asks for a job', () => {
+    // A worker with 33 was refused when at most 32 were allowed.
+    const all = [...WORKER_JOB_KINDS, ...WORKER_FEATURES];
+    expect(
+      heartbeatSchema.safeParse({
+        cpuPct: null,
+        ramUsedMb: null,
+        ramTotalMb: null,
+        diskUsedGb: null,
+        diskTotalGb: null,
+        capabilities: all,
+      }).success,
+    ).toBe(true);
+    expect(claimJobSchema.safeParse({ capabilities: all }).success).toBe(true);
+  });
+});
+
 describe('Sprint 110 (e2e): AI dựng video from a folder of videos', () => {
   let app: INestApplication;
   let http: ReturnType<typeof request>;
@@ -277,6 +299,11 @@ describe('Sprint 110 (e2e): AI dựng video from a folder of videos', () => {
         .send({ pairing: c.pairing, info: { hostname: 'VIDEO-01' } })
         .expect(200)
     ).body.token;
+    await http
+      .post('/api/v1/agent/heartbeat')
+      .set(agent())
+      .send({ ...beat, capabilities: [...CAPS, ...WORKER_FEATURES] })
+      .expect(200);
     await http.post('/api/v1/agent/heartbeat').set(agent()).send(beat).expect(200);
     await analysed(ids.a);
     await analysed(ids.b);
