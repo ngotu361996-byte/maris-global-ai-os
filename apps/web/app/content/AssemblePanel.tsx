@@ -43,7 +43,7 @@ import { HintNote, useToolHint, type ToolHint } from './tool-hint';
 import { api } from '@/lib/api';
 import { clock, ScenePicker } from './ScenePicker';
 import { AssembleCovers, bandCovers, type CoversByAsset } from './AssembleCovers';
-import { AssembleSubtitles, type SubtitleByAsset } from './AssembleSubtitles';
+import { AssembleSubtitles, shortTitle, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
@@ -607,7 +607,7 @@ export function AssemblePanel({
                       checked={sceneAssets.includes(v.id)}
                       onChange={(e) => tickSceneVideo(v.id, e.target.checked)}
                     />
-                    <span className="truncate">{v.title}</span>
+                    <span className="truncate">{shortTitle(v.title)}</span>
                   </label>
                 ))
               )}
@@ -646,7 +646,7 @@ export function AssemblePanel({
                 <div key={v.id} className="grid gap-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="min-w-0 truncate font-medium">
-                      Video {n + 1}: {v.title}
+                      Video {n + 1}: {shortTitle(v.title)}
                     </span>
                     <button
                       type="button"
@@ -689,7 +689,7 @@ export function AssemblePanel({
                       >
                         {sceneVideos.map((v, n) => (
                           <option key={v.id} value={v.id}>
-                            Video {n + 1}: {v.title}
+                            Video {n + 1}: {shortTitle(v.title)}
                           </option>
                         ))}
                       </select>
@@ -768,7 +768,7 @@ export function AssemblePanel({
                       <option value="">Chọn video…</option>
                       {videos.map((v) => (
                         <option key={v.id} value={v.id}>
-                          {v.title}
+                          {shortTitle(v.title)}
                         </option>
                       ))}
                     </select>
@@ -835,7 +835,7 @@ export function AssemblePanel({
                   onClick={() => add(selected.id)}
                   disabled={rows.length >= ASSEMBLE_LIMITS.clipsMax}
                 >
-                  + Thêm video đang mở: {selected.title}
+                  + Thêm video đang mở: {shortTitle(selected.title)}
                 </button>
               )}
             </div>
@@ -1068,14 +1068,14 @@ export function AssemblePanel({
                   <option value="">Không dùng nhạc nền</option>
                   {audios.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.title}
+                      {shortTitle(a.title)}
                     </option>
                   ))}
                   {videos.length > 0 && (
                     <optgroup label="Lấy tiếng của một video">
                       {videos.map((v) => (
                         <option key={v.id} value={v.id}>
-                          {v.title}
+                          {shortTitle(v.title)}
                         </option>
                       ))}
                     </optgroup>
@@ -1106,7 +1106,7 @@ export function AssemblePanel({
                   <option value="">Không lồng giọng đọc</option>
                   {voices.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.title}
+                      {shortTitle(v.title)}
                     </option>
                   ))}
                 </select>
@@ -1288,7 +1288,7 @@ export function AssemblePanel({
                               )
                             }
                           />
-                          {v.title}
+                          {shortTitle(v.title)}
                         </label>
                       ))}
                     </div>
@@ -1332,7 +1332,7 @@ export function AssemblePanel({
                       {WORKER_JOB_STATUS_LABEL[a.status]}
                       {a.status === 'running' ? ` ${a.progress}%` : ''}
                     </span>
-                    <span>{a.title}</span>
+                    <span>{shortTitle(a.title)}</span>
                     <span className="text-muted">
                       {new Date(a.createdAt).toLocaleString('vi-VN')}
                       {a.deviceName ? ` · ${a.deviceName}` : ''}
@@ -1401,7 +1401,7 @@ function AssembleStep({
   children: React.ReactNode;
 }) {
   return (
-    <section className="grid gap-2 rounded border border-line p-3">
+    <section className="grid min-w-0 gap-2 rounded border border-line p-3 [&>*]:min-w-0">
       <h3 className="font-medium">
         {n}. {title}
       </h3>
@@ -1437,7 +1437,7 @@ function StillPicker({
           <option value="">{none}</option>
           {images.map((a) => (
             <option key={a.id} value={a.id}>
-              {a.title}
+              {shortTitle(a.title)}
             </option>
           ))}
         </select>

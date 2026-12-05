@@ -271,6 +271,14 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 108 – Rà soát phần che chữ cũ và phụ đề khi dựng (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-04 14:51, có ảnh bước 3 của Dựng video): "phần này nữa rà soát lại xem còn lỗi gì"
+- Lỗi tìm thấy: (1) video chưa có phụ đề chỉ được báo "làm phụ đề ở khung Phụ đề của video đó trước", phải mở từng video một, không hợp khi dựng từ nhiều video; (2) danh sách phụ đề chỉ đọc một lần khi chọn ngôn ngữ, làm phụ đề xong ở chỗ khác không thấy cập nhật; (3) tên video dài (tên dán từ Douyin) làm dòng báo rất dài
+- Sửa: nút "AI làm phụ đề <ngôn ngữ> cho N video còn thiếu" ngay trong bước 3 (gọi `POST /content/assets/:id/localize` sẵn có với `dub: false`: Worker nghe lời nói, AI dịch, không đọc giọng); mỗi video hiện bước đang làm, xong tự đọc lại phụ đề; lỗi của từng video hiện tại chỗ. Nút "Xem lại phụ đề". Tên video rút gọn còn 48 ký tự (`shortTitle`), đủ tên khi rê chuột, ở cả phần che chữ cũ
+- Chủ hệ thống (14:54): "các phần khác nữa từ trong kho nội dung và thành phẩm". Chạy thử cả hai trang trên trình duyệt với video của chủ hệ thống (tên tiếng Trung dài) và sửa: (4) bước 1 của Dựng video tràn ngang, cắt mất nút và chữ khi tên video dài (thêm `min-w-0`, rút gọn tên trong mọi ô chọn video); (5) Dựng video nằm dưới khung Chi tiết rất dài: đổi thứ tự thành danh sách, Dựng video, Chi tiết, AI Đạo diễn; bấm một dòng thì trang cuộn tới Chi tiết; tên dài trong danh sách gói tối đa 2 dòng; (6) trong Chi tiết của video, khung Phụ đề nằm sau nút "Xử lý 1 video" dù phải làm phụ đề trước: chuyển Phụ đề lên trên Xử lý video, sửa chữ "bên dưới" thành "ở trên"; (7) ô Màu nền của Xử lý video giãn hết bề ngang thành một thanh trống: thu lại thành ô màu nhỏ; (8) Kho thành phẩm: biểu mẫu thêm thành phẩm đẩy danh sách xuống dưới: danh sách lên đầu, biểu mẫu gấp lại sau nút "+ Thêm thành phẩm" (tự mở khi đến từ "Tạo thành phẩm từ nội dung này"); lời nhắc nói cả video và Dựng video; danh sách nội dung gốc có ô lọc theo tên khi nhiều hơn 8 mục, tên dài một dòng
+- Chỉ đổi Web: không migration, không thêm đường dẫn, không đổi Worker. Đường `localize` với `dub: false` đã có kiểm thử ở `sprint60.e2e-spec.ts`
+
 ## Sprint 107 – Làm việc từ một thư mục video (Giai đoạn 15)
 
 - Chủ hệ thống (2026-12-04 14:26, có ảnh phần chọn cảnh của Sprint 106): "nhầm rồi, tôi muốn ngay từ lúc tải file gốc lên trong thư mục có nhiều video và bắt đầu làm việc từ đó"

@@ -558,12 +558,24 @@ export default function ContentSourcePage() {
                         key={a.id}
                         onClick={() => {
                           setHint(null);
-                          setSelected(a.id === selected?.id ? null : a);
+                          const open = a.id !== selected?.id;
+                          setSelected(open ? a : null);
+                          // The detail is below the frame that makes videos: bring it into view.
+                          if (open)
+                            setTimeout(
+                              () =>
+                                document
+                                  .getElementById('asset-detail')
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                              50,
+                            );
                         }}
                         className={`cursor-pointer border-t border-line align-top ${a.id === selected?.id ? 'bg-bg' : ''}`}
                       >
                         <td className="py-2 pr-3">
-                          <div className="font-medium">{a.title}</div>
+                          <div className="line-clamp-2 font-medium" title={a.title}>
+                            {a.title}
+                          </div>
                           <div className="text-xs text-muted">
                             {a.file
                               ? `${a.file.name} · ${size(a.file.sizeBytes)}`
@@ -593,6 +605,20 @@ export default function ContentSourcePage() {
               </div>
             )}
           </Panel>
+
+          <AssemblePanel
+            selected={selected}
+            hint={hint}
+            hintAssetId={selected?.id}
+            folderId={folder}
+            folderName={folder ? folderName(folder) : ''}
+            fresh={fresh}
+            onDone={(m) => {
+              setError(null);
+              setOk(m);
+            }}
+            onError={fail}
+          />
 
           <div id="asset-detail" />
           {selected && (
@@ -722,10 +748,10 @@ export default function ContentSourcePage() {
                   onError={fail}
                 />
               )}
-              {selected.kind === 'video' && selected.file && (
-                <VideoProcessor
+              {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
+                <SubtitlePanel
                   hint={hint}
-                  key={selected.id}
+                  key={`sub-${selected.id}`}
                   asset={selected}
                   onDone={(m) => {
                     setError(null);
@@ -734,10 +760,10 @@ export default function ContentSourcePage() {
                   onError={fail}
                 />
               )}
-              {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
-                <SubtitlePanel
+              {selected.kind === 'video' && selected.file && (
+                <VideoProcessor
                   hint={hint}
-                  key={`sub-${selected.id}`}
+                  key={selected.id}
                   asset={selected}
                   onDone={(m) => {
                     setError(null);
@@ -867,20 +893,6 @@ export default function ContentSourcePage() {
                 seconds: step.seconds,
                 at: Date.now(),
               });
-            }}
-            onError={fail}
-          />
-
-          <AssemblePanel
-            selected={selected}
-            hint={hint}
-            hintAssetId={selected?.id}
-            folderId={folder}
-            folderName={folder ? folderName(folder) : ''}
-            fresh={fresh}
-            onDone={(m) => {
-              setError(null);
-              setOk(m);
             }}
             onError={fail}
           />

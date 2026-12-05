@@ -165,6 +165,9 @@ function ItemsPage() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The form to add an item is folded away until asked for, so the list comes first. */
+  const [adding, setAdding] = useState(!!from);
+  const [sourceQ, setSourceQ] = useState('');
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Lỗi không xác định');
 
   const load = useCallback(() => {
@@ -322,107 +325,6 @@ function ItemsPage() {
       </p>
       {error && <Notice kind="error">{error}</Notice>}
       {ok && <Notice kind="ok">{ok}</Notice>}
-
-      <Panel title="Thêm thành phẩm">
-        <p className="mb-3 max-w-4xl rounded border border-line p-2 text-sm text-muted">
-          Ở đây là nơi cất thành phẩm và để AI viết chữ. Muốn{' '}
-          <b>gắn logo, đổi cỡ ảnh, làm thumbnail</b>: vào{' '}
-          <Link className="text-accent underline" href="/content">
-            Kho nội dung gốc
-          </Link>
-          , bấm vào ảnh, dùng phần “Xử lý ảnh”. Ảnh làm xong sẽ tự thêm vào danh sách dưới đây.
-        </p>
-        <form onSubmit={create} className="grid max-w-4xl gap-3" autoComplete="off">
-          <div className="grid gap-3 sm:grid-cols-4">
-            <label className="text-sm sm:col-span-2">
-              Tiêu đề
-              <input name="title" required maxLength={200} className={`${inputCls} mt-1`} />
-            </label>
-            <label className="text-sm">
-              Loại
-              <select name="kind" defaultValue="text" className={`${inputCls} mt-1`}>
-                {ITEM_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {ITEM_KIND_LABEL[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm">
-              Nền tảng
-              <select name="platform" defaultValue="" className={`${inputCls} mt-1`}>
-                <option value="">Chưa chọn</option>
-                {PLATFORMS.map((p) => (
-                  <option key={p} value={p}>
-                    {PLATFORM_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <label className="text-sm">
-              Ngôn ngữ
-              <select name="language" defaultValue="vi" className={`${inputCls} mt-1`}>
-                {Object.entries(LANGUAGES).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm">
-              Thị trường
-              <input
-                name="market"
-                maxLength={50}
-                placeholder="VN, US…"
-                className={`${inputCls} mt-1`}
-              />
-            </label>
-            <label className="text-sm sm:col-span-2">
-              Ghi chú phiên bản
-              <input name="note" maxLength={1000} className={`${inputCls} mt-1`} />
-            </label>
-          </div>
-          <label className="text-sm">
-            Nội dung (bài viết; video và ảnh tải lên sau khi tạo)
-            <textarea name="body" rows={5} maxLength={200000} className={`${inputCls} mt-1`} />
-          </label>
-          <div className="text-sm">
-            Nội dung gốc đã dùng ({sources.length})
-            <div className="mt-1 max-h-40 overflow-auto rounded-md border border-line bg-bg p-2">
-              {usableAssets.length === 0 ? (
-                <p className="text-xs text-muted">Kho nội dung gốc đang trống.</p>
-              ) : (
-                usableAssets.map((a) => (
-                  <label key={a.id} className="flex items-center gap-2 py-0.5 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={sources.includes(a.id)}
-                      onChange={(e) =>
-                        setSources((s) =>
-                          e.target.checked ? [...s, a.id] : s.filter((x) => x !== a.id),
-                        )
-                      }
-                    />
-                    <span>{a.title}</span>
-                    <span className="text-xs text-muted">{ASSET_KIND_LABEL[a.kind]}</span>
-                    {!a.usable && (
-                      <span className="text-xs text-yellow-500">
-                        ({RIGHTS_LABEL[a.rightsStatus]})
-                      </span>
-                    )}
-                  </label>
-                ))
-              )}
-            </div>
-          </div>
-          <div>
-            <button className={btnCls}>Tạo thành phẩm</button>
-          </div>
-        </form>
-      </Panel>
 
       <Panel title={`Thành phẩm (${items.length})`}>
         <div className="mb-3 grid gap-2 sm:grid-cols-4">
@@ -709,6 +611,145 @@ function ItemsPage() {
           )}
         </Panel>
       )}
+
+      <Panel title="Thêm thành phẩm">
+        {!adding ? (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <p className="text-muted">
+              Thêm một bài viết, hoặc một mục để tải video, ảnh lên sau. Video và ảnh làm ở Kho nội
+              dung gốc tự vào danh sách trên.
+            </p>
+            <button type="button" className={btnGhostCls} onClick={() => setAdding(true)}>
+              + Thêm thành phẩm
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="mb-3 max-w-4xl rounded border border-line p-2 text-sm text-muted">
+              Ở đây là nơi cất thành phẩm và để AI viết chữ. Muốn{' '}
+              <b>gắn logo, đổi cỡ, làm thumbnail, cắt ghép video</b>: vào{' '}
+              <Link className="text-accent underline" href="/content">
+                Kho nội dung gốc
+              </Link>
+              , bấm vào ảnh hay video, dùng phần “Xử lý ảnh”, “Xử lý video” hoặc “Dựng video”. Làm
+              xong sẽ tự thêm vào danh sách ở trên.
+            </p>
+            <form onSubmit={create} className="grid max-w-4xl gap-3" autoComplete="off">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <label className="text-sm sm:col-span-2">
+                  Tiêu đề
+                  <input name="title" required maxLength={200} className={`${inputCls} mt-1`} />
+                </label>
+                <label className="text-sm">
+                  Loại
+                  <select name="kind" defaultValue="text" className={`${inputCls} mt-1`}>
+                    {ITEM_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {ITEM_KIND_LABEL[k]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Nền tảng
+                  <select name="platform" defaultValue="" className={`${inputCls} mt-1`}>
+                    <option value="">Chưa chọn</option>
+                    {PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {PLATFORM_LABEL[p]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-4">
+                <label className="text-sm">
+                  Ngôn ngữ
+                  <select name="language" defaultValue="vi" className={`${inputCls} mt-1`}>
+                    {Object.entries(LANGUAGES).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-sm">
+                  Thị trường
+                  <input
+                    name="market"
+                    maxLength={50}
+                    placeholder="VN, US…"
+                    className={`${inputCls} mt-1`}
+                  />
+                </label>
+                <label className="text-sm sm:col-span-2">
+                  Ghi chú phiên bản
+                  <input name="note" maxLength={1000} className={`${inputCls} mt-1`} />
+                </label>
+              </div>
+              <label className="text-sm">
+                Nội dung (bài viết; video và ảnh tải lên sau khi tạo)
+                <textarea name="body" rows={5} maxLength={200000} className={`${inputCls} mt-1`} />
+              </label>
+              <div className="text-sm">
+                Nội dung gốc đã dùng ({sources.length})
+                {usableAssets.length > 8 && (
+                  <input
+                    value={sourceQ}
+                    onChange={(e) => setSourceQ(e.target.value)}
+                    placeholder="Lọc theo tên…"
+                    aria-label="Lọc nội dung gốc"
+                    className={`${inputCls} mt-1`}
+                  />
+                )}
+                <div className="mt-1 max-h-40 overflow-auto rounded-md border border-line bg-bg p-2">
+                  {usableAssets.length === 0 ? (
+                    <p className="text-xs text-muted">Kho nội dung gốc đang trống.</p>
+                  ) : (
+                    usableAssets
+                      .filter(
+                        (a) =>
+                          !sourceQ.trim() ||
+                          sources.includes(a.id) ||
+                          a.title.toLowerCase().includes(sourceQ.trim().toLowerCase()),
+                      )
+                      .map((a) => (
+                        <label
+                          key={a.id}
+                          className="flex min-w-0 items-center gap-2 py-0.5 text-sm"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={sources.includes(a.id)}
+                            onChange={(e) =>
+                              setSources((s) =>
+                                e.target.checked ? [...s, a.id] : s.filter((x) => x !== a.id),
+                              )
+                            }
+                          />
+                          <span className="min-w-0 truncate" title={a.title}>
+                            {a.title}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted">
+                            {ASSET_KIND_LABEL[a.kind]}
+                          </span>
+                          {!a.usable && (
+                            <span className="text-xs text-yellow-500">
+                              ({RIGHTS_LABEL[a.rightsStatus]})
+                            </span>
+                          )}
+                        </label>
+                      ))
+                  )}
+                </div>
+              </div>
+              <div>
+                <button className={btnCls}>Tạo thành phẩm</button>
+              </div>
+            </form>
+          </>
+        )}
+      </Panel>
     </Shell>
   );
 }

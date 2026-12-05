@@ -393,7 +393,8 @@ export function VideoProcessor({
                 name="background"
                 type="color"
                 defaultValue="#000000"
-                className={`${inputCls} h-9 p-1`}
+                aria-label="Màu nền"
+                className="mt-1 block h-9 w-16 cursor-pointer rounded border border-line bg-transparent p-1"
               />
             </label>
           </div>
@@ -488,8 +489,8 @@ export function VideoProcessor({
               ))}
             </select>
             <span className="text-xs text-muted">
-              Để lồng tiếng theo phụ đề: bấm “Lồng tiếng” ở một bản phụ đề trong mục Phụ đề bên
-              dưới, rồi chọn bản giọng đọc đó ở đây và chọn “Thay hẳn tiếng gốc”. Hoặc tạo giọng đọc
+              Để lồng tiếng theo phụ đề: bấm “Lồng tiếng” ở một bản phụ đề trong khung Phụ đề ở
+              trên, rồi chọn bản giọng đọc đó ở đây và chọn “Thay hẳn tiếng gốc”. Hoặc tạo giọng đọc
               AI từ một kịch bản ở Kho thành phẩm (nút “Giọng đọc AI”).
             </span>
           </label>
