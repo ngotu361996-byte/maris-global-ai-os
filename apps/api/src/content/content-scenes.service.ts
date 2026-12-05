@@ -8,6 +8,15 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { schema, uuidv7 } from '@maris/db';
 import {
+  ASSEMBLE_LIMITS,
+  ASSEMBLY_SCRIPT,
+  ASSEMBLY_SCRIPT_RULES,
+  assemblyScriptPrompt,
+  assemblyScriptSchema,
+  parseAssemblyScript,
+  scriptSlots,
+  type AssemblyScriptInput,
+  type AssemblyScriptResponse,
   ASSEMBLY_DRAFT_RULES,
   assemblyDraftPrompt,
   assemblyDraftSchema,
@@ -408,6 +417,192 @@ export class ContentScenesService {
       why: draft.why,
       totalSec: draft.totalSec,
       dropped: draft.dropped,
+      model: routed.model ?? '',
+    };
+  }
+
+  /**
+   * AI writes the voice of an assembly made from several videos (Sprint 109): one line for each
+   * part, from the descriptions of the scenes the part shows, as long as the part lasts in the
+   * assembled video. The lines fill the form; a person reads them over before they are voiced.
+   */
+  async script(ctx: Ctx, raw: AssemblyScriptInput): Promise<AssemblyScriptResponse> {
+    const input = assemblyScriptSchema.parse(raw);
+    const prepared = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      const seen = new Map<
+        string,
+        { title: string; durationSec: number | null; scenes: { start: number; end: number }[]; notes: string[] }
+      >();
+      for (const id of new Set(input.parts.map((p) => p.assetId))) {
+        const asset = await this.content.assetIn(tx, ctx, id);
+        if (asset.archivedAt || asset.rightsStatus === 'restricted')
+          throw bad('MEDIA_RIGHTS_RESTRICTED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
+        const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', id, 1);
+        const result =
+          found?.response.status === 'completed'
+            ? scenesResultSchema.safeParse(found.response.result)
+            : null;
+        let notes: string[] = [];
+        if (found && result?.success) {
+          const [row] = await tx
+            .select({ scenes: contentSceneNotes.scenes })
+            .from(contentSceneNotes)
+            .where(
+              and(
+                eq(contentSceneNotes.jobId, found.response.id),
+                eq(contentSceneNotes.tenantId, ctx.tenantId),
+              ),
+            );
+          if (row && row.scenes.length === result.data.scenes.length) notes = row.scenes;
+        }
+        seen.set(id, {
+          title: asset.title,
+          durationSec: result?.success ? result.data.durationSec : null,
+          scenes: result?.success ? result.data.scenes : [],
+          notes,
+        });
+      }
+      const lengths = input.parts.map((p, i) => {
+        const v = seen.get(p.assetId)!;
+        const end = p.endSec ?? v.durationSec;
+        if (end === null)
+          throw bad(
+            'SCRIPT_PART_LENGTH',
+            `Đoạn ${i + 1}: ghi ô “Đến”, hoặc chia cảnh video “${v.title}” để biết video dài bao lâu`,
+          );
+        if (end <= p.startSec)
+          throw bad('SCRIPT_PART_LENGTH', `Đoạn ${i + 1}: “Đến” phải sau “Từ”`);
+        return end - p.startSec;
+      });
+      const parts = input.parts.map((p, i) => {
+        const v = seen.get(p.assetId)!;
+        const end = p.startSec + lengths[i]!;
+        const notes = v.scenes
+          .flatMap((sc, k) =>
+            Math.min(end, sc.end) - Math.max(p.startSec, sc.start) > 0.3 && v.notes[k]
+              ? [v.notes[k]!]
+              : [],
+          )
+          .slice(0, ASSEMBLY_SCRIPT.notesPerPart);
+        return { title: v.title, notes };
+      });
+      if (parts.every((p) => p.notes.length === 0) && !input.goal)
+        throw bad(
+          'SCENES_NOT_DESCRIBED',
+          'Bấm “AI mô tả các cảnh” cho các video, hoặc ghi mục tiêu của video, để AI biết viết lời gì',
+        );
+      const rows = (await this.providers.rows(tx, ctx.tenantId)).filter((p) => p.enabled);
+      const candidates = await this.governor.filter(
+        tx,
+        ctx.tenantId,
+        applyRegistry(
+          orderCandidates(rows, null, null),
+          await this.models.rows(tx, ctx.tenantId),
+          undefined,
+        ),
+      );
+      if (!candidates.length)
+        throw new ConflictException({
+          code: 'NO_PROVIDER',
+          message: 'Chưa có AI Provider nào đang bật',
+        });
+      const slots = scriptSlots(
+        lengths,
+        input.introSec,
+        input.fade ? ASSEMBLE_LIMITS.transitionSec : 0,
+        input.language,
+      );
+      if (slots.every((s) => s.maxChars === 0))
+        throw bad('SCRIPT_PART_LENGTH', 'Các đoạn quá ngắn để đọc lời');
+      return { parts, slots, candidates };
+    });
+
+    const messages: ChatTurn[] = [
+      { role: 'system', content: ASSEMBLY_SCRIPT_RULES },
+      {
+        role: 'user',
+        content: assemblyScriptPrompt(prepared.slots, prepared.parts, input.goal, input.language),
+      },
+    ];
+    const abort = new AbortController();
+    const unwatch = this.control.watch([estopKey(ctx.tenantId)], abort);
+    const timer = setTimeout(() => abort.abort(), DESCRIBE_TIMEOUT_MS);
+    let routed: RouteResult;
+    try {
+      routed = await this.router.route({
+        candidates: prepared.candidates,
+        messages,
+        signal: abort.signal,
+        emit: () => undefined,
+        resolveKey: (p: ProviderRow) =>
+          p.secretRef
+            ? this.db.withContext(ctx, (tx) => this.vault.resolve(tx, ctx.tenantId, p.secretRef!))
+            : Promise.resolve(null),
+      });
+    } finally {
+      clearTimeout(timer);
+      unwatch();
+    }
+    let lines: string[] | null = null;
+    let problem: string | null = null;
+    if (routed.status === 'complete')
+      try {
+        lines = parseAssemblyScript(routed.content, prepared.slots);
+      } catch (e) {
+        problem = (e as Error).message;
+      }
+    else problem = routed.errorMessage ?? 'AI không trả lời';
+
+    await this.db.withContext(ctx, async (tx) => {
+      if (routed.calls.length) {
+        await tx.insert(aiProviderCalls).values(
+          routed.calls.map((c) => ({
+            id: uuidv7(),
+            tenantId: ctx.tenantId,
+            providerId: c.providerId,
+            model: c.model,
+            outcome: c.outcome,
+            errorCode: c.errorCode,
+            inputTokens: c.inputTokens,
+            outputTokens: c.outputTokens,
+            costUsd: c.costUsd == null ? null : String(c.costUsd),
+            latencyMs: c.latencyMs,
+          })),
+        );
+        await this.governor.afterSpend(tx, ctx.tenantId);
+      }
+      if (!lines) return;
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'content.media.assembly.scripted',
+        targetType: 'content_asset',
+        targetId: input.parts[0]!.assetId,
+        metadata: {
+          assetIds: [...new Set(input.parts.map((p) => p.assetId))],
+          parts: input.parts.length,
+          language: input.language,
+          goal: input.goal,
+          chars: lines.reduce((n, l) => n + l.length, 0),
+          providerId: routed.provider?.id ?? null,
+          model: routed.model,
+          costUsd: routed.costUsd,
+        },
+        ip: ctx.ip,
+      });
+    });
+    if (!lines)
+      throw new HttpException(
+        {
+          code: routed.status === 'complete' ? 'SCRIPT_AI_UNREADABLE' : 'SCRIPT_AI_FAILED',
+          message: `AI chưa viết được lời đọc: ${problem}`,
+        },
+        502,
+      );
+    return {
+      lines: prepared.slots.map((s, i) => ({ ...s, text: lines![i]! })),
+      language: input.language,
       model: routed.model ?? '',
     };
   }

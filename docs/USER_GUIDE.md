@@ -154,6 +154,13 @@ chỉ hiện và tích sẵn các video trong thư mục đó (bấm **Hiện m�
 nhau, các cảnh liền nhau gộp thành một đoạn), hoặc bấm **Tích các cảnh sạch và dễ che**. Rồi bấm **+ Thêm các cảnh đã chọn**. Đoạn
 mới có sẵn "Từ" và "Đến", vẫn sửa tay được.
 
+**Lời đọc cho video ghép từ nhiều video** (Sprint 109): giọng lồng tiếng của một video không khớp khi các đoạn lấy từ nhiều
+video. Nên bấm **AI mô tả các cảnh** cho các video trước. Xếp xong các đoạn, ở bước **6. Âm thanh**, khung **AI viết lời đọc
+theo từng đoạn**: ghi mục tiêu (không bắt buộc), chọn ngôn ngữ, bấm **AI viết lời**. Mỗi đoạn có một câu, kèm thời điểm đọc và số
+ký tự gợi ý (đỏ khi dài quá). Sửa lời nếu cần, chọn giọng và phong cách, bấm **Đọc thành giọng đọc**. Giọng đọc mới được chọn sẵn
+ở ô **Giọng đọc** và tiếng gốc hạ xuống 30%. Đổi đoạn, thời điểm hay ảnh mở đầu thì bấm **AI viết lại**. Viết lời và đọc lời là
+các lần gọi AI có tính phí.
+
 **Nhiều biến thể để thử quảng cáo**: sau khi xếp xong các đoạn trong khung dựng video, bấm **Chọn các biến thể** ở phần **Làm
 nhiều biến thể để thử quảng cáo**. Đánh dấu những đoạn muốn thử làm cảnh mở đầu, gõ các chữ kêu gọi cuối video (mỗi dòng một
 chữ), đánh dấu các giọng đọc muốn thử. Mỗi cách kết hợp thành một video riêng tên "… · Biến thể 1, 2, 3…", tối đa 8 video một lần;

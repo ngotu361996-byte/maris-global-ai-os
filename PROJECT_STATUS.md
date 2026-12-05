@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-04 · Giai đoạn hiện tại: **15 – Media AI (Sprint 102, xóa chữ cũ và vá nền)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 109, lời đọc cho video dựng từ nhiều video)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -270,6 +270,15 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 109 – AI viết lời đọc cho từng đoạn của video dựng (Giai đoạn 15)
+
+- Chủ hệ thống (2026-12-05, có ảnh Xử lý video): "không chia có chọn nhiều video thì làm sao giọng đọc video bên dưới ăn khớp được". Giọng đọc lồng tiếng đi theo phụ đề của một video, nên khi các đoạn lấy từ nhiều video, lời không khớp với hình nữa. Chủ hệ thống chọn cách 1: AI viết lời mới cho từng đoạn
+- `POST /content/assemble/script` (content.generate, 200, tối đa 20 lần/phút, audit `content.media.assembly.scripted`): nhận các đoạn của biểu mẫu dựng (video, từ, đến), độ dài ảnh mở đầu, có mờ chuyển cảnh không, mục tiêu và ngôn ngữ. API tính lúc mỗi đoạn hiện trong video dựng (`scriptSlots`: sau ảnh mở đầu, mỗi chỗ nối mờ dần chồng 0,5 giây) và số ký tự đọc vừa (khoảng 14 ký tự một giây với tiếng Việt, ít hơn với tiếng Trung, Nhật, Hàn); đoạn dưới 1,2 giây không có lời. Mỗi đoạn được gửi kèm mô tả các cảnh nó chiếu (mô tả của "AI mô tả các cảnh", tối đa 6 cảnh một đoạn). AI trả mỗi đoạn một câu (`parseAssemblyScript`, câu dài quá được cắt ở chỗ cách). Không lưu gì ngoài nhật ký: lời chỉ điền vào biểu mẫu để người dùng sửa. Lỗi: `SCRIPT_PART_LENGTH` (video chưa chia cảnh mà không ghi "Đến"), `SCENES_NOT_DESCRIBED` (không có mô tả cảnh và không có mục tiêu), `NO_PROVIDER`, `SCRIPT_AI_UNREADABLE` / `SCRIPT_AI_FAILED` (502)
+- `POST /content/assemble/voice` (content.generate, 201, audit `content.assembly_voice.created`): đọc các dòng (đã sửa) bằng một giọng, mỗi dòng đặt đúng lúc của nó, lưu thành một mục âm thanh nháp như lồng tiếng (Sprint 56), nguồn là các video của các đoạn. Dùng chung phần đọc và ghép của lồng tiếng (`ContentVoiceService.read`); giọng OpenAI hoặc Azure (Azure chỉ tiếng Việt), phong cách đọc như Sprint 89
+- Web, bước 6 "Âm thanh" của Dựng video: khung "AI viết lời đọc theo từng đoạn" với ô mục tiêu, ngôn ngữ, nút "AI viết lời"; mỗi đoạn một ô sửa lời, ghi thời điểm đọc và số ký tự trên số gợi ý (đỏ khi quá); chọn giọng, phong cách, nút "Đọc thành giọng đọc". Xong thì giọng đọc mới được chọn sẵn ở ô "Giọng đọc", bắt đầu từ 0:00, và "Tiếng gốc của các đoạn" hạ xuống tối đa 30%
+- Không migration, không đổi Worker
+- Kiểm thử: `apps/api/test/sprint109.e2e-spec.ts` (8 bài)
 
 ## Sprint 108 – Rà soát phần che chữ cũ và phụ đề khi dựng (Giai đoạn 15)
 

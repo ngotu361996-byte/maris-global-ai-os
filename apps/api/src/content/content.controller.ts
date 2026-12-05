@@ -115,6 +115,11 @@ import {
   type EditPlanVariantsResponse,
   assembleVideoSchema,
   assemblyDraftSchema,
+  assemblyScriptSchema,
+  assemblyVoiceSchema,
+  type AssemblyScriptInput,
+  type AssemblyScriptResponse,
+  type AssemblyVoiceInput,
   type AssemblyDraftInput,
   type AssemblyDraftResponse,
   type AssembleVariants,
@@ -1038,6 +1043,34 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<AssemblyResponse> {
     return this.assembler.assemble(ctxOf(user, tenant, req), body);
+  }
+
+  /** An AI writes one line to read for each part of an assembly, sized to it (Sprint 109). */
+  @Post('assemble/script')
+  @HttpCode(200)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-assembly-script', limit: 20, windowSec: 60, by: 'ip' })
+  assemblyScript(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(assemblyScriptSchema)) body: AssemblyScriptInput,
+    @Req() req: Request,
+  ): Promise<AssemblyScriptResponse> {
+    return this.scenes.script(ctxOf(user, tenant, req), body);
+  }
+
+  /** The lines of an assembly read by one voice, each at its time, saved as an audio item. */
+  @Post('assemble/voice')
+  @HttpCode(201)
+  @RequirePermission('content.generate')
+  @RateLimit({ name: 'content-dub', limit: 20, windowSec: 60, by: 'ip' })
+  assemblyVoice(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Body(new ZodPipe(assemblyVoiceSchema)) body: AssemblyVoiceInput,
+    @Req() req: Request,
+  ): Promise<DubResponse> {
+    return this.voice.assemblyVoice(ctxOf(user, tenant, req), body);
   }
 
   /** Several variants of one assembly at once, to try as advertisements (Sprint 66). */

@@ -154,6 +154,8 @@
   "GET content/assemble content.read",
   "POST content/assemble content.manage",
   "POST content/assemble/:id/cancel content.manage",
+  "POST content/assemble/script content.generate",
+  "POST content/assemble/voice content.generate",
   "POST content/assemble/variants content.manage",
   "POST content/creative-brief content.generate",
   "GET content/creative-plans content.read",
