@@ -4210,6 +4210,14 @@ test('fixed lines move onto old subtitles low in the frame, one row, box no larg
     assert.equal(p.box!.color, undefined, JSON.stringify(p));
     assert.ok(Math.abs(p.box!.cy - 0.8765 * 1920) < 4, JSON.stringify(p));
   }
+  // Erased lines low but spread over more than a fifth of the frame: the words on the erased line
+  // shown longest, still with no box (the owner's reel video, 12-06).
+  const spread = line([{ mid: 72.5, h: 5 }, { mid: 72.5, h: 5 }, { mid: 90, h: 3 }]);
+  spread.bands = spread.bands.map((b) => ({ ...b, spot: { ...b.spot, color: undefined as unknown as string, erase: true } }));
+  for (const p of captionPieces([spread], 1080, 1920, 86, 'fixed')) {
+    assert.equal(p.box!.color, undefined, JSON.stringify(p));
+    assert.ok(Math.abs(p.box!.cy - 0.725 * 1920) < 4, JSON.stringify(p));
+  }
   // Old text high in the frame, or a tall block low, does not move the place.
   for (const spots of [[{ mid: 12, h: 5 }], [{ mid: 80, h: 30 }]])
     for (const p of captionPieces([line(spots)], 1080, 1920, 86, 'fixed'))

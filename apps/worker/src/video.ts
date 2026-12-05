@@ -1923,7 +1923,9 @@ export function partBands(p: Pick<AssemblePart, 'covers' | 'start' | 'length'>):
       lines.push(...c.pieces.map((piece) => bandOfLine(piece, c.color)));
     else if (c.mode === 'erase' && c.pieces?.length)
       // Erased line by line (Sprint 116): a line of the script goes where each was.
-      lines.push(...c.pieces.map((piece) => ({ ...bandOfLine(piece, c.color), mode: 'erase' as const })));
+      lines.push(
+        ...c.pieces.map((piece) => ({ ...bandOfLine(piece, c.color), mode: 'erase' as const })),
+      );
     else out.push(c);
   const end = p.start + p.length;
   for (const b of mergeBands(lines)) {
@@ -2305,13 +2307,27 @@ export function captionPieces(
           b: Math.max(...low.map((b) => b.b)),
         }
       : null;
-    const subs = snap && snap.b - snap.y <= height * CAPTION_SNAP_MAX_H ? snap : null;
-    // Old subtitles erased rather than covered (Sprint 116, the owner's choice to try): the words
-    // go just where they were, with their outline and no box.
+    // Old subtitles erased rather than covered (Sprint 116, the owner's choice and since 12-06 the
+    // default): the words go just where they were, with their outline and no box.
     const lowSpots = cues
       .flatMap((c) => c.bands ?? [])
       .filter((b) => b.spot.mid >= CAPTION_SNAP_FROM * 100);
     const erased = lowSpots.length > 0 && lowSpots.every((b) => b.spot.erase);
+    // Lines of old text low in the frame spread over more than CAPTION_SNAP_MAX_H: with boxes the
+    // fixed place stays, as one box over all of them would be too tall; erased, nothing is
+    // covered, so the words go on the erased line shown longest (the owner's reel video, 12-06).
+    const longest =
+      erased && low.length
+        ? low.reduce((a, b) =>
+            (b.to - b.from) * (b.b - b.y) > (a.to - a.from) * (a.b - a.y) ? b : a,
+          )
+        : null;
+    const subs =
+      snap && snap.b - snap.y <= height * CAPTION_SNAP_MAX_H
+        ? snap
+        : snap && longest
+          ? { x: snap.x, y: longest.y, r: snap.r, b: longest.b }
+          : null;
     // The letters fit the old subtitles' place: as many rows as it holds at a size that reads
     // (two at most), no larger than the fixed size.
     const fit = subs
