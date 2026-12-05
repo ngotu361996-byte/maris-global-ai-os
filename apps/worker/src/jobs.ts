@@ -999,13 +999,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       // The subtitles of the parts (Sprint 93): each fetched once, cut to its part.
       const spots = assembleSpots(parts, input.fit, size.width, size.height, transitionSec);
       const fetchedCues = new Map<string, Cue[]>();
-      const partCues: (Cue[] | null)[] = [];
+      const partCues: ((Cue & { caption?: boolean })[] | null)[] = [];
       if (intro) partCues.push(null);
       for (const [i, c] of input.clips.entries()) {
         // A line of the script over the whole part (Sprint 110), in the video's own time.
         if (c.caption) {
           const p = parts[partCues.length]!;
-          partCues.push([{ start: p.start, end: p.start + p.length, text: c.caption }]);
+          partCues.push([{ start: p.start, end: p.start + p.length, text: c.caption, caption: true }]);
           continue;
         }
         if (!c.subtitleId) {
