@@ -221,6 +221,8 @@ export interface CoverSpot {
   midX: number;
   w: number;
   h: number;
+  /** The colour of the band there (Sprint 111), when the area is hidden by a band. */
+  color?: string;
 }
 
 /** File name of the subtitles laid on a covered area, one line at a time (ASS). */
@@ -1859,7 +1861,8 @@ export function assembleSpots(
             height,
           )
         : null;
-    return { from, to, spot };
+    // A band's colour goes with its spot (Sprint 111): a line of the script sits on a box of it.
+    return { from, to, spot: spot && band?.mode === 'color' ? { ...spot, color: band.color } : spot };
   });
 }
 
@@ -1964,12 +1967,30 @@ export function assembleTexts(
       // still hides the old text under it, wrapped across most of the frame, and kept inside it.
       const want = Math.round(size * CAPTION_SIZE);
       const { rows, fs } = fitToBand(written, width * BAND_FILL_W, height, want);
-      const half = (rows.length * fs * 1.25) / 2;
-      const y = Math.round(
-        Math.min(height - edge - half, Math.max(edge * 0.6 + half, (c.spot.mid / 100) * height)),
+      // On a band (Sprint 111, asked by the owner), the line sits inside a box of the band's own
+      // colour: the band as measured, grown just enough to hold the line with a margin all round,
+      // so the new words never run over its edges and the old text stays hidden under it.
+      const pad = Math.round(fs * 0.4);
+      const textW = Math.max(...rows.map(lineWidth)) * fs * BOLD_WIDER;
+      const textH = rows.length * fs * 1.2;
+      const boxW = Math.min(width, Math.max((c.spot.w / 100) * width, textW + 2 * pad));
+      const boxH = Math.min(height, Math.max((c.spot.h / 100) * height, textH + 2 * pad));
+      const cx = Math.min(width - boxW / 2, Math.max(boxW / 2, (c.spot.midX / 100) * width));
+      const cy = Math.min(
+        height - edge * 0.5 - boxH / 2,
+        Math.max(edge * 0.5 + boxH / 2, (c.spot.mid / 100) * height),
       );
+      if (c.spot.color) {
+        const x0 = Math.round(cx - boxW / 2);
+        const y0 = Math.round(cy - boxH / 2);
+        const bw = Math.round(boxW);
+        const bh = Math.round(boxH);
+        lines.push(
+          `Dialogue: 0,${when},Default,,0,0,0,,{\\an7\\pos(${x0},${y0})\\bord0\\shad0\\1c${assColour(c.spot.color).replace('&H00', '&H')}&\\1a&H00&\\p1}m 0 0 l ${bw} 0 ${bw} ${bh} 0 ${bh}{\\p0}`,
+        );
+      }
       lines.push(
-        `Dialogue: 0,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${Math.round(width / 2)},${y})\\fs${fs}}${rows.join('\\N')}`,
+        `Dialogue: 1,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${Math.round(cx)},${Math.round(cy)})\\fs${fs}}${rows.join('\\N')}`,
       );
       continue;
     }

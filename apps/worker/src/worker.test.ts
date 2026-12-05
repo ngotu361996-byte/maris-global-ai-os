@@ -2647,9 +2647,9 @@ test('assembling: clips end with their video, and the parts share one frame, rat
     1,
   );
   assert.deepEqual(spots.map((x) => [x.from, x.to]), [[0, 3.5], [3.5, 8.5], [8.5, 12]]);
-  assert.deepEqual(spots[0]!.spot, { mid: 85, midX: 50, w: 80, h: 10 });
+  assert.deepEqual(spots[0]!.spot, { mid: 85, midX: 50, w: 80, h: 10, color: '#101010' });
   assert.equal(spots[1]!.spot, null);
-  assert.deepEqual(spots[2]!.spot, { mid: 85, midX: 50, w: 100, h: 10 });
+  assert.deepEqual(spots[2]!.spot, { mid: 85, midX: 50, w: 100, h: 10, color: '#101010' });
   const onCover = assembleTexts(
     [
       { text: 'Mua ngay', when: 'whole', position: 'cover', seconds: 3 },
@@ -3855,7 +3855,7 @@ test('assembling: text on a covered area fits inside it and goes on the widest a
     1080,
     1920,
   );
-  assert.deepEqual(spot!.spot, { mid: 75.6, midX: 50, w: 76, h: 3.2 });
+  assert.deepEqual(spot!.spot, { mid: 75.6, midX: 50, w: 76, h: 3.2, color: '#888888' });
   // As wide: the lower one.
   const [low] = assembleSpots(
     [{ file: 'a', start: 0, length: 5, hasAudio: true, covers: [{ ...strip, y: 10 }, strip], width: 1080, height: 1920 }],
@@ -4026,4 +4026,23 @@ test('a band never hides most of the picture (Sprint 111)', async () => {
   // Lines stacked down the frame are joined only up to the tallest band.
   const stacked = mergeBands([band(10, 6), band(16, 6), band(22, 6), band(28, 6), band(34, 6)]);
   assert.ok(stacked.length > 1 && stacked.every((b) => b.h <= BAND_MAX_H), JSON.stringify(stacked));
+});
+
+test('a line of the script sits inside a box of its band, grown only to hold it (Sprint 111)', async () => {
+  const { assembleTexts } = await import('./video');
+  const text = 'Với hệ thống phanh kép, bạn sẽ dễ dàng bắt được những con cá lớn mà không lo bị rối dây.';
+  const spot = { mid: 75, midX: 50, w: 70, h: 2, color: '#112233' };
+  const ass = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot, caption: true }]);
+  const [box, line] = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  // The box, in the band's colour, under the line: as wide as the band at least, tall enough.
+  assert.ok(box!.startsWith('Dialogue: 0,') && box!.includes('\\1c&H332211&') && box!.includes('\\p1}m 0 0 l '), box);
+  const [, bw, bh] = /l (\d+) 0 \d+ (\d+) 0/.exec(box!)!.map(Number);
+  assert.ok(bw! >= 0.7 * 1080 && bh! > 0.02 * 1920, box);
+  const fs = Number(/\\fs(\d+)/.exec(line!)![1]);
+  const rows = line!.split('}')[1]!.split('\\N').length;
+  assert.ok(bh! >= rows * fs * 1.2, `${bh} ${rows} ${fs}`);
+  assert.ok(line!.startsWith('Dialogue: 1,'), line);
+  // Without a band colour (a blurred area), no box.
+  const plain = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot: { ...spot, color: undefined }, caption: true }]);
+  assert.equal(plain.split('\n').filter((l) => l.startsWith('Dialogue')).length, 1);
 });

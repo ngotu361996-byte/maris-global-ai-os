@@ -292,6 +292,8 @@ nền (delogo, cả cách vá OpenCV thử thêm) để lại sọc rõ trên ch
   chữ (`TEXT_AREAS_MAX`, `VIDEO_COVERS_MAX`, `COVER_REVIEW_LIMITS.areasMax`; trước là 4). Worker cũ nhận tối đa 4 vùng.
 - Dải che cao nhất `BAND_MAX_H` = 20% khung hình: dải cao hơn bị bỏ, và các dải không gộp quá mức đó (video thứ 3 của chủ dự
   án có một dải che gần hết hình).
+- Lời kịch bản nằm gọn trong một hộp cùng màu dải (theo yêu cầu chủ dự án): hộp là dải đo được, nới vừa đủ để chứa lời với lề
+  quanh (vẽ bằng ASS `\p1` dưới lời), nên chữ mới không tràn ra ngoài dải và chữ cũ vẫn bị che. `CoverSpot.color`.
 - Web: cách che mặc định và khi áp dụng AI dựng video là **Dải màu giống nền**; bước 4 chỉ còn một câu và tình trạng từng
   video, phần chỉnh tay gấp trong "Chỉnh tay vùng che". Video tìm chữ bằng bản cũ được nhắc bấm "Tìm lại chữ cũ".
 
