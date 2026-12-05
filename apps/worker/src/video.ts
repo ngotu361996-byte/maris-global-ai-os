@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import {
   IMAGE_PRESET_INFO,
+  type CoverPiece,
   type SubtitleStyle,
   type VideoCover,
   type VideoColor,
@@ -388,14 +389,15 @@ export function coverMidPct(
 
 /**
  * The colour of the picture just around an area (percent of the frame), as #rrggbb: the middle
- * value of each channel over a ring around the area in every frame. `frames` holds `count` raw
- * RGB frames of `size`. Null when the area leaves no room around it.
+ * value of each channel over a ring around the area in every frame, or in its frames `first` to
+ * `last` when it says (a line of text, Sprint 111). `frames` holds `count` raw RGB frames of
+ * `size`. Null when the area leaves no room around it.
  */
 export function surroundColor(
   frames: Buffer,
   size: { width: number; height: number },
   count: number,
-  area: { x: number; y: number; w: number; h: number },
+  area: { x: number; y: number; w: number; h: number; first?: number; last?: number },
 ): string | null {
   const { width: W, height: H } = size;
   const x0 = Math.max(0, Math.floor((area.x / 100) * W));
@@ -409,7 +411,9 @@ export function surroundColor(
   const oy1 = Math.min(H, y1 + t);
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   let n = 0;
-  for (let f = 0; f < count; f++) {
+  const from = Math.max(0, Math.min(count - 1, area.first ?? 0));
+  const to = Math.max(from, Math.min(count - 1, area.last ?? count - 1));
+  for (let f = from; f <= to; f++) {
     const base = f * W * H * 3;
     for (let y = oy0; y < oy1; y++) {
       const inRows = y >= y0 && y < y1;
@@ -1154,6 +1158,77 @@ export function reframeShown(
 }
 
 /**
+ * How far a band over one line of old text reaches past the box the search gives it, in parts of
+ * the line's height on each side (Sprint 111): the box holds the letters closely, and their
+ * outline, shadow or underline reach a little further (measured on the owner's videos).
+ */
+export const BAND_GROW = 0.35;
+
+/** The band laid over one line of old text (Sprint 111): its box grown by `BAND_GROW`, inside the frame. */
+export function bandOfLine(p: CoverPiece, color: string): VideoCover {
+  const m = Math.max(0.4, p.h * BAND_GROW);
+  const x = Math.max(0, p.x - m * 0.5);
+  const y = Math.max(0, p.y - m);
+  const r1 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    x: r1(x),
+    y: r1(y),
+    w: r1(Math.min(100, p.x + p.w + m * 0.5) - x),
+    h: r1(Math.min(100, p.y + p.h + m) - y),
+    mode: 'color',
+    color: p.color ?? color,
+    ...(p.fromSec !== undefined ? { fromSec: p.fromSec } : {}),
+    ...(p.toSec !== undefined ? { toSec: p.toSec } : {}),
+  };
+}
+
+/**
+ * Bands of lines that show at the same time next to each other, joined (Sprint 111): two lines of
+ * a title, or one subtitle line and the next in the same place, get one band in one colour (that
+ * of the larger) for as long as either shows, rather than a patchwork of bands that jumps.
+ */
+export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
+  const from = (b: VideoCover) => b.fromSec ?? 0;
+  const to = (b: VideoCover) => b.toSec ?? Infinity;
+  const near = (a: VideoCover, b: VideoCover) => {
+    const gap = Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h);
+    const across = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    return (
+      Math.min(to(a), to(b)) > Math.max(from(a), from(b)) &&
+      gap <= 0.5 * Math.min(a.h, b.h) &&
+      across > 0
+    );
+  };
+  const out = bands.map((b) => ({ ...b }));
+  for (let joined = true; joined; ) {
+    joined = false;
+    for (let i = 0; i < out.length && !joined; i++)
+      for (let j = i + 1; j < out.length && !joined; j++) {
+        const a = out[i]!;
+        const b = out[j]!;
+        if (!near(a, b)) continue;
+        const x = Math.min(a.x, b.x);
+        const y = Math.min(a.y, b.y);
+        const start = Math.min(from(a), from(b));
+        const end = Math.max(to(a), to(b));
+        out[i] = {
+          x,
+          y,
+          w: Math.max(a.x + a.w, b.x + b.w) - x,
+          h: Math.max(a.y + a.h, b.y + b.h) - y,
+          mode: 'color',
+          color: a.w * a.h >= b.w * b.h ? a.color : b.color,
+          ...(start > 0 ? { fromSec: start } : {}),
+          ...(end < Infinity ? { toSec: end } : {}),
+        };
+        out.splice(j, 1);
+        joined = true;
+      }
+  }
+  return out;
+}
+
+/**
  * Filters that hide areas of the source picture (Sprint 54): each area in percent of the frame as
  * shown, blurred (cropped, box-blurred, laid back) or filled with a colour. Returns the graph
  * lines and the label of the covered picture, or none when there is nothing to cover.
@@ -1175,17 +1250,29 @@ export function coverFilters(
   // this picture is left out.
   // An erased area with pieces (Sprint 104) is erased piece by piece: each line where and while
   // it shows, so a short line leaves a small patch and nothing is patched between lines.
+  // A band with pieces (Sprint 111) is laid line by line too, in the colour around each line: a
+  // band of the whole area in one colour hid the picture where no text was, and missed text taller
+  // than the area.
   const tight = new Set<VideoCover>();
-  const shown = covers
-    .flatMap((c): VideoCover[] =>
-      c.mode === 'erase' && c.pieces?.length
-        ? c.pieces.map((p) => {
-            const piece: VideoCover = { ...p, mode: 'erase', color: c.color };
-            tight.add(piece);
-            return piece;
-          })
-        : [c],
-    )
+  const lineBands = mergeBands(
+    covers.flatMap((c) =>
+      c.mode === 'color' && c.pieces?.length ? c.pieces.map((p) => bandOfLine(p, c.color)) : [],
+    ),
+  );
+  const shown = [
+    ...covers.flatMap((c): VideoCover[] =>
+      c.mode === 'color' && c.pieces?.length
+        ? []
+        : c.mode === 'erase' && c.pieces?.length
+          ? c.pieces.map((p) => {
+              const piece: VideoCover = { ...p, mode: 'erase', color: c.color };
+              tight.add(piece);
+              return piece;
+            })
+          : [c],
+    ),
+    ...lineBands,
+  ]
     .map((c) => {
       if (c.fromSec === undefined && c.toSec === undefined) return { c, enable: '' };
       const a = Math.max(0, (c.fromSec ?? 0) - shift);
@@ -1700,6 +1787,28 @@ export function fitToBand(
 }
 
 /**
+ * The areas of a part that a new line can sit on (Sprint 111): a band laid line by line counts
+ * as the bands of the lines that show while the part does, for half a second at least (so the new
+ * line sits where old text really is in this part, not where it was elsewhere in the video).
+ * Other areas count as they are.
+ */
+export function partBands(p: Pick<AssemblePart, 'covers' | 'start' | 'length'>): VideoCover[] {
+  const out: VideoCover[] = [];
+  const lines: VideoCover[] = [];
+  for (const c of p.covers ?? [])
+    if (c.mode === 'color' && c.pieces?.length)
+      lines.push(...c.pieces.map((piece) => bandOfLine(piece, c.color)));
+    else out.push(c);
+  const end = p.start + p.length;
+  for (const b of mergeBands(lines)) {
+    const from = Math.max(p.start, b.fromSec ?? 0);
+    const to = Math.min(end, b.toSec ?? Infinity);
+    if (to - from >= Math.min(0.5, p.length / 2)) out.push(b);
+  }
+  return out;
+}
+
+/**
  * The time each part of an assembled video shows (a fade is shared half and half between its two
  * parts), with the place of the part's largest covered area in the result's frame.
  */
@@ -1720,8 +1829,9 @@ export function assembleSpots(
     // Any frame but `original` asks for the picture to be fitted, which is what every part gets.
     // Of several areas, the text goes on the widest (a line of subtitles is wide; a logo or a
     // price tag is not), and on the lower one of two as wide (Sprint 95).
-    const band = p.covers?.length
-      ? p.covers.reduce((a, b) => (b.w > a.w || (b.w === a.w && b.y > a.y) ? b : a))
+    const shownBands = partBands(p);
+    const band = shownBands.length
+      ? shownBands.reduce((a, b) => (b.w > a.w || (b.w === a.w && b.y > a.y) ? b : a))
       : null;
     const spot =
       band && p.width && p.height

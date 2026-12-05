@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 110, AI dựng video: lời trước, hình theo lời)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 111, che chữ cũ bằng dải gọn theo từng dòng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -270,6 +270,22 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 111 – Che chữ cũ bằng dải gọn theo từng dòng, lời mới in lên dải (Giai đoạn 15)
+
+Thử trên hai video của chủ dự án (phụ đề nhỏ; tiêu đề to, logo, dòng có gạch chân): bộ tìm chữ tìm đúng chỗ, nhưng xóa chữ và vá
+nền (delogo, cả cách vá OpenCV thử thêm) để lại sọc rõ trên chữ to. Chủ dự án chọn "Dải che + chữ mới đè lên".
+
+- Worker: dải che (`mode: color`) có `pieces` được đặt **từng dòng**, đúng lúc dòng hiện, lớn hơn hộp chữ `BAND_GROW` = 0.35
+  chiều cao dòng (`bandOfLine`); các dải hiện cùng lúc và sát nhau gộp thành một dải một màu (`mergeBands`), nên hai dòng của một
+  tiêu đề hay các câu phụ đề nối nhau không thành mảng chắp vá. Lời của đoạn (`caption`) nằm trên dải rộng nhất **hiện trong
+  đoạn đó** (`partBands`), không phải dải ở chỗ khác của video.
+- Media AI (`run.py`, cần chạy lại `media-ai setup` và tìm lại chữ): hộp của mỗi dòng không còn bị giới hạn trong hộp vùng (vùng
+  chỉ giữ lõi chữ nên dải hụt đầu và chân chữ to). Mỗi dòng có màu nền quanh nó lúc nó hiện (`pieces[].color`).
+- Tính năng Worker `media.cover_bands`: Worker cũ nhận dải không kèm màu từng dòng.
+- `COVER_SURE_MIN` = 0.85: chữ đọc không chắc (chữ in trên sản phẩm, hộp; 0.77 ở video thử) không bị che.
+- Web: cách che mặc định và khi áp dụng AI dựng video là **Dải màu giống nền**; bước 4 chỉ còn một câu và tình trạng từng
+  video, phần chỉnh tay gấp trong "Chỉnh tay vùng che". Video tìm chữ bằng bản cũ được nhắc bấm "Tìm lại chữ cũ".
 
 ## Sprint 110 – AI dựng video: viết lời trước, hình theo lời (Giai đoạn 15)
 

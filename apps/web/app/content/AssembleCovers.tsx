@@ -57,6 +57,17 @@ export function keptCovers(covers: readonly VideoCover[], off: readonly number[]
   return covers.filter((_, i) => !off.includes(i));
 }
 
+/**
+ * A search from before Sprint 111: its lines carry no colour of their own, and their boxes stop at
+ * the area's, so a band over a big title misses its top and bottom. Searching again mends both.
+ */
+export function oldSearch(s: TextSearchResponse | null | undefined): boolean {
+  return (
+    s?.status === 'completed' &&
+    (s.covers ?? []).some((c) => (c.pieces ?? []).some((p) => p.color === undefined))
+  );
+}
+
 /** What the latest search of one video says, in the words of the list. */
 export function searchNote(s: TextSearchResponse | null | undefined): string {
   if (!s) return 'chưa tìm chữ cũ';
@@ -208,10 +219,9 @@ export function AssembleCovers({
       {on && (
         <div className="mt-2 text-xs">
           <p className="text-muted">
-            Mỗi video được che ở các vùng mà “AI tự tìm chữ cũ” đã tìm thấy trong video đó. Vùng che
-            áp dụng cho mọi đoạn lấy từ video ấy. Video có từ hai dải trở lên thì bỏ dấu dải nào AI
-            tìm sai, hoặc bấm “AI xem lại vùng che” để AI xem hình và bỏ dấu những vùng là chữ của
-            cảnh quay; phụ đề và chữ “Trên vùng che” nằm ở dải rộng nhất còn lại.
+            {band === 'band'
+              ? 'Chữ cũ được phủ bằng dải cùng màu nền, gọn theo từng dòng và chỉ lúc chữ hiện. Lời mới của từng đoạn in lên dải đó.'
+              : 'Chữ cũ được che ở những chỗ AI tìm thấy trong từng video.'}
           </p>
           {videos.length === 0 ? (
             <p className="mt-1 text-muted">Chưa có đoạn nào.</p>
@@ -221,91 +231,116 @@ export function AssembleCovers({
                 <li key={v.id}>
                   {shortTitle(v.title)}:{' '}
                   {v.id in searches ? searchNote(searches[v.id]) : 'đang xem…'}
-                  {(() => {
-                    const s = searches[v.id];
-                    const found = s?.status === 'completed' ? (s.covers ?? []) : [];
-                    const said = reviews[v.id] ?? [];
-                    if (found.length === 0) return null;
-                    return (
-                      <>
-                        {' '}
-                        <button
-                          type="button"
-                          className={`${btnGhostCls} !px-1.5 !py-0.5 text-xs`}
-                          disabled={reviewing !== null}
-                          title="AI xem hình từng vùng và bỏ dấu vùng là chữ của cảnh quay (như chữ in trên sản phẩm). Tốn một lần gọi AI có xem ảnh."
-                          onClick={() => review(v.id)}
-                        >
-                          {reviewing === v.id ? 'AI đang xem…' : 'AI xem lại vùng che'}
-                        </button>
-                        {(found.length > 1 || said.length > 0) && (
-                          <ul className="ml-4 mt-0.5 list-none space-y-0.5">
-                            {found.map((c, i) => (
-                              <li key={i}>
-                                <label className="flex items-center gap-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={!(off[v.id] ?? []).includes(i)}
-                                    onChange={(e) =>
-                                      setOff((cur) => {
-                                        const was = (cur[v.id] ?? []).filter((x) => x !== i);
-                                        return {
-                                          ...cur,
-                                          [v.id]: e.target.checked ? was : [...was, i],
-                                        };
-                                      })
-                                    }
-                                  />
-                                  {bandPlace(c)}
-                                  {s?.texts?.[i] ? `, chữ “${s.texts[i]}”` : ''}
-                                </label>
-                                {said[i] && (
-                                  <span
-                                    className={`ml-6 block ${said[i]!.cover ? 'text-muted' : 'text-amber-700'}`}
-                                  >
-                                    AI: {said[i]!.cover ? 'nên che' : 'không cần che'}
-                                    {said[i]!.reason ? `. ${said[i]!.reason}` : ''}
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
-                    );
-                  })()}
+                  {oldSearch(searches[v.id]) && (
+                    <span className="text-amber-700">
+                      {' '}
+                      (tìm bằng bản cũ, nên bấm “Tìm lại chữ cũ” bên dưới để dải che trùm hết chữ)
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2">
-              Cách che
-              <select
-                className={`${inputCls} !w-auto`}
-                value={
-                  band === null || band === 'band' || band === 'erase' ? (band ?? 'ai') : 'own'
-                }
-                onChange={(e) => {
-                  const v = e.target.value;
-                  onBand(v === 'ai' ? null : v === 'own' ? '#000000' : v);
-                }}
-              >
-                <option value="ai">Theo AI (cách sạch nhất cho từng vùng)</option>
-                <option value="erase">Xóa chữ, vá nền</option>
-                <option value="band">Dải màu giống nền quanh chữ cũ</option>
-                <option value="own">Dải một màu tự chọn</option>
-              </select>
-            </label>
-            {band !== null && band !== 'band' && band !== 'erase' && (
-              <input
-                type="color"
-                aria-label="Màu dải che tự chọn"
-                value={band}
-                onChange={(e) => onBand(e.target.value)}
-              />
+          <details className="mt-2">
+            <summary className="cursor-pointer text-muted">
+              Chỉnh tay vùng che (không bắt buộc)
+            </summary>
+            <p className="mt-1 text-muted">
+              Bỏ dấu vùng nào AI tìm sai, hoặc bấm “AI xem lại vùng che” để AI xem hình và bỏ dấu
+              những vùng là chữ của cảnh quay. Lời mới và chữ “Trên vùng che” nằm ở dải rộng nhất
+              còn lại của mỗi đoạn.
+            </p>
+            {videos.length > 0 && (
+              <ul className="mt-1 list-none space-y-0.5">
+                {videos.map((v) => (
+                  <li key={v.id}>
+                    {shortTitle(v.title)}
+                    {(() => {
+                      const s = searches[v.id];
+                      const found = s?.status === 'completed' ? (s.covers ?? []) : [];
+                      const said = reviews[v.id] ?? [];
+                      if (found.length === 0) return null;
+                      return (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            className={`${btnGhostCls} !px-1.5 !py-0.5 text-xs`}
+                            disabled={reviewing !== null}
+                            title="AI xem hình từng vùng và bỏ dấu vùng là chữ của cảnh quay (như chữ in trên sản phẩm). Tốn một lần gọi AI có xem ảnh."
+                            onClick={() => review(v.id)}
+                          >
+                            {reviewing === v.id ? 'AI đang xem…' : 'AI xem lại vùng che'}
+                          </button>
+                          {(found.length > 1 || said.length > 0) && (
+                            <ul className="ml-4 mt-0.5 list-none space-y-0.5">
+                              {found.map((c, i) => (
+                                <li key={i}>
+                                  <label className="flex items-center gap-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={!(off[v.id] ?? []).includes(i)}
+                                      onChange={(e) =>
+                                        setOff((cur) => {
+                                          const was = (cur[v.id] ?? []).filter((x) => x !== i);
+                                          return {
+                                            ...cur,
+                                            [v.id]: e.target.checked ? was : [...was, i],
+                                          };
+                                        })
+                                      }
+                                    />
+                                    {bandPlace(c)}
+                                    {s?.texts?.[i] ? `, chữ “${s.texts[i]}”` : ''}
+                                  </label>
+                                  {said[i] && (
+                                    <span
+                                      className={`ml-6 block ${said[i]!.cover ? 'text-muted' : 'text-amber-700'}`}
+                                    >
+                                      AI: {said[i]!.cover ? 'nên che' : 'không cần che'}
+                                      {said[i]!.reason ? `. ${said[i]!.reason}` : ''}
+                                    </span>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                Cách che
+                <select
+                  className={`${inputCls} !w-auto`}
+                  value={
+                    band === null || band === 'band' || band === 'erase' ? (band ?? 'ai') : 'own'
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    onBand(v === 'ai' ? null : v === 'own' ? '#000000' : v);
+                  }}
+                >
+                  <option value="band">Dải màu giống nền quanh chữ cũ (nên dùng)</option>
+                  <option value="ai">Theo AI (xóa chữ nơi nền trơn, dải ở nơi khác)</option>
+                  <option value="erase">Xóa chữ, vá nền (chữ to dễ để lại vệt)</option>
+                  <option value="own">Dải một màu tự chọn</option>
+                </select>
+              </label>
+              {band !== null && band !== 'band' && band !== 'erase' && (
+                <input
+                  type="color"
+                  aria-label="Màu dải che tự chọn"
+                  value={band}
+                  onChange={(e) => onBand(e.target.value)}
+                />
+              )}
+            </div>
+          </details>
           {todo.length > 0 && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className={btnGhostCls} disabled={busy} onClick={() => find()}>

@@ -150,6 +150,10 @@ nguồn, 2. AI dựng video (kịch bản, cảnh và giọng đọc), 3. Xem l�
 tay"), 4. Che chữ cũ và phụ đề, 5. Âm thanh, 6. Chữ trên video, 7. Ảnh mở đầu, ảnh kết và chuyển cảnh, 8. Khung hình, chất lượng và
 tên video. Khung **Chi tiết** của nội dung đang chọn nằm ngay dưới danh sách **Nội dung**.
 
+**Che chữ cũ khi dựng video** (Sprint 111): ở bước **4**, chữ cũ được phủ bằng dải cùng màu nền, gọn theo từng dòng và chỉ lúc
+chữ hiện; lời mới của mỗi đoạn in lên dải đó. Muốn bỏ một vùng AI tìm sai hay đổi cách che thì mở **Chỉnh tay vùng che**. Nếu thấy
+nhắc "tìm bằng bản cũ", bấm **Tìm lại chữ cũ** (sau khi đã chạy `pnpm worker media-ai setup`).
+
 **Thêm đoạn bằng cách chọn cảnh**: ở bước **3**, mở phần **Hoặc tự chọn cảnh bằng tay**, bấm **Chia cảnh các video
 đã tích** nếu video chưa được chia. Cảnh của mỗi video hiện dưới video trước; bấm từng cảnh để tích hoặc bỏ tích (không cần liền
 nhau, các cảnh liền nhau gộp thành một đoạn), hoặc bấm **Tích các cảnh sạch và dễ che**. Rồi bấm **+ Thêm các cảnh đã chọn**. Đoạn

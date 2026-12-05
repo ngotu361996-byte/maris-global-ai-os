@@ -209,7 +209,8 @@ export function AssemblePanel({
   const [transition, setTransition] = useState<AssembleTransition>('none');
   const [texts, setTexts] = useState<TextRow[]>([]);
   const [hideText, setHideText] = useState(false);
-  const [band, setBand] = useState<string | null>(null);
+  // A band of the colour around each line (Sprint 111): erasing left streaks over big titles.
+  const [band, setBand] = useState<string | null>('band');
   const [textColor, setTextColor] = useState<string>(ASSEMBLE_TEXT_COLOR);
   const [textOutline, setTextOutline] = useState<string>(ASSEMBLE_TEXT_OUTLINE);
   const [coversBy, setCoversBy] = useState<CoversByAsset>({});
@@ -653,6 +654,7 @@ export function AssemblePanel({
                 setTransition('none');
                 setSubLanguage('');
                 setHideText(true);
+                setBand('band');
                 void readVoices().then(() => setVoice(made.itemId));
                 setVoiceStart(intro ? String(introSec) : '');
                 setClipPct((p) => Math.min(p, 20));

@@ -3943,3 +3943,54 @@ test('old text is covered only while it shows (FFmpeg)', async (t) => {
   assert.ok(px(1.5)[1]! > 200 && px(1.5)[0]! < 60, `1.5 s ${[...px(1.5)]}`);
   assert.ok(px(2.5)[0]! > 200 && px(2.5)[1]! < 60, `2.5 s ${[...px(2.5)]}`);
 });
+
+test('old text is hidden by bands line by line, joined where lines meet (Sprint 111)', async () => {
+  const { bandOfLine, mergeBands, coverFilters, partBands } = await import('./video');
+  // A line's band reaches past its box by 0.35 of its height above and below, half that aside,
+  // in the colour around the line, or the area's when the line has none.
+  const line = { x: 20, y: 70, w: 60, h: 4, fromSec: 1, toSec: 3, color: '#112233' };
+  const b = bandOfLine(line, '#ffffff');
+  assert.deepEqual(b, { x: 19.3, y: 68.6, w: 61.4, h: 6.8, mode: 'color', color: '#112233', fromSec: 1, toSec: 3 });
+  assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').color, '#ffffff');
+  assert.equal(bandOfLine({ x: 0, y: 0, w: 10, h: 2 }, '#ffffff').x, 0);
+  // Two lines of a title at once become one band, in the colour of the larger; a line elsewhere
+  // or at another time stays apart.
+  const top = { x: 10, y: 10, w: 80, h: 5, mode: 'color' as const, color: '#aaaaaa', fromSec: 0, toSec: 4 };
+  const under = { x: 20, y: 16, w: 40, h: 4, mode: 'color' as const, color: '#bbbbbb', fromSec: 2, toSec: 6 };
+  const far = { x: 10, y: 60, w: 80, h: 5, mode: 'color' as const, color: '#cccccc', fromSec: 0, toSec: 4 };
+  const later = { x: 10, y: 10, w: 80, h: 5, mode: 'color' as const, color: '#dddddd', fromSec: 7 };
+  const merged = mergeBands([top, under, far, later]);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged[0], { x: 10, y: 10, w: 80, h: 10, mode: 'color', color: '#aaaaaa', toSec: 6 });
+  assert.deepEqual(merged.slice(1), [far, later]);
+  // The filter lays one box per joined band, each while it shows; no band of the whole area.
+  const cover = {
+    x: 0, y: 60, w: 100, h: 30, mode: 'color' as const, color: '#000000',
+    pieces: [{ x: 10, y: 70, w: 80, h: 4, toSec: 2, color: '#123456' }, { x: 30, y: 80, w: 40, h: 4, fromSec: 3 }],
+  };
+  const g = coverFilters([cover], 1000, 1000)!;
+  assert.equal(g.graph.length, 2);
+  assert.ok(g.graph[0]!.includes('color=0x123456@1') && g.graph[0]!.includes("between(t,0.000,2.000)"), g.graph[0]);
+  assert.ok(g.graph[1]!.includes('color=0x000000@1') && g.graph[1]!.includes("gte(t,3.000)"), g.graph[1]);
+  assert.ok(!g.graph.some((l) => l.includes('w=1000:h=300')));
+  // A new line sits on the bands that show while its part does.
+  assert.deepEqual(partBands({ covers: [cover], start: 0, length: 2 }).map((x) => x.y), [68.6]);
+  assert.deepEqual(partBands({ covers: [cover], start: 4, length: 2 }).map((x) => x.y), [78.6]);
+  assert.deepEqual(partBands({ covers: [{ ...cover, mode: 'blur' }], start: 4, length: 2 }).map((x) => x.y), [60]);
+});
+
+test('lines keep their colour for workers that know it, and unsure text is not covered (Sprint 111)', async () => {
+  const { jobInputFor, coversFromTextAreas, COVER_SURE_MIN } = await import('@maris/contracts');
+  const covers = [{ x: 0, y: 70, w: 100, h: 10, mode: 'color', color: '#000000', pieces: [{ x: 1, y: 71, w: 50, h: 4, color: '#123456' }] }];
+  const input = { clips: [{ assetId: 'a', covers }] };
+  const old = jobInputFor('media.assemble', input, ['media.assemble.covers', 'media.assemble.subtitles', 'media.cover_pieces', 'media.assemble.captions']) as { clips: { covers: { pieces: object[] }[] }[] };
+  assert.deepEqual(old.clips[0]!.covers[0]!.pieces[0], { x: 1, y: 71, w: 50, h: 4 });
+  const now = jobInputFor('media.assemble', input, ['media.assemble.covers', 'media.assemble.subtitles', 'media.cover_pieces', 'media.assemble.captions', 'media.cover_bands']) as typeof old;
+  assert.deepEqual(now.clips[0]!.covers[0]!.pieces[0], { x: 1, y: 71, w: 50, h: 4, color: '#123456' });
+  const video = jobInputFor('media.video', { covers }, ['media.video.covers', 'media.cover_pieces']) as { covers: { pieces: object[] }[] };
+  assert.ok(!('color' in video.covers[0]!.pieces[0]!));
+  const area = (sure: number) => ({ x: 10, y: 70, w: 80, h: 5, share: 1, text: 'abc', sure, color: '#101010', pieces: [{ x: 10, y: 70, w: 80, h: 5, first: 0, last: 1, color: '#ABCDEF' }] });
+  const found = coversFromTextAreas({ frames: 2, areas: [area(0.95), area(COVER_SURE_MIN - 0.01)] });
+  assert.equal(found.length, 1);
+  assert.equal(found[0]!.pieces![0]!.color, '#abcdef');
+});
