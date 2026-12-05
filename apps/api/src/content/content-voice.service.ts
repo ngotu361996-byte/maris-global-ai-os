@@ -19,17 +19,12 @@ import {
   voiceoverSchema,
   assemblyVoiceSchema,
   type AssemblyVoiceInput,
-  scenesResultSchema,
-  storyboardCuts,
   storyboardLineHint,
   STORYBOARD_VOICE_STYLE,
-  storyboardVoiceSchema,
   storyboardReadSchema,
   storyboardSlots,
   type StoryboardReadInput,
   type StoryboardReadResponse,
-  type StoryboardVoiceInput,
-  type StoryboardVoiceResponse,
   type DubResponse,
   type DubSubtitleInput,
   type SubtitleLanguage,
@@ -367,73 +362,6 @@ export class ContentVoiceService {
         `Lời đọc AI ${label} cho video dựng, ${cues.length} dòng theo từng đoạn (${model})`,
       metadata: { sourceAssetIds: sources, language: body.language },
     });
-  }
-
-  /**
-   * AI dựng video (Sprint 110): the checked script read with one voice, line after line. Each line
-   * is read first; its scenes are then cut to the time it took (`storyboardCuts`), so the parts of
-   * the assembly and the voice match. Saved like a dub, with the parts to put in the form.
-   */
-  async storyboardVoice(ctx: Ctx, raw: StoryboardVoiceInput): Promise<StoryboardVoiceResponse> {
-    const body = storyboardVoiceSchema.parse(raw);
-    const cues = body.lines.map((l) => ({
-      start: 0,
-      end: 0,
-      text: l.text.replace(/\s+/g, ' ').trim(),
-    }));
-    const chars = cues.reduce((n, c) => n + c.text.length, 0);
-    const sources = [...new Set(body.lines.flatMap((l) => l.scenes.map((s) => s.assetId)))];
-    const plan = await this.db.withContext(ctx, async (tx) => {
-      await this.control.assertRunning(tx, ctx.tenantId);
-      const durations: Record<string, number | null> = {};
-      for (const id of sources) {
-        const asset = await this.content.assetIn(tx, ctx, id);
-        if (asset.rightsStatus === 'restricted' || asset.archivedAt)
-          throw bad('DUB_SOURCE_BLOCKED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
-        const [found] = await this.jobs.findByInput(tx, ctx, 'media.analyze', 'assetId', id, 1);
-        const result =
-          found?.response.status === 'completed'
-            ? scenesResultSchema.safeParse(found.response.result)
-            : null;
-        durations[id] = result?.success ? result.data.durationSec : null;
-      }
-      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
-      const voice = body.voice === 'auto' ? await this.nextVoice(tx, ctx) : body.voice;
-      return { cues, chars, provider, apiKey, voice, durations };
-    });
-    let cut: ReturnType<typeof storyboardCuts> | null = null;
-    const metadata: Record<string, unknown> = { sourceAssetIds: sources, language: body.language };
-    const language = SUBTITLE_LANGUAGE_LABEL[body.language];
-    const made = await this.read(ctx, plan, {
-      language: body.language,
-      // Read as one flowing narration unless a style is chosen.
-      style:
-        body.style ??
-        (body.language === 'vi' || body.language === 'en'
-          ? STORYBOARD_VOICE_STYLE[body.language]
-          : null),
-      lineHint: (i) =>
-        storyboardLineHint(
-          cues.map((c) => c.text),
-          i,
-          body.language === 'vi' ? 'vi' : 'en',
-        ),
-      tags: ['storyboard-voice'],
-      sourceAssetIds: sources,
-      action: 'content.storyboard_voice.created',
-      title: (voice) => body.title ?? `Lời đọc AI dựng video · ${language} (${voice})`,
-      note: (label, model) =>
-        `Lời đọc AI ${label} theo kịch bản ${cues.length} câu, cảnh cắt theo thời gian đọc (${model})`,
-      metadata,
-      place: (seconds) => {
-        cut = storyboardCuts(body.lines, seconds, plan.durations);
-        metadata.parts = cut.clips.length;
-        metadata.totalSec = cut.totalSec;
-        return cut.times.map((t) => t.start);
-      },
-    });
-    const done = cut as ReturnType<typeof storyboardCuts> | null;
-    return { ...made, clips: done!.clips, times: done!.times, totalSec: done!.totalSec };
   }
 
   /**

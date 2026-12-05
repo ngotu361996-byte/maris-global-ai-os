@@ -271,6 +271,23 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 113 – Sửa 6 lỗi khung dựng video theo kịch bản (Giai đoạn 15)
+
+Từ đợt kiểm toán phần video ngày 2026-12-05; chủ dự án chọn sửa cả 6 lỗi.
+
+- Giọng đọc theo kịch bản (điền từ bước 5) tự bắt đầu cùng đoạn đầu tiên: chọn hay đổi ảnh mở đầu ở bước 10 sau khi điền thì giọng
+  vẫn khớp hình (trước đây giọng phát ngay từ ảnh mở đầu, mỗi câu sớm hơn cảnh của nó). Ô "Giọng đọc bắt đầu ở" khóa lại khi đó
+- Khi giọng là giọng đọc theo kịch bản: chuyển cảnh giữ "Nối thẳng" (mờ dần bớt 0,5 giây mỗi chỗ nối, lời chạy trước hình và câu
+  cuối bị cắt), và biến thể "đổi cảnh mở đầu" bị ẩn (đổi thứ tự làm lời lệch hình); có lời giải thích trên khung. Chọn giọng khác
+  thì dùng lại được như cũ
+- Các bước 1 và 6 đến 11 (video đã tích, các đoạn, giọng, nhạc, ảnh, chữ, khung hình, tên) được giữ trong trình duyệt
+  (`maris.assemble.form`), tải lại trang không mất
+- Worker: tiếng gốc, nhạc và giọng đọc của video dựng sau khi cộng đi qua bộ chặn đỉnh `alimiter` ở −1 dBFS
+  (`ASSEMBLE_LIMITER`), không còn rè khi cả ba cùng to; không làm to phần còn lại
+- Gỡ đường cũ `POST content/assemble/storyboard/voice` (Sprint 110, web không còn dùng): câu dài hơn cảnh của nó bị đọc chồng lên
+  câu sau. Dùng `storyboard/read` rồi `storyboard/scenes` (Sprint 112)
+- Không đổi run.py, Dockerfile hay migration: không cần chạy lại `media-ai setup`
+
 ## Sprint 112 – Che vừa đủ chỗ chữ cũ; dựng video theo thứ tự kịch bản, giọng đọc, chia cảnh, chọn cảnh, nhạc (Giai đoạn 15)
 
 Video chủ dự án dựng sau Sprint 111 (bộ ba phao câu, phụ đề cũ một dòng): khung lời mới cao bốn dòng, to hơn nhiều so với phụ đề
@@ -286,7 +303,7 @@ và tính chỗ xóa chữ, logo trong từng cảnh, chọn cảnh, rồi mới
   `POST content/assemble/storyboard/read` đọc kịch bản, mỗi câu giữ một quãng video dài đúng lúc đọc cộng chút trước và sau;
   `POST content/assemble/storyboard/scenes` AI chọn cảnh cho từng câu theo số giây, ưu tiên cảnh sạch, trả thêm độ dài video.
   Cả ba có quyền `content.generate`, ghi chi phí AI và audit (`content.media.storyboard.scripted`, `.scenes_picked`,
-  `content.storyboard_voice.created`). Hai đường cũ `storyboard` và `storyboard/voice` vẫn giữ
+  `content.storyboard_voice.created`). Hai đường cũ `storyboard` và `storyboard/voice` vẫn giữ (`storyboard/voice` gỡ ở Sprint 113)
 - Web: khung dựng video có 11 bước: 1 video nguồn, 2 kịch bản (AI viết hoặc tự viết, sửa từng câu), 3 giọng đọc, 4 chia cảnh, tìm
   chữ và logo (mỗi video hiện số cảnh sạch, dễ che, khó che và chữ sẽ che), 5 chọn cảnh (mỗi câu ghi cần bao nhiêu giây hình, báo
   câu thiếu hình; chỉ điền vào khung dựng khi đủ), 6 xem lại các đoạn, 7 nhạc nền và âm thanh, 8 che chữ cũ và phụ đề (chỉnh

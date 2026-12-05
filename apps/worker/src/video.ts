@@ -2287,6 +2287,11 @@ export const ASSEMBLE_FPS = 30;
 const ASSEMBLE_DUCK = 'threshold=0.01:ratio=20:attack=30:release=500:makeup=1:mix=0.6';
 const ASSEMBLE_SOUND = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 /**
+ * Holds the mix of the parts' sound, the music and the voice under full scale (Sprint 113): peaks
+ * are pressed down to −1 dBFS without raising the rest (`level=0`).
+ */
+export const ASSEMBLE_LIMITER = 'alimiter=limit=0.891:level=0';
+/**
  * Music files differ a lot in loudness, and a piece may start very quietly: at a fifth of its
  * volume such music was not heard under a voice at all (Sprint 88). So the music is first brought
  * to one loudness (EBU R 128, −16 LUFS, with its quiet and loud passages closer together), and
@@ -2399,8 +2404,12 @@ export function assembleArgs(o: {
   }
   if (o.voice) mixed.push('[voice]');
   const audio = mixed.length > 1 ? '[a]' : '[sound]';
+  // The sounds are added, not averaged, so each keeps its volume; where they are loud together
+  // the sum could pass full scale and crackle, so it is held just under it (−1 dBFS).
   if (mixed.length > 1)
-    graph.push(`${mixed.join('')}amix=inputs=${mixed.length}:duration=first:normalize=0[a]`);
+    graph.push(
+      `${mixed.join('')}amix=inputs=${mixed.length}:duration=first:normalize=0,${ASSEMBLE_LIMITER}[a]`,
+    );
   args.push(
     '-filter_complex',
     graph.join(';'),

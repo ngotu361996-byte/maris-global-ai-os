@@ -1992,51 +1992,6 @@ export function parseStoryboard(answer: string, sceneCount: number): StoryboardL
   return out;
 }
 
-const storyboardSec = z
-  .number()
-  .min(0)
-  .max(ASSEMBLE_LIMITS.totalMaxSec * 10);
-/** The checked script read aloud, each line over its scenes (Sprint 110). */
-export const storyboardVoiceSchema = z
-  .object({
-    lines: z
-      .array(
-        z
-          .object({
-            text: z.string().trim().min(1, 'Câu không được để trống').max(STORYBOARD.lineMax),
-            scenes: z
-              .array(
-                z
-                  .object({ assetId: z.uuid(), startSec: storyboardSec, endSec: storyboardSec })
-                  .strict()
-                  .refine((s) => s.endSec > s.startSec, {
-                    message: 'Cảnh phải kết thúc sau khi bắt đầu',
-                  }),
-              )
-              .min(1, 'Mỗi câu cần ít nhất một cảnh')
-              .max(STORYBOARD.scenesPerLine),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(STORYBOARD.linesMax),
-    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
-    voice: z.union([z.literal(VOICE_AUTO), z.enum(VOICES)]).default(VOICE_AUTO),
-    style: z.string().trim().max(300).nullable().default(null),
-    title: z.string().trim().min(1).max(200).nullable().default(null),
-  })
-  .strict()
-  .superRefine(styleChecked)
-  .refine((v) => v.lines.reduce((n, l) => n + l.scenes.length, 0) <= STORYBOARD.picksMax, {
-    message: `Tối đa ${STORYBOARD.picksMax} cảnh cho cả video`,
-    path: ['lines'],
-  })
-  .refine((v) => !v.voice.startsWith('azure-') || v.language === 'vi', {
-    message: 'Giọng của Azure chỉ đọc tiếng Việt: hãy chọn giọng khác cho ngôn ngữ này',
-    path: ['voice'],
-  });
-export type StoryboardVoiceInput = z.input<typeof storyboardVoiceSchema>;
-
 /** One part of the assembly a script makes: a cut of a scene and the line printed over it. */
 export interface StoryboardClip {
   assetId: string;
