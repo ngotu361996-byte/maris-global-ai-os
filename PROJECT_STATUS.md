@@ -271,6 +271,14 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 116 – AI tự kiểm tra video dựng (Giai đoạn 15)
+
+Khâu 6 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:
+
+- `POST content/items/:id/visual-check-video` nhận ra video dựng từ video khác (nguồn có video): AI chỉ xem bảng khung hình (trình duyệt lấy `ASSEMBLED_CHECK.frames` 12 khung thay vì 6), theo luật `VISUAL_ASSEMBLED_RULES`: chữ cũ hay logo cũ còn sót, dải che quá to hoặc để vệt, lời mới bị cắt hay khó đọc, logo mới có vấn đề. Chữ in trên sản phẩm không tính là chữ cũ.
+- Lời mới (`caption` của từng đoạn, mỗi câu một lần) và chỗ, cỡ logo được đọc từ việc `media.assemble` đã làm ra phiên bản (`item_versions.worker_job_id`), để AI không coi chúng là chữ cũ. Video có nguồn là video nhưng không do việc dựng làm ra thì AI được báo là không rõ lời mới.
+- `VisualCheckResponse.mode` = `source` | `assembled`; loại lỗi mới `caption` (QA `VISUAL_CAPTION`); cảnh báo ghi "AI tự kiểm tra video dựng – …". Bản ghi audit có `mode`. Không có migration, không đổi Worker.
+
 ## Sprint 115 – AI nghe và đọc video nguồn trước khi viết kịch bản (Giai đoạn 15)
 
 Khâu 1 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:

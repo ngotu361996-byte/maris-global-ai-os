@@ -21,7 +21,11 @@ const once = (el: HTMLVideoElement, event: string, sec: number) =>
  * number and second in the corner (Sprint 78). The browser does this because it can play the
  * video; the sheet is what the AI is shown beside the source image.
  */
-export async function frameSheet(src: string): Promise<{ file: File; times: number[] }> {
+export async function frameSheet(
+  src: string,
+  /** How many frames (Sprint 116: more for an assembled video, which has no image to compare). */
+  count: number = VIDEO_CHECK_LIMITS.frames,
+): Promise<{ file: File; times: number[] }> {
   const L = VIDEO_CHECK_LIMITS;
   const video = document.createElement('video');
   video.muted = true;
@@ -37,8 +41,8 @@ export async function frameSheet(src: string): Promise<{ file: File; times: numb
   // The middle of each of N equal parts, so the very first and last frames are not the only ones.
   const times = [
     ...new Set(
-      Array.from({ length: L.frames }, (_, i) =>
-        Number((((i + 0.5) * duration) / L.frames).toFixed(2)),
+      Array.from({ length: Math.min(count, L.maxFrames) }, (_, i) =>
+        Number((((i + 0.5) * duration) / Math.min(count, L.maxFrames)).toFixed(2)),
       ),
     ),
   ];

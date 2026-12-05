@@ -176,6 +176,11 @@ và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả c�
 có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
 video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
 
+**AI tự kiểm tra video dựng** (Sprint 116): mở video dựng trong **Kho thành phẩm**, ở khung **AI tự kiểm tra video dựng** bấm
+**Cho AI kiểm tra video**. Trình duyệt lấy 12 khung hình đều trong video, AI xem và chỉ ra chữ cũ hay logo cũ còn sót, dải che
+xấu hoặc che mất sản phẩm, lời mới bị cắt hay khó đọc, logo mới có vấn đề. Lỗi hiện thành cảnh báo trong Kiểm định tự động, ghi
+rõ khung và giây. AI chỉ thấy 12 khung, không nghe tiếng: người duyệt vẫn tự xem hết video. Mỗi lần kiểm tra tốn một ít tiền.
+
 **Lời cố định, logo riêng và chữ chưa chắc** (Sprint 114): ở bước **8. Che chữ cũ và phụ đề**, ô **Lời của từng đoạn nằm ở
 đâu** mặc định là **Cố định một chỗ phía dưới**: lời nằm yên trong khung tối, không nhảy theo chữ cũ. Ô **Logo của anh/chị** chọn
 một ảnh trong kho (PNG nền trong suốt là đẹp nhất); logo được đặt ở góc có logo cũ, chỉnh góc và độ rộng được. Nếu AI đọc thấy

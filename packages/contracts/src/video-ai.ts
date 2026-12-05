@@ -156,6 +156,63 @@ export function visualVideoPrompt(note: string, times: readonly number[]): strin
   return `${note ? `Ghi chú của người làm về video: ${note.slice(0, 600)}\n` : ''}Bảng có ${times.length} khung, ${VIDEO_CHECK_LIMITS.cols} khung mỗi hàng: ${at}.\nTrả lời đúng dạng: {"verdict": "same" | "minor" | "changed", "findings": [{"kind": "product" | "text" | "logo" | "person" | "artifact" | "other", "note": "khác biệt ở đâu, khung nào"}], "summary": "một câu kết luận"}. "same": sản phẩm, chữ và logo giữ đúng trong mọi khung, "findings" để rỗng. "minor": chỉ khác biệt nhỏ, khó nhận ra. "changed": có khác biệt người xem nhận ra. Tối đa 10 ý, ý quan trọng nhất trước.`;
 }
 
+// ------------------------------------- AI self-check of an assembled video (Sprint 116)
+/**
+ * An AI looks over a video assembled from other videos before it is posted: old text of the
+ * source videos left showing, covers that are too large or leave streaks, the new lines cut or
+ * hard to read, the owner's logo. There is no source image to compare with, so it is shown more
+ * frames of the video alone, with the new lines and the logo it should expect.
+ */
+export const ASSEMBLED_CHECK = {
+  frames: 12,
+  /** At most this many new lines are listed for the AI, each cut to `lineMax` characters. */
+  linesMax: 12,
+  lineMax: 120,
+} as const;
+/** What the AI is told when it checks an assembled video. */
+export const VISUAL_ASSEMBLED_RULES =
+  'Bạn là người kiểm định video quảng cáo trước khi đăng. Bạn nhận một BẢNG KHUNG HÌNH lấy từ một video được dựng lại từ video có sẵn: chữ cũ của video gốc (phụ đề, tiêu đề, giá, tên kênh, chữ nước ngoài, logo, hình mờ) đã được che bằng dải màu hoặc khung, rồi in lời mới bằng tiếng Việt và có thể gắn logo của chủ video. Các khung xếp từ trái sang phải, từ trên xuống dưới theo thời gian; góc trên bên trái mỗi khung có nhãn ghi số thứ tự và giây, đó là nhãn của bảng chứ không phải chữ trong video. Hãy xem lần lượt từng khung và nêu những lỗi người duyệt cần biết: chữ cũ còn sót hoặc lộ ra một phần (chữ nước ngoài, giá, tên kênh, mã giảm giá, kể cả nét chữ lòi ra ở mép dải che); logo hay hình mờ cũ còn thấy; dải che hoặc khung che quá to, lệch chỗ, che mất sản phẩm hay tay người, hoặc để lại vệt nhòe, khối xám khó coi; lời mới bị cắt ở mép, tràn khỏi khung, đè lên chữ khác, quá nhỏ khó đọc, sai chính tả hoặc mất dấu tiếng Việt; logo mới bị méo, bị che, đè lên chữ hoặc không thấy. Chữ in sẵn trên sản phẩm, bao bì, biển hiệu thuộc cảnh quay không phải chữ cũ cần che, trừ khi đó là giá hoặc khuyến mãi. Lời mới và logo mới được liệt kê trong yêu cầu là đúng, không phải chữ cũ. Mỗi ý phải cụ thể: nói rõ chữ gì hoặc vật gì, nằm ở đâu trong khung, khung số mấy (giây thứ mấy). Chỉ nêu điều nhìn thấy rõ, không đoán. Bạn chỉ thấy vài khung hình, không thấy cả video, nên không kết luận về những giây không có trong bảng. Viết tiếng Việt, mỗi ý một câu ngắn. Trả lời bằng đúng một đối tượng JSON, không thêm chữ nào khác.';
+/** The request sent with the sheet of frames of an assembled video. */
+export function visualAssembledPrompt(o: {
+  note: string;
+  times: readonly number[];
+  /** Whether the lines and logo below are known (the video was made by an assembly job). */
+  known: boolean;
+  /** The new lines printed on the video, in order. */
+  lines: readonly string[];
+  /** Whether new subtitles were also burned in from a subtitle of the video. */
+  subtitles: boolean;
+  /** Where the owner's logo was put and how wide, or null when none was. */
+  logo: { at: string; sizePct: number } | null;
+}): string {
+  const at = o.times.map((t, i) => `khung ${i + 1} ở giây ${t}`).join(', ');
+  const lines = [...new Set(o.lines.map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean))]
+    .slice(0, ASSEMBLED_CHECK.linesMax)
+    .map((l) => `“${l.slice(0, ASSEMBLED_CHECK.lineMax)}”`);
+  return [
+    o.note ? `Ghi chú về video: ${o.note.slice(0, 600)}` : '',
+    !o.known
+      ? 'Không rõ video có lời mới hay logo mới nào: chỉ nêu chữ, logo rõ ràng là của video gốc (chữ nước ngoài, giá, tên kênh) và lỗi của dải che.'
+      : lines.length
+        ? `Lời mới in trên video (đúng, không phải chữ cũ): ${lines.join(' / ')}`
+        : o.subtitles
+          ? ''
+          : 'Video không in lời mới nào, nên mọi dòng chữ phủ lên hình đều là chữ cũ.',
+    o.known && o.subtitles
+      ? 'Video còn có phụ đề mới in từ phụ đề tiếng Việt của video; phụ đề đó không phải chữ cũ.'
+      : '',
+    !o.known
+      ? ''
+      : o.logo
+        ? `Logo mới của chủ video: ${o.logo.at.toLowerCase()}, rộng khoảng ${o.logo.sizePct}% khung.`
+        : 'Video không gắn logo mới, nên logo hay hình mờ nào thấy được cũng là của video gốc.',
+    `Bảng có ${o.times.length} khung, ${VIDEO_CHECK_LIMITS.cols} khung mỗi hàng: ${at}.`,
+    `Trả lời đúng dạng: {"verdict": "same" | "minor" | "changed", "findings": [{"kind": "text" | "logo" | "artifact" | "caption" | "other", "note": "lỗi gì, ở đâu, khung nào"}], "summary": "một câu kết luận"}. "text": chữ cũ còn sót; "logo": logo cũ còn thấy hoặc logo mới có vấn đề; "artifact": dải che, khung che, vệt nhòe, khối xám; "caption": lời mới có vấn đề. "same": không thấy lỗi nào, "findings" để rỗng. "minor": chỉ lỗi nhỏ, khó nhận ra. "changed": có lỗi người xem nhận ra. Tối đa 10 ý, ý quan trọng nhất trước.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 // ------------------------------------------------- AI review of the areas to cover (Sprint 98)
 /**
  * An AI that looks at pictures decides which of the areas the text search found are old text to

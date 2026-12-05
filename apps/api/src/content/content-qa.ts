@@ -213,14 +213,19 @@ function fileChecks(input: QaInput): QaCheck[] {
  * Adds what an AI found comparing the image with its source (Sprint 76). Every finding is a
  * warning, never an error: the AI can be wrong, so it does not stop a person sending the item on.
  */
-export function withVisualFindings(report: QaReport, findings: readonly VisualFinding[]): QaReport {
+export function withVisualFindings(
+  report: QaReport,
+  findings: readonly VisualFinding[],
+  /** What the check was, at the start of each warning (Sprint 116: an assembled video's own). */
+  title = 'AI so với ảnh gốc',
+): QaReport {
   if (!findings.length) return report;
   const checks = [
     ...report.checks,
     ...findings.map((f) =>
       warn(
         `VISUAL_${f.kind.toUpperCase()}`,
-        `AI so với ảnh gốc – ${VISUAL_FINDING_LABEL[f.kind]}: ${f.note}`,
+        `${title} – ${VISUAL_FINDING_LABEL[f.kind]}: ${f.note}`,
       ),
     ),
   ];

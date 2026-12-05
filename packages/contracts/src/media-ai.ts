@@ -561,7 +561,15 @@ export const VISUAL_VERDICT_LABEL: Record<VisualVerdict, string> = {
   minor: 'Có khác biệt nhỏ',
   changed: 'Có thay đổi cần xem kỹ',
 };
-export const VISUAL_FINDING_KINDS = ['product', 'text', 'logo', 'person', 'artifact', 'other'] as const;
+export const VISUAL_FINDING_KINDS = [
+  'product',
+  'text',
+  'logo',
+  'person',
+  'artifact',
+  'caption',
+  'other',
+] as const;
 export type VisualFindingKind = (typeof VISUAL_FINDING_KINDS)[number];
 export const VISUAL_FINDING_LABEL: Record<VisualFindingKind, string> = {
   product: 'Sản phẩm',
@@ -569,6 +577,7 @@ export const VISUAL_FINDING_LABEL: Record<VisualFindingKind, string> = {
   logo: 'Logo',
   person: 'Người',
   artifact: 'Lỗi hình',
+  caption: 'Lời mới',
   other: 'Khác',
 };
 export const VISUAL_CHECK_LIMITS = {
@@ -583,9 +592,17 @@ export interface VisualFinding {
   kind: VisualFindingKind;
   note: string;
 }
+/**
+ * What the AI looked at (Sprint 116): `source` compares the item with the image it was made from;
+ * `assembled` checks a video assembled from other videos on its own, for old text left over,
+ * covers that look bad, and the new lines and logo.
+ */
+export type VisualCheckMode = 'source' | 'assembled';
 export interface VisualCheckResponse {
   /** The version of the item that was compared. */
   version: number;
+  mode: VisualCheckMode;
+  /** The image compared with, or for an assembled video the first of its videos. */
   sourceAssetId: string;
   verdict: VisualVerdict;
   findings: VisualFinding[];
