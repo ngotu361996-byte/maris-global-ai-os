@@ -284,6 +284,8 @@ nền (delogo, cả cách vá OpenCV thử thêm) để lại sọc rõ trên ch
   chỉ giữ lõi chữ nên dải hụt đầu và chân chữ to). Mỗi dòng có màu nền quanh nó lúc nó hiện (`pieces[].color`).
 - Tính năng Worker `media.cover_bands`: Worker cũ nhận dải không kèm màu từng dòng.
 - `COVER_SURE_MIN` = 0.85: chữ đọc không chắc (chữ in trên sản phẩm, hộp; 0.77 ở video thử) không bị che.
+- Lời kịch bản (`caption`) in cùng một cỡ dễ đọc ở mọi đoạn (`CAPTION_SIZE` 0.85 cỡ chữ thường), giữa dải và trong khung
+  hình; trước đó nó co theo dải mỏng của phụ đề cũ nhỏ nên không đọc được (video chủ dự án dựng 12-05).
 - Web: cách che mặc định và khi áp dụng AI dựng video là **Dải màu giống nền**; bước 4 chỉ còn một câu và tình trạng từng
   video, phần chỉnh tay gấp trong "Chỉnh tay vùng che". Video tìm chữ bằng bản cũ được nhắc bấm "Tìm lại chữ cũ".
 

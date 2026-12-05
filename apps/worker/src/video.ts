@@ -1638,6 +1638,8 @@ export interface PlacedCue {
   to: number;
   text: string;
   spot: CoverSpot | null;
+  /** A line of the script (Sprint 111): printed at a size that reads, not shrunk to the band. */
+  caption?: boolean;
 }
 
 /**
@@ -1647,7 +1649,7 @@ export interface PlacedCue {
  */
 export function assembleCues(
   parts: readonly AssemblePart[],
-  cues: readonly (readonly { start: number; end: number; text: string }[] | null)[],
+  cues: readonly (readonly { start: number; end: number; text: string; caption?: boolean }[] | null)[],
   spots: readonly PartSpot[],
   transitionSec = 0,
 ): PlacedCue[] {
@@ -1661,12 +1663,16 @@ export function assembleCues(
       // The cue in the video's own time, then in the part's, then in the result's.
       const from = r3(Math.max(shown!.from, start + Math.max(0, c.start - p.start)));
       const to = r3(Math.min(shown!.to, start + Math.min(p.length, c.end - p.start)));
-      if (to - from > 0.05) out.push({ from, to, text: c.text, spot: shown!.spot });
+      if (to - from > 0.05)
+        out.push({ from, to, text: c.text, spot: shown!.spot, ...(c.caption ? { caption: true } : {}) });
     }
     start = start + p.length - T;
   }
   return out;
 }
+
+/** A line of the script against the size of other texts (Sprint 111): long, so a little smaller. */
+export const CAPTION_SIZE = 0.85;
 
 /** Bold Arial runs a little wider than the regular letters `lineWidth` counts. */
 const BOLD_WIDER = 1.1;
@@ -1940,6 +1946,21 @@ export function assembleTexts(
     const when = `${assTime(c.from)},${assTime(c.to)}`;
     if (!c.spot) {
       lines.push(`Dialogue: 0,${when},Default,,0,0,0,,{\\an2}${written.join('\\N')}`);
+      continue;
+    }
+    if (c.caption) {
+      // A line of the script (Sprint 111) reads at one size in every part: shrunk to a thin band
+      // (a line of small old subtitles) it could not be read. It is centred on the band, which
+      // still hides the old text under it, wrapped across most of the frame, and kept inside it.
+      const want = Math.round(size * CAPTION_SIZE);
+      const { rows, fs } = fitToBand(written, width * BAND_FILL_W, height, want);
+      const half = (rows.length * fs * 1.25) / 2;
+      const y = Math.round(
+        Math.min(height - edge - half, Math.max(edge * 0.6 + half, (c.spot.mid / 100) * height)),
+      );
+      lines.push(
+        `Dialogue: 0,${when},Default,,0,0,0,,{\\an5\\q2\\pos(${Math.round(width / 2)},${y})\\fs${fs}}${rows.join('\\N')}`,
+      );
       continue;
     }
     const boxW = (c.spot.w / 100) * width;

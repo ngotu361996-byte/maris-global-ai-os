@@ -3994,3 +3994,23 @@ test('lines keep their colour for workers that know it, and unsure text is not c
   assert.equal(found.length, 1);
   assert.equal(found[0]!.pieces![0]!.color, '#abcdef');
 });
+
+test('a line of the script reads at one size on any band, inside the frame (Sprint 111)', async () => {
+  const { assembleTexts, CAPTION_SIZE } = await import('./video');
+  const thin = { mid: 75, midX: 50, w: 40, h: 1.5 };
+  const text = 'Với hệ thống phanh kép, bạn sẽ dễ dàng bắt được những con cá lớn mà không lo bị rối dây.';
+  const ass = assembleTexts([], 1080, 1920, 10, [], [
+    { from: 0, to: 5, text, spot: thin, caption: true },
+    { from: 5, to: 10, text, spot: thin },
+  ]);
+  const [caption, subtitle] = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  const fs = (l: string) => Number(/\\fs(\d+(?:\.\d+)?)/.exec(l)![1]);
+  // The caption keeps (nearly) the size asked for; a subtitle on the same thin band shrinks to it.
+  assert.ok(fs(caption!) >= Math.round(1080 * 0.08 * CAPTION_SIZE) * 0.8, caption);
+  assert.ok(fs(subtitle!) < 30, subtitle);
+  assert.ok(caption!.includes('\\pos(540,'), caption);
+  // A band at the very top still leaves the caption inside the frame.
+  const top = assembleTexts([], 1080, 1920, 5, [], [{ from: 0, to: 5, text, spot: { mid: 1, midX: 50, w: 40, h: 2 }, caption: true }]);
+  const y = Number(/\\pos\(540,(\d+)\)/.exec(top)![1]);
+  assert.ok(y > 150, top);
+});
