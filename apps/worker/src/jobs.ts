@@ -950,6 +950,16 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
       const outro = await stillOf(input.outro, 'ảnh kết');
       const parts = withStills(clipParts, intro, outro, ASSEMBLE_LIMITS, transitionSec);
       if (typeof parts === 'string') throw new JobError('MEDIA_VIDEO_CUT_INVALID', parts);
+      // The owner's logo (Sprint 114), over the whole video.
+      const logo = input.logoAssetId
+        ? {
+            file: await fetchTo(input.logoAssetId, 'logo'),
+            position: input.logo?.position ?? 'top-left',
+            sizePct: input.logo?.sizePct ?? 15,
+            opacity: input.logo?.opacity ?? 1,
+            marginPct: input.logo?.marginPct ?? 3,
+          }
+        : undefined;
       let music: { file: string; volume: number } | null = null;
       if (input.musicAssetId && input.musicVolume > 0) {
         ctx.report(11, 'Tải nhạc nền');
@@ -1042,15 +1052,25 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
         quality: input.quality,
         transitionSec,
         texts: input.texts.length > 0 || lines.length > 0,
+        ...(logo ? { logo } : {}),
         out,
       });
       if (input.texts.length > 0 || lines.length > 0)
         await writeFile(
           join(dir, ASSEMBLE_TEXT_FILE),
-          assembleTexts(input.texts, size.width, size.height, plan.durationSec, spots, lines, {
-            color: input.textColor,
-            outline: input.textOutline,
-          }),
+          assembleTexts(
+            input.texts,
+            size.width,
+            size.height,
+            plan.durationSec,
+            spots,
+            lines,
+            {
+              color: input.textColor,
+              outline: input.textOutline,
+            },
+            input.captionAt ?? 'band',
+          ),
           'utf8',
         );
       ctx.report(
@@ -1394,6 +1414,8 @@ export const ASSEMBLE_FEATURES: WorkerFeature[] = [
   'media.assemble.text_color',
   'media.assemble.stills',
   'media.assemble.captions',
+  'media.assemble.caption_place',
+  'media.assemble.logo',
 ];
 
 /**

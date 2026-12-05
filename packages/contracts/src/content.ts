@@ -857,6 +857,12 @@ export interface TextSearchResponse {
    * telling clean scenes from hard ones; null until the search is done.
    */
   spans: TextSpan[] | null;
+  /**
+   * Text the search read unsurely (Sprint 114): areas the person may tick to cover too, with what
+   * was read in each; null until the search is done.
+   */
+  maybeCovers: VideoCover[] | null;
+  maybeTexts: string[] | null;
 }
 export interface TextSearchesResponse {
   /** The latest search of this video, if any. */

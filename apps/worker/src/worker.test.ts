@@ -4111,3 +4111,123 @@ test('over short old text the box hugs the band of the moment, the letters shrin
   for (const p of pieces.filter((x) => x.to <= 3)) assert.equal(p.box!.color, '#112233');
 });
 
+
+test('a band near an edge reaches it, and a logo in a corner is covered whole (Sprint 114)', async () => {
+  const { bandOfLine, mergeBands, partBands, cornerBand, BAND_MAX_H } = await import('./video');
+  // The owner's logo: a mark and a name 16 % tall, 1.6 % from the left edge.
+  const logo = bandOfLine({ x: 1.6, y: 3.8, w: 40.3, h: 16.1, fromSec: 0, toSec: 5 }, '#9aa2ba');
+  assert.equal(logo.x, 0);
+  assert.equal(logo.y, 0);
+  assert.ok(logo.h > BAND_MAX_H && cornerBand(logo), JSON.stringify(logo));
+  assert.deepEqual(mergeBands([logo]).map((b) => [b.x, b.y]), [[0, 0]]);
+  // A band as tall in the middle of the picture is still left out.
+  assert.deepEqual(mergeBands([{ ...logo, x: 30 }]), []);
+  // A line away from the edges keeps its margins.
+  const line = bandOfLine({ x: 20, y: 70, w: 60, h: 4 }, '#000000');
+  assert.ok(line.x > 0 && line.x + line.w < 100, JSON.stringify(line));
+  // The logo's band is no place for a line of the script.
+  const part = { start: 0, length: 5, covers: [{ x: 1.6, y: 3.8, w: 40.3, h: 16.1, mode: 'color' as const, color: '#9aa2ba', pieces: [{ x: 1.6, y: 3.8, w: 40.3, h: 16.1, fromSec: 0, toSec: 5 }] }] };
+  assert.deepEqual(partBands(part), []);
+});
+
+test('lines of the script at one fixed place, in a dark box that takes in the band under it (Sprint 114)', async () => {
+  const { captionPieces, assembleTexts, CAPTION_FIXED_Y } = await import('./video');
+  const text = 'Phanh kép chống rối dây: hai hàng mười bi nam châm và phanh ly tâm sáu nấc.';
+  const top = { mid: 10, midX: 50, w: 70, h: 5, color: '#112233' };
+  const low = { mid: 77, midX: 50, w: 80, h: 4, color: '#445566' };
+  const cue = {
+    from: 0,
+    to: 6,
+    text,
+    spot: top,
+    caption: true,
+    bands: [
+      { from: 0, to: 3, spot: top },
+      { from: 3, to: 6, spot: low },
+    ],
+  };
+  const pieces = captionPieces([cue], 1080, 1920, 86, 'fixed');
+  assert.ok(pieces.length >= 2, JSON.stringify(pieces));
+  assert.equal(pieces[0]!.from, 0);
+  assert.equal(pieces[pieces.length - 1]!.to, 6);
+  for (const p of pieces) {
+    // Always the same place, dark and see-through, never on the band at the top.
+    assert.equal(p.box!.cy, Math.round(1920 * CAPTION_FIXED_Y));
+    assert.equal(p.box!.color, '#000000');
+    assert.ok(p.box!.alpha! > 0, JSON.stringify(p));
+    assert.ok(p.rows.length <= 2, JSON.stringify(p));
+  }
+  // While the low band shows, the box covers it whole (no strip of it around the box).
+  for (const p of pieces.filter((x) => x.from >= 3)) {
+    assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
+    assert.ok(p.box!.y <= (0.77 - 0.02) * 1920 + 1 && p.box!.y + p.box!.h >= (0.77 + 0.02) * 1920 - 1, JSON.stringify(p));
+  }
+  // A new box starts where the sentence pauses.
+  assert.equal(pieces[0]!.rows.join(' '), 'Phanh kép chống rối dây:');
+  // In the subtitles file the box is drawn see-through.
+  const ass = assembleTexts([], 1080, 1920, 6, [], [cue], undefined, 'fixed');
+  assert.ok(ass.includes('\\1c&H000000&\\1a&H50&\\p1'), ass);
+});
+
+test('assembling: the owner\'s logo goes over the whole video, under the texts (Sprint 114)', async () => {
+  const { assembleArgs } = await import('./video');
+  const part = { file: 'a.mp4', start: 0, length: 4, hasAudio: true, width: 1080, height: 1920 };
+  const plan = assembleArgs({
+    parts: [part],
+    music: { file: 'm.mp3', volume: 0.2 },
+    clipVolume: 1,
+    width: 1080,
+    height: 1920,
+    fit: 'cover',
+    background: '#000000',
+    quality: 'standard',
+    texts: true,
+    logo: { file: 'logo.png', position: 'top-left', sizePct: 20, opacity: 1, marginPct: 3 },
+    out: 'out.mp4',
+  });
+  const inputs = plan.args.flatMap((a, i) => (plan.args[i - 1] === '-i' ? [a] : []));
+  assert.deepEqual(inputs, ['a.mp4', 'm.mp3', 'logo.png']);
+  const graph = plan.args[plan.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(graph.includes('[2:v]scale=216:-2,format=rgba[logo]'), graph);
+  assert.ok(graph.includes('[joined][logo]overlay=32:32:'), graph);
+  assert.ok(graph.includes('[logoed]subtitles='), graph);
+  // Without texts the logo makes the picture itself.
+  const bare = assembleArgs({ parts: [part], music: null, clipVolume: 1, width: 1080, height: 1920, fit: 'cover', background: '#000000', quality: 'standard', logo: { file: 'logo.png', position: 'bottom-right', sizePct: 20, opacity: 0.5, marginPct: 3 }, out: 'out.mp4' });
+  const bareGraph = bare.args[bare.args.indexOf('-filter_complex') + 1]!;
+  assert.ok(/overlay=W-w-32:H-h-32:[^;]*\[v\]/.test(bareGraph) && bareGraph.includes('colorchannelmixer=aa=0.5'), bareGraph);
+});
+
+test('features: a fixed place for lines and a logo go only to workers that know them (Sprint 114)', async () => {
+  const { jobFeatures, jobInputFor } = await import('@maris/contracts');
+  const { ASSEMBLE_FEATURES } = await import('./jobs');
+  const id = '00000000-0000-4000-8000-000000000001';
+  const input = { clips: [{ assetId: id, caption: 'Xin chào' }], captionAt: 'fixed', logoAssetId: id, logo: { position: 'top-left', sizePct: 20, opacity: 1, marginPct: 3 } };
+  const need = jobFeatures('media.assemble', input);
+  assert.ok(need.includes('media.assemble.caption_place') && need.includes('media.assemble.logo'), need.join());
+  assert.ok(ASSEMBLE_FEATURES.includes('media.assemble.caption_place') && ASSEMBLE_FEATURES.includes('media.assemble.logo'));
+  const old = jobInputFor('media.assemble', input, ['media.assemble.captions']) as Record<string, unknown>;
+  assert.ok(!('captionAt' in old) && !('logoAssetId' in old) && !('logo' in old), JSON.stringify(old));
+  // Lines on the bands need no new feature.
+  assert.ok(!jobFeatures('media.assemble', { ...input, captionAt: 'band', logoAssetId: null }).includes('media.assemble.caption_place'));
+});
+
+test('unsure text with steady lines is offered to tick, the rest of what was found is not (Sprint 114)', async () => {
+  const { maybeCoversFromTextAreas, maybeTextsFromTextAreas, coversFromTextAreas } = await import('@maris/contracts');
+  // The owner's video: a title read 0.59, among blips of the product taken for letters.
+  const area = {
+    x: 13.5, y: 46, w: 65.7, h: 2.1, share: 0.16, text: '双排工颗磁刀立', sure: 0.59, color: '#707585',
+    pieces: [
+      { x: 39.2, y: 44.1, w: 19.6, h: 5.9, first: 0, last: 0, toSec: 0.5, color: '#868a98' },
+      { x: 53.5, y: 46.3, w: 17.5, h: 2.7, first: 35, last: 35, fromSec: 17.05, toSec: 18.05, color: '#666f81' },
+      { x: 58.3, y: 47.6, w: 4.5, h: 0.8, first: 36, last: 37, fromSec: 17.55, toSec: 19.05, color: '#606877' },
+      { x: 20.2, y: 44.6, w: 59.6, h: 4.3, first: 43, last: 48, fromSec: 21.06, toSec: 24.57, color: '#98a0b7' },
+    ],
+  };
+  const result = { frames: 75, areas: [area, { ...area, sure: 0.3 }] };
+  assert.deepEqual(coversFromTextAreas(result), []);
+  const maybe = maybeCoversFromTextAreas(result);
+  assert.equal(maybe.length, 1);
+  assert.deepEqual([maybe[0]!.x, maybe[0]!.y, maybe[0]!.w, maybe[0]!.h, maybe[0]!.fromSec, maybe[0]!.toSec], [20.2, 44.6, 59.6, 4.3, 21.06, 24.57]);
+  assert.equal(maybe[0]!.pieces!.length, 1);
+  assert.deepEqual(maybeTextsFromTextAreas(result), ['双排工颗磁刀立']);
+});
