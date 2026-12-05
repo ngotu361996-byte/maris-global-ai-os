@@ -418,98 +418,23 @@ describe('Sprint 110 (e2e): AI dựng video from a folder of videos', () => {
     fake.reply = undefined;
   });
 
-  it('reads each line, then cuts its scenes to the time it took', async () => {
-    await voice({ lines: [] }).expect(400);
-    await voice({ lines: [{ text: 'x', scenes: [] }] }).expect(400);
+  it('no longer reads a script with its scenes in one call (Sprint 113)', async () => {
+    // The voice is read first and the scenes picked after (Sprint 112): the old one-call route,
+    // where a line longer than its scenes was said over the next one, is gone.
     await voice({
-      lines: [{ text: 'x', scenes: [{ assetId: ids.a, startSec: 5, endSec: 3 }] }],
-    }).expect(400);
-    await voice({
-      lines: [{ text: 'Hello', scenes: [{ assetId: ids.a, startSec: 0, endSec: 3 }] }],
-      language: 'en',
-      voice: 'azure-hoaimy',
-    }).expect(400);
-    await voice({
-      lines: Array.from({ length: 5 }, () => ({
-        text: 'x',
-        scenes: [
-          { assetId: ids.a, startSec: 0, endSec: 1 },
-          { assetId: ids.a, startSec: 1, endSec: 2 },
-          { assetId: ids.a, startSec: 2, endSec: 3 },
-        ],
-      })),
-    }).expect(400);
+      lines: [{ text: 'Máy câu bền và nhẹ', scenes: [{ assetId: ids.a, startSec: 4, endSec: 9 }] }],
+      voice: 'nova',
+    }).expect(404);
 
-    const before = speeches().length;
-    const r = (
-      await voice({
-        lines: [
-          { text: 'Máy câu bền và nhẹ', scenes: [{ assetId: ids.a, startSec: 4, endSec: 9.04 }] },
-          {
-            text: 'Mua ngay hôm nay',
-            scenes: [
-              { assetId: ids.a, startSec: 15.34, endSec: 18.34 },
-              { assetId: ids.b, startSec: 0, endSec: 4 },
-            ],
-          },
-        ],
-        voice: 'nova',
-      }).expect(201)
-    ).body;
-    expect(speeches().length - before).toBe(2);
-    expect(r).toMatchObject({ voice: 'nova', lines: 2, late: 0 });
-    // Read as one narration: each line knows the one before it and whether more follows.
-    const said = (text: string) =>
-      speeches()
-        .slice(-2)
-        .find((q) => q.body.input === text)!.body.instructions as string;
-    const asked = [said('Máy câu bền và nhẹ'), said('Mua ngay hôm nay')];
-    expect(asked[0]).toContain('liền một mạch');
-    expect(asked[0]).toContain('câu 1/2');
-    expect(asked[0]).toContain('Còn câu tiếp theo');
-    expect(asked[1]).toContain('Câu ngay trước là: “Máy câu bền và nhẹ”');
-    expect(asked[1]).toContain('câu kết');
-    // 18 letters take 0.9 s: 0.15 s before, 0.2 s after.
-    expect(r.clips).toHaveLength(3);
-    expect(r.clips[0]).toMatchObject({
-      assetId: ids.a,
-      startSec: 4,
-      line: 0,
-      caption: 'Máy câu bền và nhẹ',
-    });
-    expect(r.clips[0].endSec).toBeCloseTo(5.25, 1);
-    // 16 letters take 0.8 s, then 0.8 s at the end: 1.75 s shared 3 to 4 between the scenes.
-    expect(r.clips[1]).toMatchObject({ assetId: ids.a, startSec: 15.34, line: 1 });
-    expect(r.clips[1].endSec).toBeCloseTo(16.09, 1);
-    expect(r.clips[2]).toMatchObject({ assetId: ids.b, startSec: 0, line: 1 });
-    expect(r.clips[2].endSec).toBeCloseTo(1, 1);
-    expect(r.times[0].start).toBe(0.15);
-    expect(r.times[1].start).toBeCloseTo(1.4, 1);
-    expect(r.totalSec).toBeGreaterThan(2.8);
-    expect(r.totalSec).toBeLessThan(3.3);
-
-    const [item] = await db`SELECT tags, status FROM content.items WHERE id = ${r.itemId}`;
-    expect(item!.tags).toEqual(expect.arrayContaining(['nova', 'storyboard-voice']));
-    expect(item!.status).toBe('draft');
-    const audit = await db`
-      SELECT metadata FROM security.audit_logs
-      WHERE action = 'content.storyboard_voice.created' AND target_id = ${r.itemId}`;
-    expect(audit[0]!.metadata).toMatchObject({ parts: 3, sourceAssetIds: [ids.a, ids.b] });
-
-    // The parts make an assembly a worker that prints the lines can take.
+    // Parts with a line of the script printed over them still make an assembly.
     const made = await http
       .post(`${C}/assemble`)
       .set(as())
       .send({
-        clips: r.clips.map(
-          (c: { assetId: string; startSec: number; endSec: number; caption: string }) => ({
-            assetId: c.assetId,
-            startSec: c.startSec,
-            endSec: c.endSec,
-            caption: c.caption,
-          }),
-        ),
-        voiceItemId: r.itemId,
+        clips: [
+          { assetId: ids.a, startSec: 4, endSec: 5.25, caption: 'Máy câu bền và nhẹ' },
+          { assetId: ids.b, startSec: 0, endSec: 1, caption: 'Mua ngay hôm nay' },
+        ],
       })
       .expect(202);
     expect(made.body.status).toBe('queued');

@@ -316,6 +316,22 @@ Theo đề xuất chủ hệ thống chọn ngày 2026-12-06 sau khi xem video t
 - **Logo riêng** (`logoAssetId`, `logo`): ảnh trong kho đặt lên cả video, dưới chữ; khung dựng tự chọn góc có logo cũ. Ảnh phải là ảnh dùng được; Worker cũ không nhận việc có logo (tính năng `media.assemble.logo`).
 - **Chữ AI đọc chưa chắc** (0,5 tới dưới 0,85): kết quả tìm chữ có thêm `maybeCovers`/`maybeTexts`, chỉ gồm các dòng đứng yên từ 1,5 giây và rộng từ 8% (`MAYBE_TEXT`). Khung dựng hiện chúng ở ô "Có thể là chữ", mặc định không tích.
 - Tính năng Worker mới: `media.assemble.caption_place`, `media.assemble.logo`. Không có migration. Worker phải cập nhật (git pull, pnpm build, chạy lại Worker); không cần `media-ai setup`.
+## Sprint 113 – Sửa 6 lỗi khung dựng video theo kịch bản (Giai đoạn 15)
+
+Từ đợt kiểm toán phần video ngày 2026-12-05; chủ dự án chọn sửa cả 6 lỗi.
+
+- Giọng đọc theo kịch bản (điền từ bước 5) tự bắt đầu cùng đoạn đầu tiên: chọn hay đổi ảnh mở đầu ở bước 10 sau khi điền thì giọng
+  vẫn khớp hình (trước đây giọng phát ngay từ ảnh mở đầu, mỗi câu sớm hơn cảnh của nó). Ô "Giọng đọc bắt đầu ở" khóa lại khi đó
+- Khi giọng là giọng đọc theo kịch bản: chuyển cảnh giữ "Nối thẳng" (mờ dần bớt 0,5 giây mỗi chỗ nối, lời chạy trước hình và câu
+  cuối bị cắt), và biến thể "đổi cảnh mở đầu" bị ẩn (đổi thứ tự làm lời lệch hình); có lời giải thích trên khung. Chọn giọng khác
+  thì dùng lại được như cũ
+- Các bước 1 và 6 đến 11 (video đã tích, các đoạn, giọng, nhạc, ảnh, chữ, khung hình, tên) được giữ trong trình duyệt
+  (`maris.assemble.form`), tải lại trang không mất
+- Worker: tiếng gốc, nhạc và giọng đọc của video dựng sau khi cộng đi qua bộ chặn đỉnh `alimiter` ở −1 dBFS
+  (`ASSEMBLE_LIMITER`), không còn rè khi cả ba cùng to; không làm to phần còn lại
+- Gỡ đường cũ `POST content/assemble/storyboard/voice` (Sprint 110, web không còn dùng): câu dài hơn cảnh của nó bị đọc chồng lên
+  câu sau. Dùng `storyboard/read` rồi `storyboard/scenes` (Sprint 112)
+- Không đổi run.py, Dockerfile hay migration: không cần chạy lại `media-ai setup`
 
 ## Sprint 112 – Che vừa đủ chỗ chữ cũ; dựng video theo thứ tự kịch bản, giọng đọc, chia cảnh, chọn cảnh, nhạc (Giai đoạn 15)
 
@@ -332,7 +348,7 @@ và tính chỗ xóa chữ, logo trong từng cảnh, chọn cảnh, rồi mới
   `POST content/assemble/storyboard/read` đọc kịch bản, mỗi câu giữ một quãng video dài đúng lúc đọc cộng chút trước và sau;
   `POST content/assemble/storyboard/scenes` AI chọn cảnh cho từng câu theo số giây, ưu tiên cảnh sạch, trả thêm độ dài video.
   Cả ba có quyền `content.generate`, ghi chi phí AI và audit (`content.media.storyboard.scripted`, `.scenes_picked`,
-  `content.storyboard_voice.created`). Hai đường cũ `storyboard` và `storyboard/voice` vẫn giữ
+  `content.storyboard_voice.created`). Hai đường cũ `storyboard` và `storyboard/voice` vẫn giữ (`storyboard/voice` gỡ ở Sprint 113)
 - Web: khung dựng video có 11 bước: 1 video nguồn, 2 kịch bản (AI viết hoặc tự viết, sửa từng câu), 3 giọng đọc, 4 chia cảnh, tìm
   chữ và logo (mỗi video hiện số cảnh sạch, dễ che, khó che và chữ sẽ che), 5 chọn cảnh (mỗi câu ghi cần bao nhiêu giây hình, báo
   câu thiếu hình; chỉ điền vào khung dựng khi đủ), 6 xem lại các đoạn, 7 nhạc nền và âm thanh, 8 che chữ cũ và phụ đề (chỉnh

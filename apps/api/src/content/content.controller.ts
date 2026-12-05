@@ -117,7 +117,6 @@ import {
   assemblyDraftSchema,
   assemblyScriptSchema,
   storyboardSchema,
-  storyboardVoiceSchema,
   storyboardReadSchema,
   storyboardScenesSchema,
   type StoryboardReadInput,
@@ -127,8 +126,6 @@ import {
   type StoryboardScriptResponse,
   type StoryboardInput,
   type StoryboardResponse,
-  type StoryboardVoiceInput,
-  type StoryboardVoiceResponse,
   assemblyVoiceSchema,
   type AssemblyScriptInput,
   type AssemblyScriptResponse,
@@ -1076,20 +1073,6 @@ export class ContentController {
     @Req() req: Request,
   ): Promise<StoryboardResponse> {
     return this.scenes.storyboard(ctxOf(user, tenant, req), body);
-  }
-
-  /** The script read line after line, and its scenes cut to the time each line takes. */
-  @Post('assemble/storyboard/voice')
-  @HttpCode(201)
-  @RequirePermission('content.generate')
-  @RateLimit({ name: 'content-dub', limit: 20, windowSec: 60, by: 'ip' })
-  storyboardVoice(
-    @CurrentUser() user: AuthUser,
-    @CurrentTenant() tenant: TenantContext,
-    @Body(new ZodPipe(storyboardVoiceSchema)) body: StoryboardVoiceInput,
-    @Req() req: Request,
-  ): Promise<StoryboardVoiceResponse> {
-    return this.voice.storyboardVoice(ctxOf(user, tenant, req), body);
   }
 
   /** AI dựng video in the owner's order (Sprint 112), step 1: the script alone. */

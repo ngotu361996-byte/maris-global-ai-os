@@ -111,6 +111,40 @@ export interface TextRow {
   seconds: number;
 }
 
+/** Where the form below the scenes is kept in the browser between visits. */
+const FORM_KEY = 'maris.assemble.form';
+interface SavedForm {
+  folderId: string | null;
+  sceneAssets: string[];
+  allVideos: boolean;
+  rows: PartRow[];
+  scripted: string | null;
+  voice: string;
+  voicePct: number;
+  voiceStart: string;
+  duck: boolean;
+  music: string;
+  musicPct: number;
+  clipPct: number;
+  intro: string;
+  introSec: number;
+  outro: string;
+  outroSec: number;
+  transition: AssembleTransition;
+  preset: VideoPreset;
+  fit: (typeof IMAGE_FITS)[number];
+  quality: (typeof VIDEO_QUALITIES)[number];
+  title: string;
+  texts: TextRow[];
+  hideText: boolean;
+  band: string | null;
+  textColor: string;
+  textOutline: string;
+  subLanguage: SubtitleLanguage | '';
+  captionAt: AssembleCaptionPlace;
+  logo: AssembleLogo | null;
+}
+
 const usable = (a: AssetResponse) => !!a.file && !a.archivedAt && a.rightsStatus !== 'restricted';
 const STATUS_CLS: Record<AssemblyResponse['status'], string> = {
   queued: 'border-line text-muted',
@@ -232,6 +266,143 @@ export function AssemblePanel({
     setDraftGoal(h.note.slice(0, ASSEMBLY_DRAFT.goalMax));
   });
   const [problem, setProblem] = useState<string | null>(null);
+  /**
+   * The voice AI read from the script (Sprint 110) and filled in with its parts: while it is the
+   * voice chosen, every part lasts as long as its line was read, so the voice starts where the
+   * first part does (after the opening picture), parts are laid end to end, and stay in order.
+   */
+  const [scripted, setScripted] = useState<string | null>(null);
+  const synced = !!scripted && voice === scripted;
+  useEffect(() => {
+    if (!synced) return;
+    setVoiceStart(intro ? String(introSec) : '');
+    setTransition('none');
+    setVarOpenings([]);
+  }, [synced, intro, introSec]);
+
+  // The form below the scenes (the ticked videos, parts, voice, music, pictures, look) is kept in
+  // this browser too, so reloading the page does not lose an assembly half made (steps 2 to 5 are
+  // kept by StoryboardBox, for the videos ticked).
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (!open || restored) return;
+    try {
+      const raw = window.localStorage.getItem(FORM_KEY);
+      const k = raw ? (JSON.parse(raw) as Partial<SavedForm>) : null;
+      if (k) {
+        if (Array.isArray(k.sceneAssets)) {
+          setSceneAssets(k.sceneAssets);
+          // The folder these videos were ticked from does not tick its own over them again.
+          if (k.folderId && k.folderId === folderId) ticked.current = k.folderId;
+        }
+        if (typeof k.allVideos === 'boolean') setAllVideos(k.allVideos);
+        if (Array.isArray(k.rows)) {
+          setRows(k.rows);
+          setNext(Math.max(1, ...k.rows.map((r) => r.key + 1)));
+        }
+        if (k.scripted !== undefined) setScripted(k.scripted);
+        if (typeof k.voice === 'string') setVoice(k.voice);
+        if (typeof k.voicePct === 'number') setVoicePct(k.voicePct);
+        if (typeof k.voiceStart === 'string') setVoiceStart(k.voiceStart);
+        if (typeof k.duck === 'boolean') setDuck(k.duck);
+        if (typeof k.music === 'string') setMusic(k.music);
+        if (typeof k.musicPct === 'number') setMusicPct(k.musicPct);
+        if (typeof k.clipPct === 'number') setClipPct(k.clipPct);
+        if (typeof k.intro === 'string') setIntro(k.intro);
+        if (typeof k.introSec === 'number') setIntroSec(k.introSec);
+        if (typeof k.outro === 'string') setOutro(k.outro);
+        if (typeof k.outroSec === 'number') setOutroSec(k.outroSec);
+        if (k.transition) setTransition(k.transition);
+        if (k.preset) setPreset(k.preset);
+        if (k.fit) setFit(k.fit);
+        if (k.quality) setQuality(k.quality);
+        if (typeof k.title === 'string') setTitle(k.title);
+        if (Array.isArray(k.texts)) setTexts(k.texts);
+        if (typeof k.hideText === 'boolean') setHideText(k.hideText);
+        if (k.band !== undefined) setBand(k.band);
+        if (typeof k.textColor === 'string') setTextColor(k.textColor);
+        if (typeof k.textOutline === 'string') setTextOutline(k.textOutline);
+        if (k.subLanguage !== undefined) setSubLanguage(k.subLanguage);
+        if (k.captionAt) setCaptionAt(k.captionAt);
+        if (k.logo !== undefined) setLogo(k.logo);
+      }
+    } catch {
+      // Nothing kept, or storage is off: start afresh.
+    }
+    setRestored(true);
+    // Read once, when the frame first opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, restored]);
+  useEffect(() => {
+    if (!restored) return;
+    const kept: SavedForm = {
+      folderId: folderId || null,
+      sceneAssets,
+      allVideos,
+      rows,
+      scripted,
+      voice,
+      voicePct,
+      voiceStart,
+      duck,
+      music,
+      musicPct,
+      clipPct,
+      intro,
+      introSec,
+      outro,
+      outroSec,
+      transition,
+      preset,
+      fit,
+      quality,
+      title,
+      texts,
+      hideText,
+      band,
+      textColor,
+      textOutline,
+      subLanguage,
+      captionAt,
+      logo,
+    };
+    try {
+      window.localStorage.setItem(FORM_KEY, JSON.stringify(kept));
+    } catch {
+      // Storage full or off: the form stays for this visit only.
+    }
+  }, [
+    restored,
+    folderId,
+    sceneAssets,
+    allVideos,
+    rows,
+    scripted,
+    voice,
+    voicePct,
+    voiceStart,
+    duck,
+    music,
+    musicPct,
+    clipPct,
+    intro,
+    introSec,
+    outro,
+    outroSec,
+    transition,
+    preset,
+    fit,
+    quality,
+    title,
+    texts,
+    hideText,
+    band,
+    textColor,
+    textOutline,
+    subLanguage,
+    captionAt,
+    logo,
+  ]);
 
   const refresh = useCallback(
     () =>
@@ -394,7 +565,14 @@ export function AssemblePanel({
       setProblem(clips);
       return null;
     }
-    const voiceStartSec = voice ? (parseClock(voiceStart) ?? 0) : 0;
+    // A voice read from the script starts with the first part, after the opening picture.
+    const voiceStartSec = !voice
+      ? 0
+      : synced
+        ? intro
+          ? introSec
+          : 0
+        : (parseClock(voiceStart) ?? 0);
     if (Number.isNaN(voiceStartSec) || voiceStartSec > ASSEMBLE_LIMITS.totalMaxSec) {
       setProblem(
         'Giọng đọc bắt đầu ở: viết dạng giây hoặc phút:giây, ví dụ 5 hoặc 0:05, trong độ dài của video.',
@@ -420,7 +598,7 @@ export function AssemblePanel({
       logoAssetId: logo?.assetId ?? null,
       ...(logo ? { logo: { position: logo.position, sizePct: logo.sizePct } } : {}),
       title: title.trim() || null,
-      transition,
+      transition: synced ? 'none' : transition,
       intro: intro ? { assetId: intro, seconds: introSec } : null,
       outro: outro ? { assetId: outro, seconds: outroSec } : null,
       texts: texts
@@ -455,7 +633,9 @@ export function AssemblePanel({
 
   /** What changes from one variant to the next, as the form has it (Sprint 66). */
   const variantSpec = {
-    openings: rows.map((r, i) => (varOpenings.includes(r.key) ? i : -1)).filter((i) => i >= 0),
+    openings: synced
+      ? []
+      : rows.map((r, i) => (varOpenings.includes(r.key) ? i : -1)).filter((i) => i >= 0),
     endTexts: varEndTexts
       .split('\n')
       .map((t) => t.trim())
@@ -666,6 +846,8 @@ export function AssemblePanel({
               setHideText(true);
               setBand('erase');
               void readVoices().then(() => setVoice(made.itemId));
+              setScripted(made.itemId);
+              setVarOpenings([]);
               setVoiceStart(intro ? String(introSec) : '');
               setClipPct((p) => Math.min(p, 20));
               steps.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1007,6 +1189,12 @@ export function AssemblePanel({
                   <input
                     className={`${inputCls} mt-1`}
                     placeholder="0:00 (đầu video)"
+                    disabled={synced}
+                    title={
+                      synced
+                        ? 'Giọng đọc theo kịch bản tự bắt đầu cùng đoạn đầu tiên (sau ảnh mở đầu nếu có)'
+                        : undefined
+                    }
                     value={voiceStart}
                     onChange={(e) => {
                       setProblem(null);
@@ -1238,7 +1426,8 @@ export function AssemblePanel({
                 Chuyển cảnh giữa các đoạn
                 <select
                   className={`${inputCls} mt-1`}
-                  value={transition}
+                  value={synced ? 'none' : transition}
+                  disabled={synced}
                   onChange={(e) => setTransition(e.target.value as AssembleTransition)}
                 >
                   {ASSEMBLE_TRANSITIONS.map((t) => (
@@ -1253,11 +1442,20 @@ export function AssemblePanel({
               <p className="text-xs text-muted">
                 Ảnh hiện đứng yên trước đoạn đầu tiên hoặc sau đoạn cuối, vừa khung như các đoạn.
                 Chữ “Mở đầu video” hiện trên ảnh mở đầu, chữ “Cuối video” hiện trên ảnh kết (ví dụ
-                tên sản phẩm, số điện thoại). Giọng đọc và nhạc nền tính từ đầu video, tức là từ ảnh
-                mở đầu.
+                tên sản phẩm, số điện thoại).{' '}
+                {synced
+                  ? 'Nhạc nền tính từ đầu video, tức là từ ảnh mở đầu.'
+                  : 'Giọng đọc và nhạc nền tính từ đầu video, tức là từ ảnh mở đầu.'}
               </p>
             )}
-            {transition === 'fade' && (
+            {synced && (
+              <p className="text-xs text-muted">
+                Video làm theo kịch bản: mỗi đoạn dài đúng bằng câu đọc trên nó, nên các đoạn nối
+                thẳng (mờ dần sẽ làm lời chạy trước hình) và giọng đọc tự bắt đầu cùng đoạn đầu
+                tiên, sau ảnh mở đầu nếu có. Muốn dùng mờ dần thì chọn giọng đọc khác ở trên.
+              </p>
+            )}
+            {!synced && transition === 'fade' && (
               <p className="text-xs text-muted">
                 Mỗi chỗ nối mờ dần trong {ASSEMBLE_LIMITS.transitionSec} giây (hai đoạn chồng lên
                 nhau), nên mỗi đoạn cần dài ít nhất {ASSEMBLE_LIMITS.transitionSec * 2} giây và
@@ -1341,7 +1539,13 @@ export function AssemblePanel({
                   và 2 chữ kêu gọi cho ra 4 video). Mọi thứ khác lấy theo bản dựng ở trên. Tối đa{' '}
                   {ASSEMBLE_VARIANTS.max} video một lần.
                 </p>
-                {rows.length > 1 && (
+                {rows.length > 1 && synced && (
+                  <p className="text-xs text-muted">
+                    Video làm theo kịch bản giữ đúng thứ tự các đoạn để lời khớp hình, nên không đổi
+                    cảnh mở đầu được. Vẫn làm biến thể bằng chữ kêu gọi cuối video.
+                  </p>
+                )}
+                {rows.length > 1 && !synced && (
                   <div>
                     <p className="mb-1">Cảnh mở đầu: mỗi đoạn được chọn sẽ mở đầu một biến thể</p>
                     <div className="flex flex-wrap gap-3">
