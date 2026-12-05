@@ -4151,14 +4151,15 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   assert.equal(pieces[0]!.from, 0);
   assert.equal(pieces[pieces.length - 1]!.to, 6);
   for (const p of pieces) {
-    // Always the same place, dark and see-through, never on the band at the top.
-    assert.equal(p.box!.cy, Math.round(1920 * CAPTION_FIXED_Y));
+    // Always the same place, dark and see-through, never on the band at the top: on the low band,
+    // where the old subtitles were (Sprint 116), even before that band shows.
+    assert.equal(p.box!.cy, Math.round(1920 * 0.77));
     assert.equal(p.box!.color, '#000000');
     assert.ok(p.box!.alpha! > 0, JSON.stringify(p));
     assert.ok(p.rows.length <= 2, JSON.stringify(p));
   }
-  // While the low band shows, the box covers it whole (no strip of it around the box).
-  for (const p of pieces.filter((x) => x.from >= 3)) {
+  // The box covers the low band whole (no strip of it around the box), the same all along.
+  for (const p of pieces) {
     assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
     assert.ok(p.box!.y <= (0.77 - 0.02) * 1920 + 1 && p.box!.y + p.box!.h >= (0.77 + 0.02) * 1920 - 1, JSON.stringify(p));
   }
@@ -4167,6 +4168,34 @@ test('lines of the script at one fixed place, in a dark box that takes in the ba
   // In the subtitles file the box is drawn see-through.
   const ass = assembleTexts([], 1080, 1920, 6, [], [cue], undefined, 'fixed');
   assert.ok(ass.includes('\\1c&H000000&\\1a&H50&\\p1'), ass);
+});
+
+test('fixed lines move onto old subtitles low in the frame, in two even rows (Sprint 116)', async () => {
+  const { captionPieces, CAPTION_FIXED_Y, twoRows, lineWidth } = await import('./video');
+  const line = (spots: { mid: number; h: number }[]) => ({
+    from: 0,
+    to: 4,
+    text: 'Rãnh trơn, đâm cá nhanh và ngọt.',
+    spot: null,
+    caption: true,
+    bands: spots.map((s, i) => ({ from: i, to: i + 1, spot: { midX: 50, w: 80, color: '#e0e0e0', ...s } })),
+  });
+  // Old subtitles one and two rows high at the bottom: one box over all of them, all along.
+  const low = captionPieces([line([{ mid: 87.6, h: 3.4 }, { mid: 87.7, h: 7 }])], 1080, 1920, 86, 'fixed');
+  const y0 = Math.min(...low.map((p) => p.box!.y));
+  for (const p of low) {
+    assert.equal(p.box!.y, y0, JSON.stringify(low));
+    assert.ok(p.box!.y <= (0.877 - 0.035) * 1920 + 1 && p.box!.y + p.box!.h >= (0.877 + 0.035) * 1920 - 1, JSON.stringify(p));
+    assert.ok(p.box!.w >= 0.8 * 1080 - 2, JSON.stringify(p));
+  }
+  // Old text high in the frame, or a tall block low, does not move the place.
+  for (const spots of [[{ mid: 12, h: 5 }], [{ mid: 80, h: 30 }]])
+    for (const p of captionPieces([line(spots)], 1080, 1920, 86, 'fixed'))
+      assert.equal(p.box!.cy, Math.round(1920 * CAPTION_FIXED_Y));
+  // Two rows break where the phrase pauses when that is about as even, else as evenly as can be.
+  const room = lineWidth('Rãnh trơn, đâm cá nhanh') + 1;
+  assert.deepEqual(twoRows('Rãnh trơn, đâm cá nhanh và ngọt.'.split(' '), room), ['Rãnh trơn,', 'đâm cá nhanh và ngọt.']);
+  assert.deepEqual(twoRows('một hai ba bốn năm sáu bảy tám'.split(' '), 100), ['một hai ba bốn', 'năm sáu bảy tám']);
 });
 
 test('assembling: the owner\'s logo goes over the whole video, under the texts (Sprint 114)', async () => {

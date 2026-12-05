@@ -2195,6 +2195,31 @@ const CAPTION_FIXED_FILL = '#000000';
 const CAPTION_FIXED_ALPHA = 0x50;
 /** Margin of that box above and below the words, against the letter size. */
 const CAPTION_FIXED_PAD_Y = 0.25;
+/**
+ * Old text whose middle is this far down the frame or lower is taken as old subtitles: the fixed
+ * place moves onto it when all of it together is no taller than `CAPTION_SNAP_MAX_H` (Sprint 116).
+ */
+export const CAPTION_SNAP_FROM = 0.6;
+const CAPTION_SNAP_MAX_H = 0.2;
+
+/**
+ * A phrase too wide for one row in two rows of about even width (Sprint 116): the break that
+ * makes the wider row narrowest, a little narrower still where the first row ends a phrase.
+ * More rows only when two cannot hold it.
+ */
+export function twoRows(words: readonly string[], room: number): string[] {
+  let best: { at: number; cost: number } | null = null;
+  for (let at = 1; at < words.length; at++) {
+    const a = words.slice(0, at).join(' ');
+    const w = Math.max(lineWidth(a), lineWidth(words.slice(at).join(' ')));
+    if (w > room) continue;
+    const cost = w - (PHRASE_END.test(a) ? room * 0.25 : 0);
+    if (!best || cost < best.cost) best = { at, cost };
+  }
+  return best
+    ? [words.slice(0, best.at).join(' '), words.slice(best.at).join(' ')]
+    : phraseRows(words, room);
+}
 
 /**
  * The lines of the script as they are printed (Sprint 112, asked by the owner: "cover only what
@@ -2234,6 +2259,29 @@ export function captionPieces(
   const out: CaptionPiece[] = [];
   if (place === 'fixed') {
     const fixedFs = Math.max(BAND_TEXT_MIN, Math.round(size * CAPTION_FIXED_SIZE));
+    const toPx = (b: TimedSpot) => {
+      const bw = (b.spot.w / 100) * width;
+      const bh = (b.spot.h / 100) * height;
+      const bx = (b.spot.midX / 100) * width - bw / 2;
+      const by = (b.spot.mid / 100) * height - bh / 2;
+      return { from: b.from, to: b.to, x: bx, y: by, r: bx + bw, b: by + bh };
+    };
+    // Old subtitles low in the frame (Sprint 116, the owner's hook video): the lines go where they
+    // were, over all of them, so one box hides the old text and carries the new; a fixed place
+    // above it would leave two blocks on the picture.
+    const low = cues
+      .flatMap((c) => c.bands ?? [])
+      .map(toPx)
+      .filter((b) => (b.y + b.b) / 2 >= height * CAPTION_SNAP_FROM);
+    const snap = low.length
+      ? {
+          x: Math.min(...low.map((b) => b.x)),
+          y: Math.min(...low.map((b) => b.y)),
+          r: Math.max(...low.map((b) => b.r)),
+          b: Math.max(...low.map((b) => b.b)),
+        }
+      : null;
+    const subs = snap && snap.b - snap.y <= height * CAPTION_SNAP_MAX_H ? snap : null;
     // One place for the whole video: phrases of up to two rows, each for its share of the run.
     for (const run of runs) {
       const from = run.parts[0]!.from;
@@ -2243,35 +2291,34 @@ export function captionPieces(
       const room = (width * CAPTION_FIXED_W) / (fixedFs * BOLD_WIDER);
       const groups = phraseRows(run.text.split(' '), room * CAPTION_ROWS_MAX * 0.9).map((phrase) =>
         // Two rows of about even width, broken where the phrase pauses if it can.
-        lineWidth(phrase) <= room
-          ? [phrase]
-          : phraseRows(phrase.split(' '), Math.min(room, lineWidth(phrase) * 0.62)),
+        lineWidth(phrase) <= room ? [phrase] : twoRows(phrase.split(' '), room),
       );
       const chars = groups.reduce((n, g) => n + g.join(' ').length, 0);
       let at = from;
       // The bands of the run, in pixels: a band the box overlaps is taken into the box, so no
       // strip of it shows around the box.
-      const bands = run.parts
-        .flatMap((p) => p.bands ?? [])
-        .map((b) => {
-          const bw = (b.spot.w / 100) * width;
-          const bh = (b.spot.h / 100) * height;
-          const bx = (b.spot.midX / 100) * width - bw / 2;
-          const by = (b.spot.mid / 100) * height - bh / 2;
-          return { from: b.from, to: b.to, x: bx, y: by, r: bx + bw, b: by + bh };
-        });
+      const bands = run.parts.flatMap((p) => p.bands ?? []).map(toPx);
       groups.forEach((g, gi) => {
         const end = gi === groups.length - 1 ? to : at + ((to - from) * g.join(' ').length) / chars;
         const widest = Math.max(0.5, ...g.map(lineWidth));
         const tw = Math.min(width, widest * fixedFs * BOLD_WIDER + 2 * CAPTION_PAD_X * fixedFs);
         const th = g.length * fixedFs * 1.15 + 2 * CAPTION_FIXED_PAD_Y * fixedFs;
-        const cy = Math.min(height - edge - th / 2, height * CAPTION_FIXED_Y);
+        const cy = Math.min(
+          height - edge - th / 2,
+          subs ? (subs.y + subs.b) / 2 : height * CAPTION_FIXED_Y,
+        );
         const own = {
           x: width / 2 - tw / 2,
           y: cy - th / 2,
           r: width / 2 + tw / 2,
           b: cy + th / 2,
         };
+        if (subs) {
+          own.x = Math.min(own.x, subs.x);
+          own.y = Math.min(own.y, subs.y);
+          own.r = Math.max(own.r, subs.r);
+          own.b = Math.max(own.b, subs.b);
+        }
         // Cut where a band under it comes or goes.
         const cuts = new Set([at, end]);
         for (const b of bands) for (const t of [b.from, b.to]) if (t > at && t < end) cuts.add(t);
