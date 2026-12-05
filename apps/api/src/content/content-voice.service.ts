@@ -17,6 +17,8 @@ import {
   VOICE_ROTATION,
   VOICEOVER_LIMITS,
   voiceoverSchema,
+  assemblyVoiceSchema,
+  type AssemblyVoiceInput,
   type DubResponse,
   type DubSubtitleInput,
   type SubtitleLanguage,
@@ -294,11 +296,107 @@ export class ContentVoiceService {
       return { sub, asset, cues, chars, provider, apiKey, voice };
     });
 
-    const { sub, cues } = plan;
-    const hintLang = sub.language === 'en' ? 'en' : 'vi';
+    const language =
+      (plan.sub.language && SUBTITLE_LANGUAGE_LABEL[plan.sub.language as SubtitleLanguage]) || null;
+    return this.read(ctx, plan, {
+      language: plan.sub.language,
+      style: body.style,
+      tags: ['dub'],
+      sourceAssetIds: [plan.sub.assetId],
+      action: 'content.dub.created',
+      title: (voice) =>
+        body.title ??
+        `${plan.asset.title} · Lồng tiếng${language ? ` ${language}` : ''} (${voice})`,
+      note: (label, model) =>
+        `Lồng tiếng AI ${label} theo phụ đề “${plan.sub.title}” (bản sửa ${plan.sub.revision}, ${plan.cues.length} dòng, ${model})`,
+      metadata: {
+        subtitleId: plan.sub.id,
+        subtitleRevision: plan.sub.revision,
+        assetId: plan.sub.assetId,
+      },
+    });
+  }
+
+  /**
+   * The voice of an assembly (Sprint 109): the lines AI wrote for each part, checked by a person,
+   * each read at the time its part shows. Saved like a dub: an audio item in draft whose sources
+   * are the videos of the parts, chosen as the voice of the assembly.
+   */
+  async assemblyVoice(ctx: Ctx, raw: AssemblyVoiceInput): Promise<DubResponse> {
+    const body = assemblyVoiceSchema.parse(raw);
+    const cues = body.lines
+      .filter((l) => l.text)
+      .map((l) => ({ start: l.startSec, end: l.endSec, text: l.text.replace(/\s+/g, ' ').trim() }));
+    const chars = cues.reduce((n, c) => n + c.text.length, 0);
+    if (cues.at(-1)!.start > DUB_LIMITS.maxSec)
+      throw bad('DUB_TOO_LONG', `Lồng tiếng nhận video dài tối đa ${DUB_LIMITS.maxSec / 60} phút`);
+    const sources = [...new Set(body.sourceAssetIds)];
+    const plan = await this.db.withContext(ctx, async (tx) => {
+      await this.control.assertRunning(tx, ctx.tenantId);
+      for (const id of sources) {
+        const asset = await this.content.assetIn(tx, ctx, id);
+        if (asset.rightsStatus === 'restricted' || asset.archivedAt)
+          throw bad('DUB_SOURCE_BLOCKED', `Video “${asset.title}” không được dùng hoặc đã lưu trữ`);
+      }
+      const { provider, apiKey } = await this.engine(tx, ctx, body.voice, body.language);
+      let voice: Voice;
+      if (body.voice === 'auto') {
+        const [{ n }] = (await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(contentItems)
+          .where(
+            and(
+              eq(contentItems.tenantId, ctx.tenantId),
+              sql`${VOICE_TAG} = ANY(${contentItems.tags})`,
+            ),
+          )) as [{ n: number }];
+        voice = VOICE_ROTATION[n % VOICE_ROTATION.length]!;
+      } else voice = body.voice;
+      return { cues, chars, provider, apiKey, voice };
+    });
+    const language = SUBTITLE_LANGUAGE_LABEL[body.language];
+    return this.read(ctx, plan, {
+      language: body.language,
+      style: body.style,
+      tags: ['assembly-voice'],
+      sourceAssetIds: sources,
+      action: 'content.assembly_voice.created',
+      title: (voice) => body.title ?? `Lời đọc video dựng · ${language} (${voice})`,
+      note: (label, model) =>
+        `Lời đọc AI ${label} cho video dựng, ${cues.length} dòng theo từng đoạn (${model})`,
+      metadata: { sourceAssetIds: sources, language: body.language },
+    });
+  }
+
+  /**
+   * Reads each line on its own and lays it at its time (Sprint 56; shared since Sprint 109 with
+   * the voice of an assembly): one audio item in draft, recorded with the other AI calls.
+   */
+  private async read(
+    ctx: Ctx,
+    plan: {
+      cues: { start: number; end: number; text: string }[];
+      chars: number;
+      provider: ProviderRow | null;
+      apiKey: string | null;
+      voice: Voice;
+    },
+    job: {
+      language: string | null;
+      style: string | null;
+      tags: string[];
+      sourceAssetIds: string[];
+      action: string;
+      title: (voice: string) => string;
+      note: (label: string, model: string) => string;
+      metadata: Record<string, unknown>;
+    },
+  ): Promise<DubResponse> {
+    const { cues } = plan;
+    const hintLang = job.language === 'en' ? 'en' : 'vi';
     const style =
-      body.style ||
-      (sub.language === 'vi' || sub.language === 'en' || !sub.language
+      job.style ||
+      (job.language === 'vi' || job.language === 'en' || !job.language
         ? VOICE_DEFAULT_STYLE[hintLang]
         : 'Read naturally and clearly, in the language of the text.');
     const started = Date.now();
@@ -317,7 +415,7 @@ export class ContentVoiceService {
             latencyMs: Date.now() - started,
           });
         });
-      this.logger.warn(`dub on ${provider?.id ?? 'azure'} failed: ${err.code}`);
+      this.logger.warn(`${job.action} on ${provider?.id ?? 'azure'} failed: ${err.code}`);
       throw new HttpException(
         { code: 'VOICE_PROVIDER_ERROR', message: `Không tạo được giọng đọc: ${err.message}` },
         502,
@@ -340,7 +438,7 @@ export class ContentVoiceService {
               voice: plan.voice,
               input: cue.text,
               instructions: quick ? speedHint(style, 1.3, hintLang) : style,
-              azureStyle: azureStyleOf(plan.voice, body.style),
+              azureStyle: azureStyleOf(plan.voice, job.style),
               response_format: 'pcm',
             });
             const head = audio.subarray(0, 4).toString('latin1');
@@ -384,8 +482,6 @@ export class ContentVoiceService {
       Readable.from([wavFile(track.pcm, DUB_LIMITS.sampleRate)]),
     );
     try {
-      const language =
-        (sub.language && SUBTITLE_LANGUAGE_LABEL[sub.language as SubtitleLanguage]) || null;
       const saved = await this.db.withContext(ctx, async (tx) => {
         if (plan.provider) {
           await tx.insert(aiProviderCalls).values({
@@ -399,36 +495,31 @@ export class ContentVoiceService {
           });
           await this.governor.afterSpend(tx, ctx.tenantId);
         }
-        const title = (
-          body.title ??
-          `${plan.asset.title} · Lồng tiếng${language ? ` ${language}` : ''} (${VOICE_INFO[plan.voice].label.split(' ')[0]})`
-        ).slice(0, 200);
+        const title = job.title(VOICE_INFO[plan.voice].label.split(' ')[0]!).slice(0, 200);
         let item = await this.content.createItemIn(
           tx,
           ctx,
           createItemSchema.parse({
             title,
             kind: 'audio',
-            language: sub.language ?? 'vi',
-            tags: [VOICE_TAG, plan.voice, 'dub'],
+            language: job.language ?? 'vi',
+            tags: [VOICE_TAG, plan.voice, ...job.tags],
           }),
           null,
         );
         item = await this.content.addFileVersionIn(tx, ctx, item, file, {
-          sourceAssetIds: [sub.assetId],
+          sourceAssetIds: job.sourceAssetIds,
           workerJobId: null,
-          note: `Lồng tiếng AI ${VOICE_INFO[plan.voice].label} theo phụ đề “${sub.title}” (bản sửa ${sub.revision}, ${cues.length} dòng, ${model})`,
+          note: job.note(VOICE_INFO[plan.voice].label, model),
         });
         await this.audit.append(tx, {
           tenantId: ctx.tenantId,
           actorUserId: ctx.userId,
-          action: 'content.dub.created',
+          action: job.action,
           targetType: 'content_item',
           targetId: item.id,
           metadata: {
-            subtitleId: sub.id,
-            subtitleRevision: sub.revision,
-            assetId: sub.assetId,
+            ...job.metadata,
             providerId: plan.provider?.id ?? null,
             model,
             voice: plan.voice,

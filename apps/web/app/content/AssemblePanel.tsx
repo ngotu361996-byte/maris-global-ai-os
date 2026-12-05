@@ -45,6 +45,7 @@ import { clock, ScenePicker } from './ScenePicker';
 import { AssembleCovers, bandCovers, type CoversByAsset } from './AssembleCovers';
 import { AssembleSubtitles, shortTitle, type SubtitleByAsset } from './AssembleSubtitles';
 import { parseClock } from './VideoProcessor';
+import { AssembleScript } from './AssembleScript';
 
 /** One row of the form: a video and the part of it to keep, as the person typed it. */
 /** A part of a source video that ticked scenes make, in seconds; `end` null runs to the end. */
@@ -243,6 +244,18 @@ export function AssemblePanel({
     setSceneCuts({});
   }, [folderId, open, videos]);
 
+  // Voice-overs are audio items of the output library (read aloud or dubbed by AI, or uploaded).
+  const readVoices = () =>
+    api<ItemResponse[]>('/content/items?kind=audio&limit=200')
+      .then((v) =>
+        setVoices(
+          v.filter(
+            (x) => x.currentVersion >= 1 && x.status !== 'rejected' && x.status !== 'archived',
+          ),
+        ),
+      )
+      .catch(() => undefined);
+
   useEffect(() => {
     if (!open) return;
     void refresh();
@@ -255,20 +268,19 @@ export function AssemblePanel({
     api<AssetResponse[]>('/content/assets?kind=image&limit=200')
       .then((a) => setImages(a.filter(usable)))
       .catch(onError);
-    // Voice-overs are audio items of the output library (read aloud or dubbed by AI, or uploaded).
-    api<ItemResponse[]>('/content/items?kind=audio&limit=200')
-      .then((v) =>
-        setVoices(
-          v.filter(
-            (x) => x.currentVersion >= 1 && x.status !== 'rejected' && x.status !== 'archived',
-          ),
-        ),
-      )
-      .catch(() => undefined);
+    void readVoices();
     // onError is a new function on every render of the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh, fresh]);
 
+  /** The parts as the AI that writes their voice gets them (Sprint 109). */
+  const scriptParts = useMemo(() => {
+    const clips = partsOf(rows);
+    return typeof clips === 'string'
+      ? clips
+      : clips.map((c) => ({ assetId: c.assetId, startSec: c.startSec, endSec: c.endSec }));
+  }, [rows]);
+  const titleOf = useMemo(() => Object.fromEntries(videos.map((v) => [v.id, v.title])), [videos]);
   const moving = !!data?.assemblies.some((a) => MOVING.includes(a.status));
   useEffect(() => {
     if (!open || !moving) return;
@@ -1140,6 +1152,17 @@ export function AssemblePanel({
                 </label>
               )}
             </div>
+            <AssembleScript
+              parts={scriptParts}
+              titles={titleOf}
+              introSec={intro ? introSec : 0}
+              fade={transition === 'fade'}
+              onVoice={(made) => {
+                void readVoices().then(() => setVoice(made.itemId));
+                setVoiceStart('');
+                setClipPct((p) => Math.min(p, 30));
+              }}
+            />
             {voice && (
               <div className="grid gap-1 text-xs text-muted">
                 <p>

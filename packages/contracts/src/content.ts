@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { localizeBaseSchema } from './subtitles';
+import { localizeBaseSchema, SUBTITLE_LANGUAGES, type SubtitleLanguage } from './subtitles';
 import type { VisualCheckResponse } from './media-ai';
 import {
   ASSEMBLE_LIMITS,
@@ -1569,3 +1569,204 @@ export const PLATFORM_LIMITS: Record<
     ratio: null,
   },
 };
+
+// ------------------------------------------------------------------- voice for each part (S109)
+
+/**
+ * A voice that fits an assembly made from several videos (Sprint 109): AI writes one line for each
+ * part from what its scenes show, as long as the part lasts, and the lines are read at the time
+ * each part shows in the assembled video. Nothing of the source videos' own speech is used.
+ */
+export const ASSEMBLY_SCRIPT = {
+  goalMax: 300,
+  /** Longest line a part may get, in characters. */
+  lineMax: 400,
+  /** A part shorter than this gets no line: there is no time to say anything. */
+  minSec: 1.2,
+  /** Scene descriptions given for one part, at most. */
+  notesPerPart: 6,
+} as const;
+/** About how many characters are said in a second, by language (a calm, clear pace). */
+export const SCRIPT_CHARS_PER_SEC: Record<SubtitleLanguage, number> = {
+  vi: 14,
+  en: 14,
+  zh: 4.5,
+  th: 10,
+  id: 13,
+  ms: 13,
+  ko: 6,
+  ja: 6,
+  fr: 14,
+  de: 13,
+  es: 14,
+};
+const scriptSec = z.number().min(0).max(ASSEMBLE_LIMITS.totalMaxSec * 10);
+export const assemblyScriptSchema = z
+  .object({
+    /** The parts of the assembly in order, as the form has them. */
+    parts: z
+      .array(
+        z
+          .object({
+            assetId: z.uuid(),
+            startSec: scriptSec.default(0),
+            endSec: scriptSec.nullable().default(null),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(ASSEMBLE_LIMITS.clipsMax),
+    /** Seconds of the opening picture before the first part (Sprint 103), 0 when none. */
+    introSec: z.number().min(0).max(ASSEMBLE_LIMITS.stillSecMax).default(0),
+    /** The parts fade into each other, so each join is shorter by the fade. */
+    fade: z.boolean().default(false),
+    goal: z.string().trim().max(ASSEMBLY_SCRIPT.goalMax).default(''),
+    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
+  })
+  .strict();
+export type AssemblyScriptInput = z.input<typeof assemblyScriptSchema>;
+
+/** Where one part's line goes in the assembled video, and how long it may be. */
+export interface ScriptSlot {
+  /** The part, from 0. */
+  part: number;
+  startSec: number;
+  endSec: number;
+  /** 0 for a part too short to say anything over. */
+  maxChars: number;
+}
+
+/**
+ * When each part shows in the assembled video: after the opening picture, each part right after
+ * the one before, less the fade when parts fade into each other. Each line gets a little room at
+ * both ends so it does not run into the next one.
+ */
+export function scriptSlots(
+  lengths: readonly number[],
+  introSec: number,
+  transitionSec: number,
+  language: SubtitleLanguage = 'vi',
+): ScriptSlot[] {
+  const r1 = (n: number) => Math.round(n * 10) / 10;
+  let at = introSec > 0 ? introSec - transitionSec : 0;
+  return lengths.map((length, part) => {
+    const start = Math.max(0, at);
+    at = start + length - transitionSec;
+    const room = length - transitionSec - 0.4;
+    const maxChars =
+      length < ASSEMBLY_SCRIPT.minSec || room <= 0
+        ? 0
+        : Math.min(
+            ASSEMBLY_SCRIPT.lineMax,
+            Math.max(8, Math.floor(room * SCRIPT_CHARS_PER_SEC[language])),
+          );
+    return { part, startSec: r1(start + 0.2), endSec: r1(start + length - 0.2), maxChars };
+  });
+}
+
+export const ASSEMBLY_SCRIPT_RULES =
+  'Bạn viết lời đọc cho video bán hàng ngắn trên mạng xã hội, ghép từ nhiều đoạn của nhiều video. Mỗi đoạn có một dòng lời đọc riêng, đọc đúng lúc đoạn đó hiện, nên lời phải nói về chính những gì đoạn đó cho thấy theo mô tả. Các dòng nối với nhau thành một mạch: dòng đầu gây chú ý, các dòng giữa nêu điểm đáng chú ý, dòng cuối kêu gọi hành động. Viết đúng ngôn ngữ được yêu cầu, câu tự nhiên như người dẫn bán hàng, mỗi dòng không dài quá số ký tự cho phép của đoạn đó (đoạn có 0 ký tự thì để chuỗi rỗng). Chỉ dựa trên mô tả cảnh, tên video và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": ["...", "..."]}, đúng một chuỗi cho mỗi đoạn theo thứ tự, không thêm chữ nào khác.';
+
+/** The request: each part with where its line goes, how long it may be, and what it shows. */
+export function assemblyScriptPrompt(
+  slots: readonly ScriptSlot[],
+  parts: readonly { title: string; notes: readonly string[] }[],
+  goal: string,
+  language: SubtitleLanguage,
+): string {
+  const list = slots
+    .map((s, i) => {
+      const p = parts[i]!;
+      const shows = p.notes.length ? p.notes.join(' / ') : 'không có mô tả cảnh';
+      return `Đoạn ${i + 1} (${s.startSec}–${s.endSec} giây, tối đa ${s.maxChars} ký tự) từ video “${p.title.slice(0, 120)}”: ${shows}`;
+    })
+    .join('\n');
+  return [
+    `Ngôn ngữ lời đọc: ${language}.`,
+    goal ? `Mục tiêu của video: ${goal}` : 'Mục tiêu của video: giới thiệu sản phẩm cho người xem mạng xã hội.',
+    `Các đoạn theo thứ tự (${slots.length} đoạn):`,
+    list,
+  ].join('\n');
+}
+
+/** A line cut to its room at the last space (or punctuation) that fits. */
+export function fitLine(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (max <= 0) return '';
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const at = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf(','), cut.lastIndexOf('.'));
+  return (at > max * 0.5 ? cut.slice(0, at) : cut).replace(/[\s,]+$/, '');
+}
+
+/** The lines of the AI's answer, one per part, each cut to its room. */
+export function parseAssemblyScript(answer: string, slots: readonly ScriptSlot[]): string[] {
+  const from = answer.indexOf('{');
+  const to = answer.lastIndexOf('}');
+  if (from < 0 || to <= from) throw new Error('AI không trả lời bằng JSON');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(answer.slice(from, to + 1));
+  } catch {
+    throw new Error('AI trả lời JSON không đọc được');
+  }
+  const lines = (raw as { lines?: unknown }).lines;
+  if (!Array.isArray(lines)) throw new Error('AI không trả về danh sách lời đọc');
+  const out = slots.map((s, i) => fitLine(typeof lines[i] === 'string' ? lines[i] : '', s.maxChars));
+  if (out.every((l) => !l)) throw new Error('AI không viết được dòng lời đọc nào');
+  return out;
+}
+
+export interface AssemblyScriptResponse {
+  lines: (ScriptSlot & { text: string })[];
+  language: SubtitleLanguage;
+  model: string;
+}
+
+/** Reading the lines (written by AI and checked by a person) into one voice track. */
+export const assemblyVoiceSchema = z
+  .object({
+    lines: z
+      .array(
+        z
+          .object({
+            startSec: scriptSec,
+            endSec: scriptSec,
+            text: z.string().trim().max(ASSEMBLY_SCRIPT.lineMax),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(ASSEMBLE_LIMITS.clipsMax),
+    language: z.enum(SUBTITLE_LANGUAGES).default('vi'),
+    voice: z.union([z.literal(VOICE_AUTO), z.enum(VOICES)]).default(VOICE_AUTO),
+    style: z.string().trim().max(300).nullable().default(null),
+    title: z.string().trim().min(1).max(200).nullable().default(null),
+    /** The videos the parts come from, kept as the sources of the voice track. */
+    sourceAssetIds: z.array(z.uuid()).max(ASSEMBLE_LIMITS.clipsMax).default([]),
+  })
+  .strict()
+  .superRefine(styleChecked)
+  .refine((v) => v.lines.some((l) => l.text), {
+    message: 'Chưa có dòng lời đọc nào',
+    path: ['lines'],
+  })
+  .refine(
+    (v) => {
+      const said = v.lines.filter((l) => l.text);
+      return said.every((l, i) => i === 0 || l.startSec >= said[i - 1]!.startSec);
+    },
+    {
+      message: 'Các dòng phải theo thứ tự thời gian',
+      path: ['lines'],
+    },
+  )
+  .refine((v) => v.lines.every((l) => !l.text || l.endSec > l.startSec), {
+    message: 'Mỗi dòng phải kết thúc sau khi bắt đầu',
+    path: ['lines'],
+  })
+  .refine((v) => !v.voice.startsWith('azure-') || v.language === 'vi', {
+    message: 'Giọng của Azure chỉ đọc tiếng Việt: hãy chọn giọng khác cho ngôn ngữ này',
+    path: ['voice'],
+  });
+export type AssemblyVoiceInput = z.input<typeof assemblyVoiceSchema>;
