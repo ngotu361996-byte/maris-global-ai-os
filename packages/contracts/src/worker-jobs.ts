@@ -488,6 +488,14 @@ export const coverPieceSchema = z
     h: z.number().min(0.5).max(100),
     fromSec: seconds.optional(),
     toSec: seconds.optional(),
+    /**
+     * The colour of the picture around this line while it shows (Sprint 111): a band over the
+     * line is filled with it. The area's colour when left out.
+     */
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Màu dạng #RRGGBB')
+      .optional(),
   })
   .strict();
 export type CoverPiece = z.output<typeof coverPieceSchema>;
@@ -512,7 +520,10 @@ export const videoCoverSchema = z
      */
     fromSec: seconds.optional(),
     toSec: seconds.optional(),
-    /** Where the text is line by line (Sprint 104); an erased area is erased only there. */
+    /**
+     * Where the text is line by line (Sprint 104): an erased area is erased only there, and a band
+     * (Sprint 111) is laid only there.
+     */
     pieces: z.array(coverPieceSchema).max(COVER_PIECES_MAX).optional(),
   })
   .strict()
@@ -991,6 +1002,7 @@ export const WORKER_FEATURES = [
   'media.cover_times',
   'media.cover_erase',
   'media.cover_pieces',
+  'media.cover_bands',
   'media.ai.image.scene',
   'media.ai.image.layout',
 ] as const;
@@ -1018,6 +1030,7 @@ export const WORKER_FEATURE_LABEL: Record<WorkerFeature, string> = {
   'media.cover_times': 'che chữ cũ đúng lúc chữ hiện',
   'media.cover_erase': 'xóa chữ cũ và vá nền',
   'media.cover_pieces': 'xóa chữ cũ gọn theo từng dòng',
+  'media.cover_bands': 'che chữ cũ bằng dải gọn theo từng dòng',
   'media.ai.image.scene': 'đặt sản phẩm lên ảnh nền',
   'media.ai.image.layout': 'đặt chữ quảng cáo lên ảnh',
 };
@@ -1075,6 +1088,26 @@ const withoutPieces = (covers: unknown) =>
         if (!c || typeof c !== 'object' || !('pieces' in c)) return c;
         const { pieces: _pieces, ...rest } = c as Loose;
         return rest;
+      })
+    : covers;
+
+/**
+ * Areas whose pieces have no colour of their own (Sprint 111), for a worker from before: it lays a
+ * band over each whole area in the area's colour, as it did, rather than refuse the job.
+ */
+const withoutPieceColors = (covers: unknown) =>
+  Array.isArray(covers)
+    ? covers.map((c) => {
+        const pieces = (c as Loose | null)?.pieces;
+        if (!Array.isArray(pieces)) return c;
+        return {
+          ...(c as Loose),
+          pieces: pieces.map((p) => {
+            if (!p || typeof p !== 'object' || !('color' in p)) return p;
+            const { color: _color, ...rest } = p as Loose;
+            return rest;
+          }),
+        };
       })
     : covers;
 
@@ -1165,12 +1198,14 @@ export function jobInputFor(
     const noSubtitles = !capabilities.includes('media.assemble.subtitles');
     const noPieces = !capabilities.includes('media.cover_pieces');
     const noCaptions = !capabilities.includes('media.assemble.captions');
-    if ((noCovers || noSubtitles || noPieces || noCaptions) && Array.isArray(out.clips))
+    const noBands = !capabilities.includes('media.cover_bands');
+    if ((noCovers || noSubtitles || noPieces || noCaptions || noBands) && Array.isArray(out.clips))
       out.clips = out.clips.map((c) => {
         if (!c || typeof c !== 'object') return c;
         const rest = { ...(c as Loose) };
         if (noCovers) delete rest.covers;
         else if (noPieces) rest.covers = withoutPieces(rest.covers);
+        else if (noBands) rest.covers = withoutPieceColors(rest.covers);
         if (noSubtitles) delete rest.subtitleId;
         if (noCaptions) delete rest.caption;
         return rest;
@@ -1180,6 +1215,7 @@ export function jobInputFor(
   if (kind !== 'media.video') return input;
   const out = { ...(input as Loose) };
   if (!capabilities.includes('media.cover_pieces')) out.covers = withoutPieces(out.covers);
+  else if (!capabilities.includes('media.cover_bands')) out.covers = withoutPieceColors(out.covers);
   if (!capabilities.includes('media.video.covers')) {
     delete out.covers;
     const style = out.subtitleStyle as Loose | undefined;
@@ -1274,6 +1310,11 @@ export const textAreasResultSchema = z.object({
               toSec: z.number().finite().min(0).optional(),
               /** How varied the picture around this line is while it shows (Sprint 105). */
               busy: z.number().finite().min(0).max(255).optional(),
+              /** The colour of the picture around this line while it shows (Sprint 111). */
+              color: z
+                .string()
+                .regex(/^#[0-9a-fA-F]{6}$/)
+                .optional(),
             }),
           )
           .max(COVER_PIECES_MAX)
@@ -1443,10 +1484,18 @@ export function textsFromTextAreas(result: TextAreasResult): string[] {
   return foundCovers(result).map((f) => f.text);
 }
 
+/**
+ * How surely text must read to be covered (Sprint 111): text printed over a video is crisp and
+ * reads at 0.9 and more, while words on the product or its box, which move and turn with it, read
+ * less surely (0.77 on the owner's video) and are part of the picture, not to be hidden.
+ */
+export const COVER_SURE_MIN = 0.85;
+
 function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string }[] {
   const r1 = (n: number) => Math.round(n * 10) / 10;
   const out: { cover: VideoCover; text: string }[] = [];
   for (const a of result.areas) {
+    if (a.sure !== undefined && a.sure < COVER_SURE_MIN) continue;
     const x = Math.min(99, r1(a.x));
     const y = Math.min(99, r1(a.y));
     const w = r1(Math.min(a.w, 100 - x));
@@ -1470,6 +1519,7 @@ function foundCovers(result: TextAreasResult): { cover: VideoCover; text: string
           h: r1(Math.max(0.5, Math.min(p.h, 100 - py))),
           ...(p.fromSec !== undefined ? { fromSec: p.fromSec } : {}),
           ...(p.toSec !== undefined ? { toSec: p.toSec } : {}),
+          ...(p.color ? { color: p.color.toLowerCase() } : {}),
         };
       })
       .filter((p) => p.fromSec === undefined || p.toSec === undefined || p.fromSec < p.toSec);

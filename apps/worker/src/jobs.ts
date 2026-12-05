@@ -1207,10 +1207,13 @@ export const HANDLERS: Record<WorkerJobKind, Handler> = {
             // How plain the picture around each line is (Sprint 105), for telling clean scenes.
             const pieces = a.pieces?.map((p) => {
               const around = surroundBusy(frames, size, count, p);
+              // The colour around this line while it shows (Sprint 111), for a band over it.
+              const tint = surroundColor(frames, size, count, p);
               return {
                 ...p,
                 ...textPieceSeconds(p.first, p.last, count, probe.durationSec),
                 ...(around !== null ? { busy: around } : {}),
+                ...(tint ? { color: tint } : {}),
               };
             });
             return {
@@ -1377,6 +1380,7 @@ export const VIDEO_FEATURES: WorkerFeature[] = [
   'media.cover_times',
   'media.cover_erase',
   'media.cover_pieces',
+  'media.cover_bands',
 ];
 /** The newer fields of an assembly job this worker knows (Sprint 62). */
 export const ASSEMBLE_FEATURES: WorkerFeature[] = [

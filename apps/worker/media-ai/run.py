@@ -414,7 +414,8 @@ def read_areas(frames, areas, reader, shots=None, letters_min=None, sure_min=Non
 
 def text_pieces(shots, area):
     """The text of an area frame by frame (Sprint 104): runs of frames where its letters stay in
-    one place, each with the box they take then, in percent of the frame, as tight as the area.
+    one place, each with the box they take then, in percent of the frame (reaching past the area
+    where the letters do, Sprint 111).
 
     A line of subtitles is replaced by the next every few seconds: the area holds the longest of
     them, a piece holds one. Frames without text in the area start a new piece.
@@ -434,11 +435,13 @@ def text_pieces(shots, area):
             cols = np.nonzero(mask.any(axis=0))[0]
             # The letters reach about 0.8 of a line's core further than the detector marks it.
             grow = min(0.8 * max(b - t for t, b in rows), 0.02 * max(h, w)) + 1
+            # Grown past the area's box (Sprint 111), which holds the detector's core of the
+            # letters only: a band kept inside it missed the top and bottom of big titles.
             box = (
-                max(x1, x1 + cols[0] - grow),
-                max(y1, y1 + rows[0][0] - grow),
-                min(x2, x1 + cols[-1] + 1 + grow),
-                min(y2, y1 + rows[-1][1] + grow),
+                max(0, x1 + cols[0] - grow),
+                max(0, y1 + rows[0][0] - grow),
+                min(w, x1 + cols[-1] + 1 + grow),
+                min(h, y1 + rows[-1][1] + grow),
             )
         if box is not None and run is not None and run["end"] == i - 1 and all(
             abs(a - b) <= same for a, b in zip(box, run["box"])
@@ -655,7 +658,12 @@ def selftest():
     pieces = line["pieces"]
     assert [(p["first"], p["last"]) for p in pieces] == [(0, 3), (4, 5)], f"pieces {pieces}"
     assert pieces[0]["w"] > 80 and 25 < pieces[1]["w"] < 40 and pieces[1]["x"] > 30, f"pieces {pieces}"
-    assert all(line["y"] <= p["y"] and p["y"] + p["h"] <= line["y"] + line["h"] + 0.2 for p in pieces), f"pieces {pieces}"
+    # Each piece holds the line's letters, and may reach past the area (Sprint 111) by less than a
+    # line's height.
+    assert all(
+        line["y"] - line["h"] < p["y"] <= line["y"] and line["y"] + line["h"] <= p["y"] + p["h"] < line["y"] + 2 * line["h"]
+        for p in pieces
+    ), f"pieces {pieces} line {line}"
     # The reader's stand-in reads "ab" surely in whatever it is shown (blank a a blank b), and knows
     # its letters from the model's own list, as the real one does.
     probs = np.full((1, 5, 4), 0.01, dtype=np.float32)
