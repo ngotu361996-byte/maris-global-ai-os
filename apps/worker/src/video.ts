@@ -1163,6 +1163,12 @@ export function reframeShown(
  * outline, shadow or underline reach a little further (measured on the owner's videos).
  */
 export const BAND_GROW = 0.35;
+/**
+ * The tallest band laid over lines of text, in percent of the frame's height (Sprint 111): two
+ * lines of a big title with their margins. Bands are not joined past it, and a taller one is left
+ * out: on the owner's third video one band hid most of the picture.
+ */
+export const BAND_MAX_H = 20;
 
 /** The band laid over one line of old text (Sprint 111): its box grown by `BAND_GROW`, inside the frame. */
 export function bandOfLine(p: CoverPiece, color: string): VideoCover {
@@ -1188,6 +1194,9 @@ export function bandOfLine(p: CoverPiece, color: string): VideoCover {
  * of the larger) for as long as either shows, rather than a patchwork of bands that jumps.
  */
 export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
+  // A band taller than lines of text get is not over a line (the search took part of the picture
+  // for text): it would hide the picture, so it is left out (Sprint 111, owner's video 3).
+  bands = bands.filter((b) => b.h <= BAND_MAX_H);
   const from = (b: VideoCover) => b.fromSec ?? 0;
   const to = (b: VideoCover) => b.toSec ?? Infinity;
   const near = (a: VideoCover, b: VideoCover) => {
@@ -1196,7 +1205,8 @@ export function mergeBands(bands: readonly VideoCover[]): VideoCover[] {
     return (
       Math.min(to(a), to(b)) > Math.max(from(a), from(b)) &&
       gap <= 0.5 * Math.min(a.h, b.h) &&
-      across > 0
+      across > 0 &&
+      Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y) <= BAND_MAX_H
     );
   };
   const out = bands.map((b) => ({ ...b }));

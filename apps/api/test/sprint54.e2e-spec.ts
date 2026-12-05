@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { admin, resetDatabase, startApp } from './helpers';
+import { VIDEO_COVERS_MAX } from '@maris/contracts';
 
 /**
  * Sprint 54 (Media AI): a video job hides areas of the source picture (old subtitles printed in the
@@ -81,7 +82,7 @@ describe('Sprint 54 (e2e): a video job covers areas of the source picture', () =
     await db.end();
   });
 
-  it('refuses an area outside the frame, an unknown way to cover, and more than four areas', async () => {
+  it('refuses an area outside the frame, an unknown way to cover, and too many areas', async () => {
     const bad = async (covers: unknown) => {
       const r = await http.post(V()).set(as()).send({ presets: ['story'], covers }).expect(400);
       expect(r.body.error.code).toBe('VALIDATION_FAILED');
@@ -92,7 +93,8 @@ describe('Sprint 54 (e2e): a video job covers areas of the source picture', () =
     await bad([{ ...band, mode: 'paint' }]);
     await bad([{ ...band, mode: 'color', color: 'red' }]);
     await bad([{ ...band, note: 'x' }]);
-    await bad([band, band, band, band, band]);
+    // Twelve at most since Sprint 111 (four before).
+    await bad(Array.from({ length: VIDEO_COVERS_MAX + 1 }, () => band));
     const [n] = await db`SELECT count(*)::int AS n FROM infra.worker_jobs`;
     expect(n!.n).toBe(0);
   });

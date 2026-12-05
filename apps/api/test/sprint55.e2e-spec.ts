@@ -151,7 +151,7 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
     });
   });
 
-  it('offers the areas found as areas to cover: inside the frame, blurred, four at most', async () => {
+  it('offers the areas found as areas to cover: inside the frame, blurred, twelve at most', async () => {
     await finish(finder.key, ids.job, {
       status: 'completed',
       result: {
@@ -174,6 +174,7 @@ describe('Sprint 55 (e2e): a worker finds printed text, and subtitles go on the 
       { x: 90, y: 95, w: 10, h: 5, mode: 'blur', color: '#000000' },
       { x: 1, y: 1, w: 10, h: 5, mode: 'blur', color: '#000000' },
       { x: 50, y: 1, w: 10, h: 5, mode: 'blur', color: '#000000' },
+      { x: 70, y: 1, w: 10, h: 5, mode: 'blur', color: '#000000' },
     ]);
     // What the search offers is accepted as it is by a video job.
     const job = (
