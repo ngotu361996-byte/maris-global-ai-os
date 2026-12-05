@@ -39,6 +39,17 @@ interface Prep {
   found?: string[];
 }
 const MOVING = ['queued', 'running'];
+/** What steps 2 to 5 keep in the browser between visits. */
+interface Saved {
+  goal: string;
+  targetSec: number;
+  language: SubtitleLanguage;
+  voice: (typeof LOCALIZATION_VOICES)[number];
+  style: string;
+  script: string[];
+  said: { res: StoryboardReadResponse; lines: string[] } | null;
+  board: StoryboardScenesResponse | null;
+}
 const LENGTHS = [15, 30, 45, 60] as const;
 const LEVEL_CLS = { clean: 'text-green-500', easy: 'text-accent', hard: 'text-danger' } as const;
 
@@ -175,6 +186,41 @@ export function StoryboardBox({
     void check(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the videos change
   }, [ids]);
+
+  // The work of steps 2 to 5 is kept in this browser for the same videos (Sprint 112): splitting
+  // the videos takes a while, and leaving or reloading the page must not lose the script, the
+  // voice already paid for, or the scenes picked.
+  const saveKey = ids ? `maris.storyboard.${[...ids.split(',')].sort().join(',')}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!saveKey) return;
+    try {
+      const raw = window.localStorage.getItem(saveKey);
+      const kept = raw ? (JSON.parse(raw) as Partial<Saved>) : null;
+      if (kept) {
+        if (typeof kept.goal === 'string') setGoal(kept.goal);
+        if (typeof kept.targetSec === 'number') setTargetSec(kept.targetSec);
+        if (kept.language) setLanguage(kept.language);
+        if (kept.voice) setVoice(kept.voice);
+        if (typeof kept.style === 'string') setStyle(kept.style);
+        if (Array.isArray(kept.script)) setScript(kept.script);
+        setSaid(kept.said ?? null);
+        setBoard(kept.board ?? null);
+      }
+    } catch {
+      // Nothing kept, or storage is off: start afresh.
+    }
+    setLoadedKey(saveKey);
+  }, [saveKey]);
+  useEffect(() => {
+    if (!saveKey || loadedKey !== saveKey) return;
+    const kept: Saved = { goal, targetSec, language, voice, style, script, said, board };
+    try {
+      window.localStorage.setItem(saveKey, JSON.stringify(kept));
+    } catch {
+      // Storage full or off: the work stays for this visit only.
+    }
+  }, [saveKey, loadedKey, goal, targetSec, language, voice, style, script, said, board]);
   useEffect(() => {
     if (!preparing && !moving) return;
     const timer = setInterval(async () => {

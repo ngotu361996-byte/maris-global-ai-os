@@ -295,6 +295,7 @@ và tính chỗ xóa chữ, logo trong từng cảnh, chọn cảnh, rồi mới
   worker: cụm lời, khung không cao hơn dải cần, không in cả câu một lần. Thử trên video phao câu của chủ dự án bằng bộ tìm chữ thật
   và trình dựng thật: khung chỉ một dòng, cỡ gần bằng phụ đề cũ
 - Không đổi run.py, Dockerfile hay migration: không cần chạy lại `media-ai setup`
+- Sau khi gộp, chủ dự án báo khu vực bước 2 đến 5 "bấm cái mất luôn": việc của bước 2 đến 5 (kịch bản, giọng đọc đã đọc, cảnh đã chọn) giờ được giữ trong trình duyệt theo bộ video đã tích, nên rời trang, tải lại trang hay chờ chia cảnh lâu không làm mất. Thử trên trình duyệt: viết, đọc, chia cảnh, tải lại trang, kịch bản và giọng đọc vẫn còn, chọn cảnh được
 
 ## Sprint 111 – Che chữ cũ bằng dải gọn theo từng dòng, lời mới in lên dải (Giai đoạn 15)
 
