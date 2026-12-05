@@ -171,6 +171,11 @@ dễ che, khó che và những chữ sẽ bị che. Bước **5**: bấm **AI ch
 nhiêu giây hình; đổi, thêm hay bỏ cảnh ở ô chọn. Câu nào thiếu hình thì thêm cảnh, rồi bấm **Điền vào khung dựng**. Sau đó chọn
 nhạc ở bước **7** và bấm **Dựng video**. Viết kịch bản, mô tả cảnh, đọc lời và chọn cảnh là các lần gọi AI có tính phí.
 
+**AI nghe và đọc video trước khi viết kịch bản** (Sprint 115): ở bước **2. Kịch bản lời đọc**, bấm **Cho AI xem trước N video**
+và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả cảnh, đọc chữ in trên video và nghe lời nói trong video (cần Worker
+có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
+video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
+
 **Lời cố định, logo riêng và chữ chưa chắc** (Sprint 114): ở bước **8. Che chữ cũ và phụ đề**, ô **Lời của từng đoạn nằm ở
 đâu** mặc định là **Cố định một chỗ phía dưới**: lời nằm yên trong khung tối, không nhảy theo chữ cũ. Ô **Logo của anh/chị** chọn
 một ảnh trong kho (PNG nền trong suốt là đẹp nhất); logo được đặt ở góc có logo cũ, chỉnh góc và độ rộng được. Nếu AI đọc thấy

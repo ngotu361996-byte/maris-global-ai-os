@@ -2145,16 +2145,33 @@ export interface StoryboardScriptResponse {
   lines: string[];
   /** Videos left out, and why. */
   skipped: { assetId: string; title: string; reason: string }[];
+  /**
+   * What the AI had of each video it wrote from (Sprint 115): the summary of its scenes, what is
+   * said in it (its speech turned into text), and the text printed on it.
+   */
+  looked: { assetId: string; described: boolean; heard: boolean; read: boolean }[];
   language: SubtitleLanguage;
   model: string;
 }
 
 export const STORYBOARD_SCRIPT_RULES =
-  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận mục tiêu, tên các video của cùng một sản phẩm và (nếu có) tóm tắt nội dung từng video. Hãy viết kịch bản lời đọc: văn nói tự nhiên như người dẫn bán hàng đang kể, các câu ngắn gọn, dễ đọc thành tiếng, nối với nhau bằng từ nối để nghe liền một mạch (không liệt kê rời rạc): câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh có thể thấy trong video, câu cuối kêu gọi mua hoặc xem thêm. Mỗi câu sẽ được ghép với những cảnh cho thấy đúng điều nó nói, nên mỗi câu chỉ nói về một điều nhìn thấy được. Không dùng biểu tượng cảm xúc, dấu #, ký hiệu hay chữ viết tắt khó đọc; số viết sao cho đọc lên rõ ràng. Viết đúng ngôn ngữ được yêu cầu, dịch ý từ tên video nếu tên viết bằng tiếng khác. Chỉ dựa trên tên video, tóm tắt và mục tiêu: không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": ["câu 1", "câu 2"]}, không thêm chữ nào khác.';
+  'Bạn là biên tập viên video bán hàng ngắn trên mạng xã hội. Bạn nhận mục tiêu, tên các video của cùng một sản phẩm và (nếu có) tóm tắt nội dung từng video. Hãy viết kịch bản lời đọc: văn nói tự nhiên như người dẫn bán hàng đang kể, các câu ngắn gọn, dễ đọc thành tiếng, nối với nhau bằng từ nối để nghe liền một mạch (không liệt kê rời rạc): câu đầu gây chú ý ngay, các câu giữa nêu điểm mạnh có thể thấy trong video, câu cuối kêu gọi mua hoặc xem thêm. Mỗi câu sẽ được ghép với những cảnh cho thấy đúng điều nó nói, nên mỗi câu chỉ nói về một điều nhìn thấy được. Không dùng biểu tượng cảm xúc, dấu #, ký hiệu hay chữ viết tắt khó đọc; số viết sao cho đọc lên rõ ràng. Viết đúng ngôn ngữ được yêu cầu, dịch ý từ tên video nếu tên viết bằng tiếng khác. Chỉ dựa trên tên video, tóm tắt, lời nói trong video, chữ in trên video và mục tiêu: lời nói và chữ trên video thường là tiếng khác, hãy hiểu rồi dịch ý, lấy từ đó thông số và điểm mạnh của sản phẩm; máy nghe và máy đọc có thể sai vài chữ, chỗ nào vô nghĩa thì bỏ qua. Không nêu giá tiền hay khuyến mãi của video gốc (tiền tệ và chương trình ở nơi khác); không bịa giá, khuyến mãi, thông số, tên thương hiệu hay công dụng không có ở đó. Trả lời bằng đúng một đối tượng JSON dạng {"lines": ["câu 1", "câu 2"]}, không thêm chữ nào khác.';
 
-/** The request for a script: the goal, the length, and each video with its summary if any. */
+/** Longest speech and printed text of one video given to the AI that writes a script (Sprint 115). */
+export const STORYBOARD_HEARD_MAX = 600;
+export const STORYBOARD_READ_MAX = 300;
+
+/**
+ * The request for a script: the goal, the length, and each video with what is known of it: the
+ * summary of its scenes, what is said in it and what is printed on it (Sprint 115).
+ */
 export function storyboardScriptPrompt(
-  videos: readonly { title: string; summary: string | null }[],
+  videos: readonly {
+    title: string;
+    summary: string | null;
+    heard?: { language: string | null; text: string } | null;
+    read?: string[];
+  }[],
   goal: string,
   targetSec: number,
   language: SubtitleLanguage,
@@ -2171,10 +2188,17 @@ export function storyboardScriptPrompt(
       : 'Mục tiêu của video: giới thiệu sản phẩm cho người xem mạng xã hội.',
     `Video dài khoảng ${targetSec} giây: khoảng ${lines} câu, tổng cộng khoảng ${chars} ký tự, mỗi câu không quá ${STORYBOARD.lineMax} ký tự.`,
     'Các video:',
-    ...videos.map(
-      (v, i) =>
-        `Video ${i + 1} “${v.title.slice(0, 200)}”${v.summary ? `: ${v.summary.slice(0, 400)}` : ''}`,
-    ),
+    ...videos.flatMap((v, i) => [
+      `Video ${i + 1} “${v.title.slice(0, 200)}”${v.summary ? `: ${v.summary.slice(0, 400)}` : ''}`,
+      ...(v.heard?.text
+        ? [
+            `  Lời nói trong video ${i + 1}${v.heard.language ? ` (tiếng ${v.heard.language})` : ''}: ${v.heard.text.slice(0, STORYBOARD_HEARD_MAX)}`,
+          ]
+        : []),
+      ...(v.read?.length
+        ? [`  Chữ in trên video ${i + 1}: ${v.read.join(' / ').slice(0, STORYBOARD_READ_MAX)}`]
+        : []),
+    ]),
   ].join('\n');
 }
 

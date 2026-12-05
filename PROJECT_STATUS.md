@@ -271,6 +271,15 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 115 – AI nghe và đọc video nguồn trước khi viết kịch bản (Giai đoạn 15)
+
+Khâu 1 của đề xuất "dùng toàn bộ AI" chủ hệ thống chọn ngày 2026-12-06:
+
+- `POST content/assemble/storyboard/script` đưa cho AI, với mỗi video, lời nói trong video (phụ đề `speech` mới nhất đã xong, tối đa `STORYBOARD_HEARD_MAX` 600 ký tự) và chữ in trên video (chữ lần tìm chữ mới nhất đọc chắc, mỗi chữ một lần, tối đa 300 ký tự), ngoài tóm tắt cảnh. Luật viết: hiểu rồi dịch ý, lấy thông số và điểm mạnh từ đó, bỏ chỗ máy nghe hay đọc sai, không nêu giá hay khuyến mãi của video gốc.
+- Kết quả có thêm `looked` (mỗi video: có mô tả cảnh, có lời nói, có chữ trên video hay không); khung dựng ghi "AI đã dựa vào…".
+- Bước 2 của khung dựng có nút **Cho AI xem trước N video**: chia cảnh, mô tả cảnh, tìm chữ và (khi có Worker nghe được) nghe lời nói. Không có Worker nghe lời thì AI vẫn xem hình và đọc chữ.
+- Khâu "chọn cảnh ít chữ cũ" đã có từ Sprint 112 (AI ưu tiên cảnh Sạch rồi Dễ che). Không có migration, không đổi Worker.
+
 ## Sprint 114 – Lời cố định một chỗ, logo riêng, hỏi chữ chưa chắc (Giai đoạn 15)
 
 Theo đề xuất chủ hệ thống chọn ngày 2026-12-06 sau khi xem video thử hai máy câu ("sửa đi"):
