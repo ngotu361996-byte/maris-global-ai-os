@@ -39,3 +39,4 @@ export * from './media-ai';
 export * from './subtitles';
 export * from './video-ai';
 export * from './creative';
+export * from './auto-video';

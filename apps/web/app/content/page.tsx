@@ -18,6 +18,7 @@ import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
 import { api, fileUrl, uploadTo } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { AssemblePanel } from './AssemblePanel';
+import { AutoVideo } from './AutoVideo';
 import { CreativeBrief } from './CreativeBrief';
 import type { ToolHint } from './tool-hint';
 import type { CreativeToolKey } from '@maris/contracts';
@@ -712,6 +713,18 @@ export default function ContentSourcePage() {
                   </button>
                 ))}
               </div>
+              {selected.kind === 'video' && selected.file && (
+                <div hidden={tool !== 'auto'}>
+                  <AutoVideo
+                    key={`auto-${selected.id}`}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                  />
+                </div>
+              )}
               {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
                 <div hidden={tool !== 'sub'}>
                   <SubtitlePanel
@@ -987,8 +1000,9 @@ export default function ContentSourcePage() {
 }
 
 /** The tools of a file, each opened on its own (Sprint 118). */
-type ToolKey = 'sub' | 'video' | 'resize' | 'plan' | 'aiedit' | 'aivideo' | 'info';
+type ToolKey = 'auto' | 'sub' | 'video' | 'resize' | 'plan' | 'aiedit' | 'aivideo' | 'info';
 const TOOL_LABEL: Record<ToolKey, string> = {
+  auto: 'Làm video tự động',
   sub: 'Phụ đề',
   video: 'Xử lý video',
   resize: 'Xử lý ảnh',
@@ -999,6 +1013,7 @@ const TOOL_LABEL: Record<ToolKey, string> = {
 };
 /** The steps of the AI Director's plan each tool does. */
 const TOOL_HINTS: Record<ToolKey, readonly CreativeToolKey[]> = {
+  auto: [],
   sub: ['vid.subtitle'],
   video: VIDEO_HINT_TOOLS,
   resize: ['img.resize_platform'],
@@ -1009,7 +1024,7 @@ const TOOL_HINTS: Record<ToolKey, readonly CreativeToolKey[]> = {
 };
 function toolsFor(a: AssetResponse): ToolKey[] {
   if (!a.file) return ['info'];
-  if (a.kind === 'video') return ['sub', 'video', 'info'];
+  if (a.kind === 'video') return ['auto', 'sub', 'video', 'info'];
   if (a.kind === 'audio') return ['sub', 'info'];
   if (a.kind === 'image') return ['resize', 'plan', 'aiedit', 'aivideo', 'info'];
   return ['info'];
