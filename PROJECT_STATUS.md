@@ -1,6 +1,6 @@
 # Trạng thái dự án
 
-Cập nhật: 2026-12-05 · Giai đoạn hiện tại: **15 – Media AI (Sprint 111, che chữ cũ bằng dải gọn theo từng dòng)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
+Cập nhật: 2026-12-06 · Giai đoạn hiện tại: **15 – Media AI (Sprint 119, làm video tự động bằng một nút)**; bản 1.0.0 chờ nghiệm thu DEMO và phê duyệt
 
 | Giai đoạn | Trạng thái |
 | --- | --- |
@@ -270,6 +270,26 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Web: khung "AI sửa ảnh hoặc dịch chữ trong ảnh" có ô Việc cần làm; chọn "Dịch chữ trong ảnh sang ngôn ngữ khác" thì hiện ô Dịch sang và ô Giữ nguyên các chữ
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
+
+## Sprint 119 – Làm video tự động bằng một nút (Giai đoạn 15)
+
+Chủ hệ thống chọn "một nút làm video tự động" (2026-12-06): các bước của khung dựng video (Sprint 112–116) chạy liền một mạch.
+
+- **Kho nội dung gốc**, bấm vào một video, nút **Làm video tự động** (đứng đầu hàng nút công cụ): tích thêm video cùng sản phẩm
+  (video cùng thư mục, hoặc mọi video), mục tiêu (không bắt buộc), độ dài, ngôn ngữ, giọng đọc (mặc định giọng nữ ElevenLabs
+  `eleven-nu`), nhạc nền, logo. Lựa chọn giọng, nhạc, logo được nhớ trong trình duyệt.
+- Sáu bước, hiện từng bước trên trang: AI xem video (chia cảnh, mô tả cảnh, tìm chữ cũ, nghe lời nói nếu có Worker nghe được;
+  việc nào chưa có hoặc hỏng thì gửi lại một lần), viết kịch bản, đọc lời, chọn cảnh, dựng video, AI tự kiểm tra video dựng
+  (bảng 12 khung hình như nút kiểm tra ở Kho thành phẩm). Video tìm chữ cũ không được thì giữ chữ cũ và báo trên trang.
+- Thân việc dựng do `autoVideoAssembly` (contracts, `auto-video.ts`) làm: cảnh cắt theo thời gian đọc từng câu (`storyboardCuts`),
+  lời in một chỗ cố định, mọi vùng chữ cũ tìm được đều xóa và vá nền (`erase`), giọng từ đầu video, tiếng gốc 20%, nhạc 20%,
+  logo cũ bị xóa và logo của chủ hệ thống đặt vào đúng góc đó (`logoCorner`); ảnh trong kho có chữ "logo" ở tên hay tag được chọn sẵn làm logo. Câu AI không chọn cảnh được nhận cảnh sạch chữ, dài nhất chưa dùng (`autoVideoLines`);
+  quá số đoạn cho phép thì câu nhiều cảnh nhất bỏ cảnh ngắn nhất.
+- Trang phải mở tới khi xong. Kịch bản, lời đọc, cảnh đã chọn và việc dựng đang chạy được giữ trong trình duyệt theo bộ video và
+  lựa chọn: bấm lại sau khi dừng, lỗi hay tải lại trang thì các bước đã xong không làm lại (không trả tiền đọc lời hai lần). Làm
+  xong thì lần bấm sau làm một video mới.
+- Không thêm đường dẫn API, không migration, không đổi Worker. Test: `sprint119.e2e-spec.ts` (3 test hàm, 1 test chạy đủ các
+  bước qua API với Worker giả). Thử trên trình duyệt với Worker giả và AI giả: chạy trọn 6 bước, video ra ở Kho thành phẩm.
 
 ## Sprint 118 – Gọn giao diện hai kho (Giai đoạn 15)
 

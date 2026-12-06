@@ -176,6 +176,8 @@ và để trang mở tới khi ghi "Đã xem xong". AI chia cảnh, mô tả c�
 có Media AI phần nghe lời; không có thì AI chỉ xem hình và đọc chữ). Rồi bấm **AI viết kịch bản**: AI dịch ý lời nói và chữ trên
 video sang lời đọc, lấy thông số từ đó, không lấy giá của video gốc. Dưới kịch bản ghi AI đã dựa vào những gì.
 
+**Làm video tự động** (Sprint 119): ở **Kho nội dung gốc**, bấm vào một video rồi bấm **Làm video tự động**. Tích thêm các video khác của cùng sản phẩm nếu có, gõ mục tiêu (không bắt buộc), chọn độ dài, giọng đọc, nhạc nền và logo, rồi bấm nút vàng **Làm video tự động**. MARIS tự làm sáu bước: xem video, viết lời, đọc lời, chọn cảnh sạch chữ, dựng video (xóa chữ cũ, in lời mới, thêm giọng và nhạc) và tự kiểm tra. Giữ trang mở tới khi xong; video ra ở **Kho thành phẩm**, trạng thái Nháp. Cần Worker đang chạy (`pnpm worker run`). Nếu bị dừng hay lỗi, bấm lại nút: các bước đã xong không làm lại.
+
 **Giao diện gọn** (Sprint 118): ở **Kho nội dung gốc**, bấm **+ Thêm nội dung gốc** để tải tệp. Bấm vào một tệp, dưới khung xem
 trước có hàng nút công cụ (với video: **Phụ đề**, **Xử lý video**, **Thông tin, quyền sử dụng**); bấm nút nào thì công cụ đó mở ra.
 Ở **Kho thành phẩm**, video hay ảnh của phiên bản hiện tại hiện ngay khi mở; phiên bản cũ xem bằng **Xem N phiên bản cũ**.
