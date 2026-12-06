@@ -41,7 +41,7 @@ import { clock, ScenePicker } from './ScenePicker';
 import { MediaJobList } from './MediaJobList';
 
 /** The steps of the Creative Director's plan that are done in this frame. */
-const VIDEO_HINT_TOOLS = [
+export const VIDEO_HINT_TOOLS = [
   'vid.cover_text',
   'vid.reframe',
   'vid.stabilize_color',

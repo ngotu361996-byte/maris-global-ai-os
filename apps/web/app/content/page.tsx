@@ -20,12 +20,13 @@ import { useMe } from '@/lib/useMe';
 import { AssemblePanel } from './AssemblePanel';
 import { CreativeBrief } from './CreativeBrief';
 import type { ToolHint } from './tool-hint';
+import type { CreativeToolKey } from '@maris/contracts';
 import { AiImageEdit } from './AiImageEdit';
 import { AiVideo } from './AiVideo';
 import { EditPlanner } from './EditPlanner';
 import { ImageProcessor } from './ImageProcessor';
 import { SubtitlePanel } from './SubtitlePanel';
-import { VideoProcessor } from './VideoProcessor';
+import { VIDEO_HINT_TOOLS, VideoProcessor } from './VideoProcessor';
 
 const RIGHTS_CLS: Record<RightsStatus, string> = {
   owned: 'border-green-600 text-green-500',
@@ -96,6 +97,20 @@ export default function ContentSourcePage() {
   /** Videos just uploaded, for the frame that makes videos to start from (Sprint 107). */
   const [fresh, setFresh] = useState<{ ids: string[]; at: number } | null>(null);
   const [mode, setMode] = useState<'upload' | 'text' | 'product'>('upload');
+  // The page shows only what is used most (Sprint 118, the owner: "gọn giao diện"): adding is a
+  // button until asked for, and each tool of the chosen file opens on its own.
+  const [adding, setAdding] = useState(false);
+  const [tool, setTool] = useState<ToolKey | null>(null);
+  const [briefOpen, setBriefOpen] = useState(false);
+  useEffect(() => setTool(null), [selected?.id]);
+  // A step of the AI Director's plan opens the tool it names.
+  useEffect(() => {
+    if (!hint) return;
+    const found = (Object.keys(TOOL_HINTS) as ToolKey[]).find((k) =>
+      TOOL_HINTS[k].includes(hint.tool),
+    );
+    if (found) setTool(found);
+  }, [hint]);
   const [specs, setSpecs] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -341,169 +356,198 @@ export default function ContentSourcePage() {
         </aside>
 
         <div>
-          <Panel title="Thêm nội dung gốc">
-            <div className="mb-3 flex flex-wrap gap-2">
-              {(
-                [
-                  ['upload', 'Tải tệp lên'],
-                  ['text', 'Văn bản, tham khảo'],
-                  ['product', 'Thông tin sản phẩm'],
-                ] as const
-              ).map(([m, label]) => (
-                <button
-                  key={m}
-                  onClick={() => setMode(m)}
-                  className={`${btnGhostCls} ${mode === m ? 'border-accent text-accent' : ''}`}
-                >
-                  {label}
-                </button>
-              ))}
-              {folder && (
-                <span className="self-center text-xs text-muted">
-                  Vào thư mục: {folderName(folder)}
-                </span>
-              )}
+          {!adding && assets.length > 0 ? (
+            <div className="mb-6">
+              <button className={btnCls} onClick={() => setAdding(true)}>
+                + Thêm nội dung gốc
+              </button>
+              <span className="ml-3 text-sm text-muted">
+                {busy || 'Tải video, ảnh, âm thanh, hoặc thêm văn bản, thông tin sản phẩm.'}
+              </span>
             </div>
-            {mode === 'upload' ? (
-              <form onSubmit={upload} className="grid gap-3" autoComplete="off">
-                <input
-                  name="files"
-                  type="file"
-                  multiple
-                  required
-                  accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json"
-                  className="text-sm"
-                />
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="text-sm">
-                    Quyền sử dụng
-                    <select name="rightsStatus" defaultValue="owned" className={`${inputCls} mt-1`}>
-                      {RIGHTS_STATUSES.map((r) => (
-                        <option key={r} value={r}>
-                          {RIGHTS_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-sm">
-                    Chủ sở hữu (không bắt buộc)
-                    <input name="rightsHolder" maxLength={200} className={`${inputCls} mt-1`} />
-                  </label>
-                  <label className="text-sm">
-                    Tag, cách nhau dấu phẩy
-                    <input
-                      name="tags"
-                      maxLength={500}
-                      placeholder="áo thun, hè 2026"
-                      className={`${inputCls} mt-1`}
-                    />
-                  </label>
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input name="split" type="checkbox" defaultChecked />
-                  Chia cảnh các video ngay khi tải xong, rồi tích sẵn chúng ở phần “Dựng video”
-                </label>
-                <p className="text-xs text-muted">
-                  {folder
-                    ? `Các tệp vào thư mục “${folderName(folder)}”. Chọn được nhiều tệp một lần.`
-                    : 'Muốn gom các video của một sản phẩm vào một chỗ: bấm “+ Thêm” ở cột Thư mục bên trái, chọn thư mục đó rồi mới tải lên. Chọn được nhiều tệp một lần.'}
-                </p>
-                <div className="flex items-center gap-3">
-                  <button disabled={!!busy} className={btnCls}>
-                    {busy ? 'Đang tải…' : 'Tải lên'}
+          ) : (
+            <Panel title="Thêm nội dung gốc">
+              {assets.length > 0 && (
+                <button className={`${btnGhostCls} mb-3`} onClick={() => setAdding(false)}>
+                  Thu gọn
+                </button>
+              )}
+              <div className="mb-3 flex flex-wrap gap-2">
+                {(
+                  [
+                    ['upload', 'Tải tệp lên'],
+                    ['text', 'Văn bản, tham khảo'],
+                    ['product', 'Thông tin sản phẩm'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    onClick={() => setMode(m)}
+                    className={`${btnGhostCls} ${mode === m ? 'border-accent text-accent' : ''}`}
+                  >
+                    {label}
                   </button>
-                  {busy && <span className="text-xs text-muted">{busy}</span>}
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={createText} className="grid gap-3" autoComplete="off">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="text-sm sm:col-span-2">
-                    {mode === 'product' ? 'Tên sản phẩm' : 'Tiêu đề'}
-                    <input name="title" required maxLength={200} className={`${inputCls} mt-1`} />
-                  </label>
-                  {mode === 'text' ? (
+                ))}
+                {folder && (
+                  <span className="self-center text-xs text-muted">
+                    Vào thư mục: {folderName(folder)}
+                  </span>
+                )}
+              </div>
+              {mode === 'upload' ? (
+                <form onSubmit={upload} className="grid gap-3" autoComplete="off">
+                  <input
+                    name="files"
+                    type="file"
+                    multiple
+                    required
+                    accept=".mp4,.mov,.webm,.png,.jpg,.jpeg,.gif,.webp,.mp3,.m4a,.wav,.ogg,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json"
+                    className="text-sm"
+                  />
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <label className="text-sm">
-                      Loại
-                      <select name="textKind" defaultValue="text" className={`${inputCls} mt-1`}>
-                        <option value="text">{ASSET_KIND_LABEL.text}</option>
-                        <option value="reference">{ASSET_KIND_LABEL.reference}</option>
+                      Quyền sử dụng
+                      <select
+                        name="rightsStatus"
+                        defaultValue="owned"
+                        className={`${inputCls} mt-1`}
+                      >
+                        {RIGHTS_STATUSES.map((r) => (
+                          <option key={r} value={r}>
+                            {RIGHTS_LABEL[r]}
+                          </option>
+                        ))}
                       </select>
                     </label>
-                  ) : (
                     <label className="text-sm">
-                      Mã SKU
-                      <input name="sku" maxLength={100} className={`${inputCls} mt-1`} />
+                      Chủ sở hữu (không bắt buộc)
+                      <input name="rightsHolder" maxLength={200} className={`${inputCls} mt-1`} />
                     </label>
-                  )}
-                </div>
-                {mode === 'product' ? (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="text-sm">
-                        Giá (VND)
-                        <input name="price" type="number" min={0} className={`${inputCls} mt-1`} />
-                      </label>
-                      <label className="text-sm">
-                        Trang sản phẩm
-                        <input
-                          name="url"
-                          type="url"
-                          maxLength={1000}
-                          placeholder="https://"
-                          className={`${inputCls} mt-1`}
-                        />
-                      </label>
-                    </div>
                     <label className="text-sm">
-                      Thông số đã xác minh, mỗi dòng một mục dạng “Tên: giá trị”
-                      <textarea
-                        value={specs}
-                        onChange={(e) => setSpecs(e.target.value)}
-                        rows={4}
-                        placeholder={'Chất liệu: Cotton 100%\nSize: S, M, L, XL'}
+                      Tag, cách nhau dấu phẩy
+                      <input
+                        name="tags"
+                        maxLength={500}
+                        placeholder="áo thun, hè 2026"
                         className={`${inputCls} mt-1`}
                       />
                     </label>
-                  </>
-                ) : (
-                  <label className="text-sm">
-                    Nội dung
-                    <textarea
-                      name="body"
-                      required
-                      rows={5}
-                      maxLength={200000}
-                      className={`${inputCls} mt-1`}
-                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input name="split" type="checkbox" defaultChecked />
+                    Chia cảnh các video ngay khi tải xong, rồi tích sẵn chúng ở phần “Dựng video”
                   </label>
-                )}
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="text-sm">
-                    Quyền sử dụng
-                    <select name="rightsStatus" defaultValue="owned" className={`${inputCls} mt-1`}>
-                      {RIGHTS_STATUSES.map((r) => (
-                        <option key={r} value={r}>
-                          {RIGHTS_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-sm">
-                    Nguồn (đường dẫn hoặc ghi chú)
-                    <input name="sourceRef" maxLength={1000} className={`${inputCls} mt-1`} />
-                  </label>
-                  <label className="text-sm">
-                    Tag
-                    <input name="tags" maxLength={500} className={`${inputCls} mt-1`} />
-                  </label>
-                </div>
-                <div>
-                  <button className={btnCls}>Thêm vào kho</button>
-                </div>
-              </form>
-            )}
-          </Panel>
+                  <p className="text-xs text-muted">
+                    {folder
+                      ? `Các tệp vào thư mục “${folderName(folder)}”. Chọn được nhiều tệp một lần.`
+                      : 'Muốn gom các video của một sản phẩm vào một chỗ: bấm “+ Thêm” ở cột Thư mục bên trái, chọn thư mục đó rồi mới tải lên. Chọn được nhiều tệp một lần.'}
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <button disabled={!!busy} className={btnCls}>
+                      {busy ? 'Đang tải…' : 'Tải lên'}
+                    </button>
+                    {busy && <span className="text-xs text-muted">{busy}</span>}
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={createText} className="grid gap-3" autoComplete="off">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-sm sm:col-span-2">
+                      {mode === 'product' ? 'Tên sản phẩm' : 'Tiêu đề'}
+                      <input name="title" required maxLength={200} className={`${inputCls} mt-1`} />
+                    </label>
+                    {mode === 'text' ? (
+                      <label className="text-sm">
+                        Loại
+                        <select name="textKind" defaultValue="text" className={`${inputCls} mt-1`}>
+                          <option value="text">{ASSET_KIND_LABEL.text}</option>
+                          <option value="reference">{ASSET_KIND_LABEL.reference}</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <label className="text-sm">
+                        Mã SKU
+                        <input name="sku" maxLength={100} className={`${inputCls} mt-1`} />
+                      </label>
+                    )}
+                  </div>
+                  {mode === 'product' ? (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-sm">
+                          Giá (VND)
+                          <input
+                            name="price"
+                            type="number"
+                            min={0}
+                            className={`${inputCls} mt-1`}
+                          />
+                        </label>
+                        <label className="text-sm">
+                          Trang sản phẩm
+                          <input
+                            name="url"
+                            type="url"
+                            maxLength={1000}
+                            placeholder="https://"
+                            className={`${inputCls} mt-1`}
+                          />
+                        </label>
+                      </div>
+                      <label className="text-sm">
+                        Thông số đã xác minh, mỗi dòng một mục dạng “Tên: giá trị”
+                        <textarea
+                          value={specs}
+                          onChange={(e) => setSpecs(e.target.value)}
+                          rows={4}
+                          placeholder={'Chất liệu: Cotton 100%\nSize: S, M, L, XL'}
+                          className={`${inputCls} mt-1`}
+                        />
+                      </label>
+                    </>
+                  ) : (
+                    <label className="text-sm">
+                      Nội dung
+                      <textarea
+                        name="body"
+                        required
+                        rows={5}
+                        maxLength={200000}
+                        className={`${inputCls} mt-1`}
+                      />
+                    </label>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-sm">
+                      Quyền sử dụng
+                      <select
+                        name="rightsStatus"
+                        defaultValue="owned"
+                        className={`${inputCls} mt-1`}
+                      >
+                        {RIGHTS_STATUSES.map((r) => (
+                          <option key={r} value={r}>
+                            {RIGHTS_LABEL[r]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm">
+                      Nguồn (đường dẫn hoặc ghi chú)
+                      <input name="sourceRef" maxLength={1000} className={`${inputCls} mt-1`} />
+                    </label>
+                    <label className="text-sm">
+                      Tag
+                      <input name="tags" maxLength={500} className={`${inputCls} mt-1`} />
+                    </label>
+                  </div>
+                  <div>
+                    <button className={btnCls}>Thêm vào kho</button>
+                  </div>
+                </form>
+              )}
+            </Panel>
+          )}
 
           <Panel title={`Nội dung (${assets.length})`}>
             <div className="mb-3 grid gap-2 sm:grid-cols-4">
@@ -651,253 +695,322 @@ export default function ContentSourcePage() {
                   </button>
                 )}
               </div>
-              <dl className="mb-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                {[
-                  ['Loại', ASSET_KIND_LABEL[selected.kind]],
-                  [
-                    'Nguồn',
-                    `${ASSET_SOURCE_LABEL[selected.source]}${selected.sourceRef ? `: ${selected.sourceRef}` : ''}`,
-                  ],
-                  [
-                    'Thêm bởi',
-                    `${selected.createdByName}, ${new Date(selected.createdAt).toLocaleString('vi-VN')}`,
-                  ],
-                  [
-                    'Xác minh',
-                    selected.verifiedAt
-                      ? `${selected.verifiedByName}, ${new Date(selected.verifiedAt).toLocaleString('vi-VN')}`
-                      : null,
-                  ],
-                  ['SHA-256', selected.file?.sha256.slice(0, 16)],
-                ]
-                  .filter(([, v]) => v)
-                  .map(([k, v]) => (
-                    <div key={k} className="flex gap-2">
-                      <dt className="text-muted">{k}:</dt>
-                      <dd className="break-all">{v}</dd>
-                    </div>
-                  ))}
-              </dl>
-              {selected.product && (
-                <div className="mb-3 rounded-md border border-line bg-bg p-3 text-sm">
-                  <div className="font-medium">{selected.product.name}</div>
-                  <div className="text-xs text-muted">
-                    {[
-                      selected.product.sku,
-                      selected.product.price !== undefined
-                        ? `${selected.product.price.toLocaleString('vi-VN')} ${selected.product.currency ?? ''}`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </div>
-                  <ul className="mt-2 list-disc pl-5">
-                    {selected.product.specs.map((s, i) => (
-                      <li key={i}>
-                        {s.key}: {s.value}
-                      </li>
-                    ))}
-                  </ul>
+              <div
+                className="mb-3 flex flex-wrap items-center gap-2"
+                role="group"
+                aria-label="Công cụ cho nội dung này"
+              >
+                {toolsFor(selected).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={tool === k}
+                    onClick={() => setTool(tool === k ? null : k)}
+                    className={`${btnGhostCls} ${tool === k ? 'border-accent text-accent' : ''}`}
+                  >
+                    {TOOL_LABEL[k]}
+                  </button>
+                ))}
+              </div>
+              {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
+                <div hidden={tool !== 'sub'}>
+                  <SubtitlePanel
+                    hint={hint}
+                    key={`sub-${selected.id}`}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
+                </div>
+              )}
+              {selected.kind === 'video' && selected.file && (
+                <div hidden={tool !== 'video'}>
+                  <VideoProcessor
+                    hint={hint}
+                    key={selected.id}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
                 </div>
               )}
               {selected.kind === 'image' && selected.file && (
-                <ImageProcessor
-                  hint={hint}
-                  key={selected.id}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
+                <div hidden={tool !== 'resize'}>
+                  <ImageProcessor
+                    hint={hint}
+                    key={selected.id}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
+                </div>
               )}
               {selected.kind === 'image' && selected.file && (
-                <EditPlanner
-                  hint={hint}
-                  key={`ai-${selected.id}`}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
+                <div hidden={tool !== 'plan'}>
+                  <EditPlanner
+                    hint={hint}
+                    key={`ai-${selected.id}`}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
+                </div>
               )}
               {selected.kind === 'image' && selected.file && (
-                <AiImageEdit
-                  hint={hint}
-                  key={`ai-edit-${selected.id}`}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
+                <div hidden={tool !== 'aiedit'}>
+                  <AiImageEdit
+                    hint={hint}
+                    key={`ai-edit-${selected.id}`}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
+                </div>
               )}
               {selected.kind === 'image' && selected.file && (
-                <AiVideo
-                  hint={hint}
-                  key={`ai-video-${selected.id}`}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
-              )}
-              {(selected.kind === 'video' || selected.kind === 'audio') && selected.file && (
-                <SubtitlePanel
-                  hint={hint}
-                  key={`sub-${selected.id}`}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
-              )}
-              {selected.kind === 'video' && selected.file && (
-                <VideoProcessor
-                  hint={hint}
-                  key={selected.id}
-                  asset={selected}
-                  onDone={(m) => {
-                    setError(null);
-                    setOk(m);
-                  }}
-                  onError={fail}
-                />
+                <div hidden={tool !== 'aivideo'}>
+                  <AiVideo
+                    hint={hint}
+                    key={`ai-video-${selected.id}`}
+                    asset={selected}
+                    onDone={(m) => {
+                      setError(null);
+                      setOk(m);
+                    }}
+                    onError={fail}
+                  />
+                </div>
               )}
               {selected.body && (
                 <pre className="mb-3 max-h-60 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-bg p-2 text-sm">
                   {selected.body}
                 </pre>
               )}
-              <form
-                key={selected.id + selected.updatedAt}
-                onSubmit={save}
-                className="grid gap-3"
-                autoComplete="off"
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-sm">
-                    Tiêu đề
-                    <input
-                      name="title"
-                      defaultValue={selected.title}
-                      required
-                      maxLength={200}
-                      className={`${inputCls} mt-1`}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Thư mục
-                    <select
-                      name="folderId"
-                      defaultValue={selected.folderId ?? ''}
-                      className={`${inputCls} mt-1`}
-                    >
-                      <option value="">Không có</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
+              <div hidden={tool !== 'info'}>
+                <dl className="mb-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+                  {[
+                    ['Loại', ASSET_KIND_LABEL[selected.kind]],
+                    [
+                      'Nguồn',
+                      `${ASSET_SOURCE_LABEL[selected.source]}${selected.sourceRef ? `: ${selected.sourceRef}` : ''}`,
+                    ],
+                    [
+                      'Thêm bởi',
+                      `${selected.createdByName}, ${new Date(selected.createdAt).toLocaleString('vi-VN')}`,
+                    ],
+                    [
+                      'Xác minh',
+                      selected.verifiedAt
+                        ? `${selected.verifiedByName}, ${new Date(selected.verifiedAt).toLocaleString('vi-VN')}`
+                        : null,
+                    ],
+                    ['SHA-256', selected.file?.sha256.slice(0, 16)],
+                  ]
+                    .filter(([, v]) => v)
+                    .map(([k, v]) => (
+                      <div key={k} className="flex gap-2">
+                        <dt className="text-muted">{k}:</dt>
+                        <dd className="break-all">{v}</dd>
+                      </div>
+                    ))}
+                </dl>
+                {selected.product && (
+                  <div className="mb-3 rounded-md border border-line bg-bg p-3 text-sm">
+                    <div className="font-medium">{selected.product.name}</div>
+                    <div className="text-xs text-muted">
+                      {[
+                        selected.product.sku,
+                        selected.product.price !== undefined
+                          ? `${selected.product.price.toLocaleString('vi-VN')} ${selected.product.currency ?? ''}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    <ul className="mt-2 list-disc pl-5">
+                      {selected.product.specs.map((s, i) => (
+                        <li key={i}>
+                          {s.key}: {s.value}
+                        </li>
                       ))}
-                    </select>
-                  </label>
-                </div>
-                <label className="text-sm">
-                  Mô tả
-                  <textarea
-                    name="description"
-                    defaultValue={selected.description ?? ''}
-                    rows={2}
-                    maxLength={5000}
-                    className={`${inputCls} mt-1`}
-                  />
-                </label>
-                <label className="text-sm">
-                  Tag
-                  <input
-                    name="tags"
-                    defaultValue={selected.tags.join(', ')}
-                    className={`${inputCls} mt-1`}
-                  />
-                </label>
-                <div className="grid gap-3 sm:grid-cols-3">
+                    </ul>
+                  </div>
+                )}
+                <form
+                  key={selected.id + selected.updatedAt}
+                  onSubmit={save}
+                  className="grid gap-3"
+                  autoComplete="off"
+                >
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm">
+                      Tiêu đề
+                      <input
+                        name="title"
+                        defaultValue={selected.title}
+                        required
+                        maxLength={200}
+                        className={`${inputCls} mt-1`}
+                      />
+                    </label>
+                    <label className="text-sm">
+                      Thư mục
+                      <select
+                        name="folderId"
+                        defaultValue={selected.folderId ?? ''}
+                        className={`${inputCls} mt-1`}
+                      >
+                        <option value="">Không có</option>
+                        {folders.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <label className="text-sm">
-                    Quyền sử dụng
-                    <select
-                      name="rightsStatus"
-                      defaultValue={selected.rightsStatus}
-                      className={`${inputCls} mt-1`}
-                    >
-                      {RIGHTS_STATUSES.map((r) => (
-                        <option key={r} value={r}>
-                          {RIGHTS_LABEL[r]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-sm">
-                    Chủ sở hữu
-                    <input
-                      name="rightsHolder"
-                      defaultValue={selected.rightsHolder ?? ''}
-                      maxLength={200}
-                      className={`${inputCls} mt-1`}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Hết hạn quyền
-                    <input
-                      name="rightsExpiresAt"
-                      type="date"
-                      defaultValue={
-                        selected.rightsExpiresAt ? selected.rightsExpiresAt.slice(0, 10) : ''
-                      }
+                    Mô tả
+                    <textarea
+                      name="description"
+                      defaultValue={selected.description ?? ''}
+                      rows={2}
+                      maxLength={5000}
                       className={`${inputCls} mt-1`}
                     />
                   </label>
-                </div>
-                <label className="text-sm">
-                  Ghi chú về quyền (giấy phép, thỏa thuận…)
-                  <textarea
-                    name="rightsNote"
-                    defaultValue={selected.rightsNote ?? ''}
-                    rows={2}
-                    maxLength={2000}
-                    className={`${inputCls} mt-1`}
-                  />
-                </label>
-                <div>
-                  <button className={btnCls}>Lưu thay đổi</button>
-                </div>
-              </form>
+                  <label className="text-sm">
+                    Tag
+                    <input
+                      name="tags"
+                      defaultValue={selected.tags.join(', ')}
+                      className={`${inputCls} mt-1`}
+                    />
+                  </label>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="text-sm">
+                      Quyền sử dụng
+                      <select
+                        name="rightsStatus"
+                        defaultValue={selected.rightsStatus}
+                        className={`${inputCls} mt-1`}
+                      >
+                        {RIGHTS_STATUSES.map((r) => (
+                          <option key={r} value={r}>
+                            {RIGHTS_LABEL[r]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm">
+                      Chủ sở hữu
+                      <input
+                        name="rightsHolder"
+                        defaultValue={selected.rightsHolder ?? ''}
+                        maxLength={200}
+                        className={`${inputCls} mt-1`}
+                      />
+                    </label>
+                    <label className="text-sm">
+                      Hết hạn quyền
+                      <input
+                        name="rightsExpiresAt"
+                        type="date"
+                        defaultValue={
+                          selected.rightsExpiresAt ? selected.rightsExpiresAt.slice(0, 10) : ''
+                        }
+                        className={`${inputCls} mt-1`}
+                      />
+                    </label>
+                  </div>
+                  <label className="text-sm">
+                    Ghi chú về quyền (giấy phép, thỏa thuận…)
+                    <textarea
+                      name="rightsNote"
+                      defaultValue={selected.rightsNote ?? ''}
+                      rows={2}
+                      maxLength={2000}
+                      className={`${inputCls} mt-1`}
+                    />
+                  </label>
+                  <div>
+                    <button className={btnCls}>Lưu thay đổi</button>
+                  </div>
+                </form>
+              </div>
             </Panel>
           )}
 
-          <CreativeBrief
-            folderId={folder}
-            onOpen={(a, step) => {
-              setSelected(a);
-              // The frame of the tool fills in what it can and comes into view by itself.
-              setHint({
-                tool: step.tool,
-                label: step.label,
-                note: step.note,
-                seconds: step.seconds,
-                at: Date.now(),
-              });
-            }}
-            onError={fail}
-          />
+          {!briefOpen && (
+            <div className="mb-6">
+              <button className={btnGhostCls} onClick={() => setBriefOpen(true)}>
+                AI Đạo diễn sáng tạo: lập kế hoạch từ một yêu cầu
+              </button>
+            </div>
+          )}
+          <div hidden={!briefOpen}>
+            <CreativeBrief
+              folderId={folder}
+              onOpen={(a, step) => {
+                setSelected(a);
+                // The frame of the tool fills in what it can and comes into view by itself.
+                setHint({
+                  tool: step.tool,
+                  label: step.label,
+                  note: step.note,
+                  seconds: step.seconds,
+                  at: Date.now(),
+                });
+              }}
+              onError={fail}
+            />
+          </div>
         </div>
       </div>
     </Shell>
   );
+}
+
+/** The tools of a file, each opened on its own (Sprint 118). */
+type ToolKey = 'sub' | 'video' | 'resize' | 'plan' | 'aiedit' | 'aivideo' | 'info';
+const TOOL_LABEL: Record<ToolKey, string> = {
+  sub: 'Phụ đề',
+  video: 'Xử lý video',
+  resize: 'Xử lý ảnh',
+  plan: 'Sửa ảnh bằng AI',
+  aiedit: 'AI sửa ảnh (trả tiền theo lần)',
+  aivideo: 'AI làm video từ ảnh này (Kling)',
+  info: 'Thông tin, quyền sử dụng',
+};
+/** The steps of the AI Director's plan each tool does. */
+const TOOL_HINTS: Record<ToolKey, readonly CreativeToolKey[]> = {
+  sub: ['vid.subtitle'],
+  video: VIDEO_HINT_TOOLS,
+  resize: ['img.resize_platform'],
+  plan: ['img.remove_bg', 'img.marketplace', 'img.layout'],
+  aiedit: ['img.replace_bg', 'img.relight', 'img.erase_object', 'img.translate_text'],
+  aivideo: ['vid.image_to_video'],
+  info: [],
+};
+function toolsFor(a: AssetResponse): ToolKey[] {
+  if (!a.file) return ['info'];
+  if (a.kind === 'video') return ['sub', 'video', 'info'];
+  if (a.kind === 'audio') return ['sub', 'info'];
+  if (a.kind === 'image') return ['resize', 'plan', 'aiedit', 'aivideo', 'info'];
+  return ['info'];
 }

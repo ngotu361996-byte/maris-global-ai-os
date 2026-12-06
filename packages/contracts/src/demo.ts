@@ -61,7 +61,7 @@ export const MARIS_CENTERS: readonly MarisCenter[] = [
   { code: 'M08', name: 'Dây chuyền tự động hóa', href: '/workflows', tryIt: 'Mở workflow mẫu, chạy thử và xem nhật ký từng bước.', needs: [] },
   { code: 'M09', name: 'Kho nội dung gốc', href: '/content', tryIt: 'Tải lên một ảnh hoặc video, xem thư mục và quyền sử dụng của tệp.', needs: [] },
   { code: 'M10', name: 'Kho nội dung thành phẩm', href: '/content/items', tryIt: 'Mở một thành phẩm mẫu, xem các phiên bản và trạng thái duyệt.', needs: [] },
-  { code: 'M11', name: 'Nhà máy sản xuất video AI', href: '/content/items', tryIt: 'Trong một thành phẩm video, chọn “Xử lý video” (cắt, đổi tỉ lệ, gắn logo, lồng giọng) và xem việc chạy trên máy Worker.', needs: ['worker'] },
+  { code: 'M11', name: 'Nhà máy sản xuất video AI', href: '/content', tryIt: 'Trong Kho nội dung gốc, bấm vào một video rồi bấm nút “Xử lý video” (cắt, đổi tỉ lệ, gắn logo, lồng giọng) và xem việc chạy trên máy Worker.', needs: ['worker'] },
   { code: 'M12', name: 'Nhà máy sản xuất hình ảnh AI', href: '/content/items', tryIt: 'Từ một ảnh gốc, tạo các cỡ ảnh cho từng kênh và gắn logo trên máy Worker.', needs: ['worker'] },
   { code: 'M13', name: 'Nhà máy sản xuất nội dung AI', href: '/content/items', tryIt: 'Cho AI viết phiên bản mới của một bài với giọng văn và ngân sách bạn chọn.', needs: ['ai'] },
   { code: 'M14', name: 'Trung tâm dịch thuật và giọng đọc', href: '/content/items', tryIt: 'Tạo giọng đọc cho một bài viết (giọng nữ hoặc nam) và nghe thử.', needs: ['ai'] },

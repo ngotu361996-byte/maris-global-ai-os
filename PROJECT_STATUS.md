@@ -271,6 +271,21 @@ Theo yêu cầu của chủ hệ thống: mỗi nền tảng cho tối đa 100 t
 - Test: `sprint73.e2e-spec.ts` (4 test với OpenAI giả: các trường hợp từ chối; lời gửi cho AI, ngôn ngữ, thẻ, nguồn, audit, chi phí; tiếng Việt có dấu và các lựa chọn; lỗi nhà cung cấp). Thử trên trình duyệt với OpenAI giả. Chưa gọi OpenAI thật cho việc dịch trong môi trường phát triển
 - Giới hạn: AI vẽ lại cả ảnh nên có thể đổi nhẹ chi tiết ngoài chữ, và có thể dịch sai hoặc viết sai chữ nhỏ: người duyệt cần đọc lại từng dòng; chưa có bước đọc chữ riêng (OCR) để người sửa bản dịch trước khi vẽ; mỗi ngôn ngữ là một lần trả tiền
 
+## Sprint 118 – Gọn giao diện hai kho (Giai đoạn 15)
+
+Chủ hệ thống chạy được giọng ElevenLabs rồi yêu cầu "tối ưu lại phần video cho gọn giao diện, bỏ những phần không cần thiết
+trong kho nội dung và thành phẩm" (2026-12-06). Không bỏ tính năng nào, chỉ thu lại cho tới khi cần:
+
+- **Kho nội dung gốc**: khung "Thêm nội dung gốc" thành một nút (mở sẵn khi kho trống). Chi tiết một tệp chỉ còn xem trước, các
+  nút Tải về, Tạo thành phẩm, Lưu trữ và một hàng nút công cụ: video có **Phụ đề**, **Xử lý video**, **Thông tin, quyền sử dụng**;
+  ảnh có Xử lý ảnh, Sửa ảnh bằng AI, AI sửa ảnh, AI làm video từ ảnh. Bấm nút nào mở công cụ đó (bấm lại để đóng); công cụ vẫn
+  chạy ngầm khi đóng. Bước của AI Đạo diễn sáng tạo tự mở đúng công cụ (`TOOL_HINTS`). AI Đạo diễn sáng tạo thu thành một nút.
+  Trang chi tiết video ngắn từ khoảng 5.000 px xuống khoảng 1.200 px.
+- **Kho thành phẩm**: phiên bản hiện tại đứng ngay dưới các nút trạng thái và tự hiện ảnh hay video, không phải bấm "Xem";
+  phiên bản cũ ẩn sau "Xem N phiên bản cũ". Thành phẩm video, ảnh, âm thanh có nút "+ Tải lên phiên bản mới" thay cho khung
+  nhập chữ luôn mở; bài viết, quảng cáo giữ khung như cũ.
+- Bảng nghiệm thu DEMO (M11) chỉ đúng chỗ của Xử lý video. Không đổi API, không migration, không đổi Worker.
+
 ## Sprint 117 – Giọng đọc ElevenLabs (Giai đoạn 15)
 
 Chủ hệ thống thích giọng "cô gái hoạt ngôn và thanh niên tự tin" và hỏi gắn CapCut; CapCut không cho phần mềm khác dùng giọng của
