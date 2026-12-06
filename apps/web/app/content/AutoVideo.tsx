@@ -124,7 +124,13 @@ export function AutoVideo({
     });
     void list('image').then((l) => {
       setImages(l);
-      setLogo((g) => (g && l.some((a) => a.id === g) ? g : ''));
+      // The owner's logo by default (asked for on 2026-12-06): the one chosen before, or else an
+      // image of the library named as a logo.
+      setLogo((g) =>
+        g && l.some((a) => a.id === g)
+          ? g
+          : (l.find((a) => /logo/i.test(`${a.title} ${a.tags.join(' ')}`))?.id ?? ''),
+      );
     });
   }, []);
   useEffect(() => {
@@ -549,7 +555,7 @@ export function AutoVideo({
           </select>
         </label>
         <label className="grid gap-1 text-xs text-muted sm:col-span-2">
-          Logo của anh/chị (đặt vào góc có logo cũ)
+          Logo của anh/chị: xóa logo cũ, đặt logo này vào đúng góc đó
           <select className={inputCls} value={logo} onChange={(e) => setLogo(e.target.value)}>
             <option value="">Không gắn logo</option>
             {images.map((a) => (

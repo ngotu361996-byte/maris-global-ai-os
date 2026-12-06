@@ -283,7 +283,7 @@ Chủ hệ thống chọn "một nút làm video tự động" (2026-12-06): cá
   (bảng 12 khung hình như nút kiểm tra ở Kho thành phẩm). Video tìm chữ cũ không được thì giữ chữ cũ và báo trên trang.
 - Thân việc dựng do `autoVideoAssembly` (contracts, `auto-video.ts`) làm: cảnh cắt theo thời gian đọc từng câu (`storyboardCuts`),
   lời in một chỗ cố định, mọi vùng chữ cũ tìm được đều xóa và vá nền (`erase`), giọng từ đầu video, tiếng gốc 20%, nhạc 20%,
-  logo vào góc có logo cũ (`logoCorner`). Câu AI không chọn cảnh được nhận cảnh sạch chữ, dài nhất chưa dùng (`autoVideoLines`);
+  logo cũ bị xóa và logo của chủ hệ thống đặt vào đúng góc đó (`logoCorner`); ảnh trong kho có chữ "logo" ở tên hay tag được chọn sẵn làm logo. Câu AI không chọn cảnh được nhận cảnh sạch chữ, dài nhất chưa dùng (`autoVideoLines`);
   quá số đoạn cho phép thì câu nhiều cảnh nhất bỏ cảnh ngắn nhất.
 - Trang phải mở tới khi xong. Kịch bản, lời đọc, cảnh đã chọn và việc dựng đang chạy được giữ trong trình duyệt theo bộ video và
   lựa chọn: bấm lại sau khi dừng, lỗi hay tải lại trang thì các bước đã xong không làm lại (không trả tiền đọc lời hai lần). Làm
