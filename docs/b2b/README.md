@@ -15,7 +15,7 @@ Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Th�
 
 ## Các quyết định cần chủ hệ thống chọn trước PHASE 04
 
-1. **Phương án nền tảng**: MARIS B2B Hybrid (đề xuất) hay Shopify B2B Native. Xem 02-architecture.md §3.
+1. **Phương án nền tảng**: ✅ Đã chọn **MARIS B2B Hybrid** (chủ hệ thống, 2026-12-13). Xem 02-architecture.md §3.
 2. **Gói Shopify hiện tại** của cửa hàng bán MARIS LURE (Basic / Grow / Advanced / Plus) và cửa hàng đó có phải là marislure.com không.
 3. **Nguồn tồn kho chuẩn**: kho Shopify hay kho POSCake cho từng SKU MARIS LURE (hiện có cả hai). Xem 01-audit.md §4.
 4. **Tài liệu GĐ07.1–GĐ07.4.8**: không có trong repository hay thư mục dự án. Cần bản gửi kèm, hoặc xác nhận lấy hiện trạng repository làm chuẩn.
