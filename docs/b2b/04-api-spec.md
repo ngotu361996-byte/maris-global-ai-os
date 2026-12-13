@@ -4,6 +4,8 @@ Tiền tố `/api/v1`. Schema Zod ở `packages/contracts/src/b2b.ts`. Mọi end
 
 ## 1. Quyền mới cho nhân viên
 
+Đã có từ Sprint B1: `b2b.read`, `b2b.manage`, `b2b.approve`. Các quyền chi tiết dưới đây là thiết kế cho các sprint sau; mỗi sprint chỉ thêm quyền nó cần.
+
 `b2b.read`, `b2b.partners.manage`, `b2b.partners.approve`, `b2b.pricing.manage`, `b2b.pricing.publish` (đưa bảng giá sang LIVE, chỉ owner), `b2b.orders.manage`, `b2b.finance.read`, `b2b.finance.manage`, `b2b.credit.approve`, `b2b.contracts.manage`, `b2b.contracts.approve`, `b2b.oem.read`, `b2b.oem.manage`, `b2b.marketing.manage`, `b2b.cost.read` (xem giá vốn, biên lợi nhuận).
 
 ## 2. Endpoint nhân viên (`/b2b/...`)

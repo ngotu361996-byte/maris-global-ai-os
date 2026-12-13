@@ -1,6 +1,6 @@
 # MARIS GLOBAL B2B ENGINE V1.0 (GĐ07.4.9) – Bộ hồ sơ trước triển khai
 
-Ngày lập: 2026-12-13 · Trạng thái: **Bản nháp chờ duyệt** · Phạm vi: PHASE 01–03 (chỉ đọc). Chưa có migration, mã hay thay đổi Production nào.
+Ngày lập: 2026-12-13 · Trạng thái: PHASE 01–03 xong, **Sprint B1 (PHASE 04–05 phần đầu) đã có mã**, chỉ chạy trên DEMO. Không có thay đổi Production nào.
 
 Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Thị trường ưu tiên: Việt Nam, Hoa Kỳ.
 
@@ -20,3 +20,16 @@ Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Th�
 3. **Nguồn tồn kho chuẩn**: kho Shopify hay kho POSCake cho từng SKU MARIS LURE (hiện có cả hai). Xem 01-audit.md §4.
 4. **Tài liệu GĐ07.1–GĐ07.4.8**: không có trong repository hay thư mục dự án. Cần bản gửi kèm, hoặc xác nhận lấy hiện trạng repository làm chuẩn.
 5. **Cổng đối tác**: đề xuất đặt trong cùng ứng dụng web MARIS dưới đường dẫn `/partner` (không tên miền phụ), đăng nhập riêng.
+
+## Sprint B1 (PHASE 05, phần đầu): đăng ký, xác minh, duyệt đối tác
+
+- Migration `0051_b2b_partners.sql`: schema `b2b` (`portal_settings`, `companies`, `company_locations`, `company_users`, `verifications` chỉ INSERT), schema `b2b_portal` (4 view), role PostgreSQL `maris_partner`, quyền `b2b.read`, `b2b.manage`, `b2b.approve` (tính vào module bản quyền `commerce`).
+- Cổng đối tác chạy dưới role `maris_partner`: chỉ đọc được view của chính doanh nghiệp đang chọn; không có quyền trên bảng nào (đã kiểm thử với `finance.unit_costs`, `commerce.orders`, `crm.contacts`, `security.secrets`…).
+- API nhân viên `/b2b/*` (đường dẫn đăng ký, danh sách, chi tiết, chi nhánh, xác minh, chuyển sang xác minh, duyệt/từ chối/tạm ngưng/mở lại). API đối tác: `POST /partner/register` (công khai, 5 lần/giờ mỗi IP), `GET /partner/memberships`, `GET /partner/company`.
+- Duyệt chỉ được khi Giấy phép kinh doanh và Mã số thuế có lần xác minh mới nhất là đạt; mọi bước ghi audit; khóa lạc quan theo `version`.
+- Web: `/b2b` (nhân viên), `/partner/register#<mã>` (đăng ký), `/partner` (cổng). Người đối tác đăng nhập ở `/login` và được chuyển thẳng tới `/partner`.
+- Cờ `B2B_ENABLED=false` mặc định: mọi route B2B trả 404 `B2B_DISABLED`.
+- Gỡ: `packages/db/rollback/0051_b2b_partners_down.sql` (chỉ chạy tay, sau khi sao lưu), đã thử gỡ rồi cài lại trên database DEMO.
+- Ảnh chụp DEMO (desktop, mobile): thư mục dự án `b2b/demo-b1/`.
+
+Chưa làm (các sprint sau): đối tác tự tải giấy tờ lên, mời thêm người vào doanh nghiệp, hạng đại lý, bảng giá, đặt hàng.

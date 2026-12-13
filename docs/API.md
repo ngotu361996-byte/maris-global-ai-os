@@ -6,7 +6,7 @@ Mọi đường dẫn bắt đầu bằng `/api/v1`. Đăng nhập bằng `POST 
 `X-Tenant-Id: <id doanh nghiệp>` ở mỗi yêu cầu. Route của thiết bị (`agent/...`) dùng header `X-Maris-Device` thay cho token.
 Lỗi luôn có dạng `{ "error": { "code", "message", "details"? } }`; body sai trả 400 `VALIDATION_FAILED`.
 
-Có 468 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
+Có 480 route. Cột **Quyền**: quyền cần có trong doanh nghiệp; `PUBLIC` là không cần đăng nhập, `đăng nhập` là chỉ cần phiên đăng nhập.
 Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt buộc); kiểu chi tiết và giới hạn nằm trong schema Zod ở `packages/contracts/src`.
 
 ## about – Thông tin bản cài
@@ -163,6 +163,20 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/auth/mfa/totp/setup` | đăng nhập |  |
 | POST | `/auth/mfa/totp/verify` | đăng nhập | `code`: string |
 | POST | `/auth/tenants` | đăng nhập | `name`: string, `demo?`: boolean |
+
+## b2b
+
+| Phương thức | Đường dẫn | Quyền | Body |
+| --- | --- | --- | --- |
+| GET | `/b2b/companies` | b2b.read |  |
+| GET | `/b2b/companies/:id` | b2b.read |  |
+| POST | `/b2b/companies/:id/decision` | b2b.approve | `action`: approve/reject/suspend/reinstate, `version`: integer, `note?`: string |
+| POST | `/b2b/companies/:id/locations` | b2b.manage | `name`: string, `country`: string, `region?`: string, `address?`: string, `isDefault?`: boolean |
+| POST | `/b2b/companies/:id/review` | b2b.manage | `version`: integer |
+| POST | `/b2b/companies/:id/verifications` | b2b.manage | `kind`: business_license/tax_id/address/bank/reference, `result`: passed/failed, `note?`: string |
+| GET | `/b2b/portal` | b2b.read |  |
+| PUT | `/b2b/portal` | b2b.manage | `registrationOpen`: boolean |
+| POST | `/b2b/portal/rotate-key` | b2b.manage | `registrationOpen`: boolean |
 
 ## calendar
 
@@ -490,6 +504,14 @@ Cột **Body**: các trường của nội dung JSON (dấu `?` là không bắt
 | POST | `/meta/sync` | meta.manage |  |
 | GET | `/meta/webhook/:tenantId` | PUBLIC |  |
 | POST | `/meta/webhook/:tenantId` | PUBLIC | nội dung gốc (kiểm chữ ký) |
+
+## partner
+
+| Phương thức | Đường dẫn | Quyền | Body |
+| --- | --- | --- | --- |
+| GET | `/partner/company` | đăng nhập |  |
+| GET | `/partner/memberships` | đăng nhập |  |
+| POST | `/partner/register` | PUBLIC | `portalKey`: string, `company`: object, `firstLocation`: object, `owner`: object |
 
 ## permissions
 

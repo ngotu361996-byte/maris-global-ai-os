@@ -17,6 +17,12 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+  // B2B Engine (docs/b2b): off unless turned on. While off every /b2b and /partner route answers
+  // 404 B2B_DISABLED. Nothing of B2B goes LIVE in Sprint B1 either way.
+  B2B_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
   INVITATION_TTL_DAYS: z.coerce.number().int().positive().default(7),
   // Allow AI Provider base URLs on private networks (self-hosted gateways). Off by default (SSRF).
   AI_ALLOW_PRIVATE_URLS: z

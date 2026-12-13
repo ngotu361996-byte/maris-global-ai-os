@@ -621,3 +621,16 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 ## Quyết định
 
 Xem `docs/adr/`.
+
+## B2B Engine (GĐ07.4.9, Sprint B1)
+
+`apps/api/src/b2b`. Thiết kế đầy đủ ở `docs/b2b/`. Hai đường vào tách biệt:
+
+- Nhân viên: `B2bController` (`/b2b`), `AuthGuard` + `TenantGuard` + quyền `b2b.*`, `DbService.withContext`, RLS theo tenant như mọi module.
+- Người của doanh nghiệp đối tác: không phải thành viên tenant. `PartnerGuard` đọc `X-Partner-Company-Id`, tìm thành viên qua view
+  `b2b_portal.my_companies`, rồi `DbService.withPartner` mở transaction với `SET LOCAL ROLE maris_partner`. Role này chỉ có
+  `SELECT` trên các view của schema `b2b_portal`; mỗi view lọc theo `maris_ctx.partner_company_id()` (hoặc người đang đăng nhập).
+  `maris_app` được `SET ROLE maris_partner` nhưng không thừa hưởng quyền của nó (`WITH INHERIT FALSE`).
+- Đăng ký công khai: `b2b.portal_tenant(key)` (`SECURITY DEFINER`) tìm tenant theo đường dẫn đang mở, rồi ghi người dùng, doanh
+  nghiệp, chi nhánh đầu, chủ doanh nghiệp, audit và sự kiện `partner.company.registered` trong một transaction.
+- Cờ `B2B_ENABLED` (mặc định tắt): service và `PartnerGuard` trả 404 `B2B_DISABLED`.

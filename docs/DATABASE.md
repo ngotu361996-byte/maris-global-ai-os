@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 121 bảng trong 20 schema, sau 50 migration.
+Có 126 bảng trong 21 schema, sau 51 migration.
 
 ## ads
 
@@ -39,6 +39,16 @@ Có 121 bảng trong 20 schema, sau 50 migration.
 | `providers` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, name text NOT NULL, kind text NOT NULL, base_url text, secret_ref text, default_model text NOT NULL, priority integer NOT NULL, enabled boolean NOT NULL, timeout_ms integer NOT NULL, input_cost_per_mtok numeric, output_cost_per_mtok numeric, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, deleted_at timestamp with time zone |
 | `skills` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, key text NOT NULL, name text NOT NULL, version text NOT NULL, description text NOT NULL, author text NOT NULL, source text NOT NULL, manifest jsonb NOT NULL, instructions text NOT NULL, success_criteria text NOT NULL, required_level text NOT NULL, budget_usd numeric NOT NULL, timeout_sec integer NOT NULL, checksum text NOT NULL, status text NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, deleted_at timestamp with time zone |
 | `tasks` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, created_by uuid NOT NULL, title text NOT NULL, goal text NOT NULL, scope text NOT NULL, success_criteria text NOT NULL, permissions ARRAY NOT NULL, budget_usd numeric NOT NULL, agent_id uuid, project_id uuid, conversation_id uuid, status text NOT NULL, progress text, approved_by uuid, approved_at timestamp with time zone, decision_note text, result text, cost_usd numeric NOT NULL, attempts integer NOT NULL, error_code text, started_at timestamp with time zone, finished_at timestamp with time zone, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, plan_id uuid, step_index integer, required_level text NOT NULL, skill_id uuid, skill_version text, skill_prompt text, timeout_sec integer, workflow_run_id uuid, workflow_node_id text, content_item_id uuid, subtitle_id uuid |
+
+## b2b
+
+| Bảng | RLS | Cột |
+| --- | --- | --- |
+| `companies` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, legal_name text NOT NULL, trade_name text, country text NOT NULL, tax_id text, entity_type text NOT NULL, website text, phone text, email text, address text, status text NOT NULL, status_note text, registered_by uuid, reviewed_by uuid, decided_by uuid, decided_at timestamp with time zone, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, version integer NOT NULL |
+| `company_locations` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, name text NOT NULL, country text NOT NULL, region text, address text, is_default boolean NOT NULL, created_by uuid, created_at timestamp with time zone NOT NULL, archived_at timestamp with time zone |
+| `company_users` | bật, ép buộc | tenant_id uuid NOT NULL, company_id uuid NOT NULL, user_id uuid NOT NULL, role text NOT NULL, location_ids ARRAY NOT NULL, status text NOT NULL, created_by uuid, created_at timestamp with time zone NOT NULL |
+| `portal_settings` | bật, ép buộc | tenant_id uuid NOT NULL, portal_key text NOT NULL, registration_open boolean NOT NULL, updated_by uuid NOT NULL, updated_at timestamp with time zone NOT NULL |
+| `verifications` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, kind text NOT NULL, result text NOT NULL, note text NOT NULL, checked_by uuid NOT NULL, checked_at timestamp with time zone NOT NULL |
 
 ## commerce
 
