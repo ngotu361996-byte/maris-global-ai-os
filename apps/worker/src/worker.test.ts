@@ -2587,7 +2587,7 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   assert.ok(graph.includes('volume=0.5,apad,atrim=0:10,asetpts=PTS-STARTPTS[a2]'));
   assert.ok(graph.includes('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[v][sound]'));
   assert.ok(graph.includes('[3:a:0]') && graph.includes('atrim=0:14,loudnorm=I=-16:TP=-1.5:LRA=7,') && graph.includes('volume=0.2,afade=t=out:st=13:d=1[music]'));
-  assert.ok(graph.includes('[sound][music]amix=inputs=2:duration=first:normalize=0[a]'));
+  assert.ok(graph.includes('[sound][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.891:level=0[a]'));
   assert.ok(args.includes('-map [v] -map [a]') && args.includes('-t 14'));
 
   // Sprint 62: a fade joins the parts with xfade and acrossfade; texts are printed after joining.
@@ -2722,7 +2722,7 @@ test('assembling: clips end with their video, and the parts share one frame, rat
   };
   const ducked = voicePlan(true, true);
   assert.ok(ducked.includes('[2:a:0]') && ducked.includes('volume=0.9,apad,atrim=0:4,asplit=2[voice][key]'));
-  assert.ok(ducked.includes('[loud][key]sidechaincompress=') && ducked.includes('[sound][music][voice]amix=inputs=3:duration=first:normalize=0[a]'));
+  assert.ok(ducked.includes('[loud][key]sidechaincompress=') && ducked.includes('[sound][music][voice]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.891:level=0[a]'));
   assert.ok(!voicePlan(false, true).includes('sidechaincompress'));
   // Sprint 64: a later start delays the voice (and so the ducking it drives).
   assert.ok(!ducked.includes('adelay'));
