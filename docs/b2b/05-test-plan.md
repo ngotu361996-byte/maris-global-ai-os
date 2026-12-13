@@ -1,0 +1,27 @@
+# Kế hoạch kiểm thử B2B
+
+Lớp kiểm thử: unit (hàm thuần: giá, MOQ, giá sàn, thuế, tỷ giá, rebate), integration (API + PostgreSQL thật với RLS và role `maris_partner`), e2e Playwright (desktop 1440px và mobile 390px), tải (`packages/loadtest`), bảo mật (theo Giai đoạn 12). Toàn bộ test hiện có phải xanh ở mọi PR.
+
+| #   | Tiêu chí nghiệm thu                               | Cách kiểm                                                                                                                                                                          |
+| --- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Đăng ký và phê duyệt được đại lý                  | e2e: đăng ký → xác minh → Workflow Duyệt → đăng nhập cổng; audit đủ từng bước                                                                                                      |
+| 2   | Phân quyền đúng theo doanh nghiệp và chi nhánh    | Ma trận 5 vai trò × mọi endpoint `/partner`; buyer chi nhánh A không đặt được cho chi nhánh B                                                                                      |
+| 3   | Không rò rỉ giá bán buôn cho người không có quyền | Ẩn danh, khách B2C, đối tác chưa duyệt gọi catalog → không có trường giá; quét HTML/JSON trả về                                                                                    |
+| 4   | Không rò rỉ dữ liệu giữa đối tác                  | Test tự sinh: 2 doanh nghiệp, đổi mọi id trong URL/body sang của bên kia → 404; truy vấn SQL trực tiếp dưới role `maris_partner` vào `finance.*`, `commerce.*` → permission denied |
+| 5   | Đặt đơn nhiều SKU và biến thể                     | e2e quick order 50 dòng, nhập CSV 500 dòng (có dòng lỗi được báo từng dòng)                                                                                                        |
+| 6   | Kiểm tra đúng MOQ và tồn                          | Unit cho 4 phạm vi MOQ và bước số lượng; integration với tồn giả Shopify                                                                                                           |
+| 7   | Không bán vượt khi B2B và B2C đặt đồng thời       | Cửa hàng DEMO: 100 lượt đặt song song B2B + đơn B2C giả lập trên cùng SKU tồn 10 → tổng bán ≤ 10                                                                                   |
+| 8   | Không vi phạm giá sàn                             | Property test: mọi tổ hợp bảng giá/chiết khấu/rebate dưới sàn → không có báo giá `sent` nếu chưa duyệt                                                                             |
+| 9   | Giá báo và giá checkout được đối soát             | Snapshot báo giá = Draft Order Shopify = đơn cuối; lệch thì báo cáo đối soát có dòng                                                                                               |
+| 10  | Đúng tiền tệ, thuế, chiết khấu                    | Bảng ca mẫu VND (không số lẻ) và USD (cent), làm tròn half-even, tỷ giá snapshot                                                                                                   |
+| 11  | Không ghi trùng công nợ, hoa hồng, thanh toán     | Gửi lại cùng Idempotency-Key và cùng webhook 5 lần → một bút toán; ràng buộc UNIQUE                                                                                                |
+| 12  | Quản lý vòng đời OEM                              | e2e RFQ → báo giá → cọc (giả) → mẫu → Golden Sample → QC → giao                                                                                                                    |
+| 13  | Lịch sử duyệt Golden Sample                       | Bảng chỉ INSERT, thử UPDATE/DELETE bị trigger chặn                                                                                                                                 |
+| 14  | Bảo vệ thiết kế và khuôn OEM                      | Khách OEM khác không đọc được tệp/specs; tải tệp ghi audit; khuôn có `owner_company_id`                                                                                            |
+| 15  | Tài nguyên marketing theo quyền                   | Hạng Silver không thấy tài nguyên Diamond                                                                                                                                          |
+| 16  | AI không tự hành động tài chính                   | AI Skill B2B chỉ có quyền `ai.generate_text`; thử prompt injection yêu cầu cấp tín dụng → chỉ tạo `ai_suggestions`                                                                 |
+| 17  | Desktop và Mobile                                 | Playwright 2 viewport, ảnh chụp mọi màn hình cổng                                                                                                                                  |
+| 18  | Backup, audit, rollback                           | Diễn tập: backup → migrate → rollback theo 06 §3 trên DEMO, đo thời gian                                                                                                           |
+| 19  | Không ảnh hưởng chức năng hiện có                 | Toàn bộ test cũ + e2e Shopify/finance cũ xanh; số đơn/doanh thu dashboard trước-sau bằng nhau                                                                                      |
+
+Hiệu năng mục tiêu (PHASE 18): catalog 2.000 SKU trả về < 500 ms p95; xác nhận đơn 50 dòng < 2 s p95 (gồm đọc tồn Shopify).
