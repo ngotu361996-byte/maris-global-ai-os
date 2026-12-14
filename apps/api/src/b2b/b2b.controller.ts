@@ -7,11 +7,13 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Patch,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   addLocationSchema,
   addVerificationSchema,
@@ -19,7 +21,14 @@ import {
   listCompaniesSchema,
   portalSettingsSchema,
   reviewCompanySchema,
+  createTierSchema,
+  setCompanyTierSchema,
+  updateTierSchema,
   type AddLocation,
+  type B2bTierResponse,
+  type CreateTier,
+  type SetCompanyTier,
+  type UpdateTier,
   type AddVerification,
   type B2bCompanyDetail,
   type B2bCompanyResponse,
@@ -41,6 +50,7 @@ import {
 import { ZodPipe } from '../common/zod.pipe';
 import { RequirePermission, TenantGuard } from '../tenancy/tenant.guard';
 import { B2bService } from './b2b.service';
+import { TiersService } from './tiers.service';
 
 const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
   tenantId: tenant.id,
@@ -52,11 +62,16 @@ const ctxOf = (user: AuthUser, tenant: TenantContext, req: Request): Ctx => ({
  * B2B partners, staff side (Sprint B1, M01–M06). Reading needs b2b.read; the registration link,
  * branches, paper checks and taking a registration into checking need b2b.manage; approving,
  * rejecting, suspending and reinstating need b2b.approve.
+ * Sprint B2: partners' papers (read with b2b.read), dealer tiers (b2b.manage) and a partner's tier
+ * (b2b.approve, as it changes commercial terms).
  */
 @Controller('b2b')
 @UseGuards(AuthGuard, TenantGuard)
 export class B2bController {
-  constructor(private readonly b2b: B2bService) {}
+  constructor(
+    private readonly b2b: B2bService,
+    private readonly tiers: TiersService,
+  ) {}
 
   @Get('portal')
   @RequirePermission('b2b.read')
@@ -161,5 +176,85 @@ export class B2bController {
     @Body(new ZodPipe(decideCompanySchema)) body: DecideCompany,
   ): Promise<B2bCompanyDetail> {
     return this.b2b.decide(ctxOf(user, tenant, req), id, body);
+  }
+
+  /** A partner's paper. Always a download, never rendered as a page by the browser. */
+  @Get('companies/:id/documents/:documentId')
+  @RequirePermission('b2b.read')
+  async document(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const doc = await this.b2b.documentContent(ctxOf(user, tenant, req), id, documentId);
+    res.setHeader('Content-Type', doc.mime);
+    res.setHeader('Content-Length', String(doc.data.length));
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+    );
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(doc.data);
+  }
+
+  @Post('companies/:id/tier')
+  @HttpCode(200)
+  @RequirePermission('b2b.approve')
+  setTier(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(setCompanyTierSchema)) body: SetCompanyTier,
+  ): Promise<B2bCompanyDetail> {
+    return this.b2b.setTier(ctxOf(user, tenant, req), id, body);
+  }
+
+  @Get('tiers')
+  @RequirePermission('b2b.read')
+  listTiers(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+  ): Promise<B2bTierResponse[]> {
+    return this.tiers.list(ctxOf(user, tenant, req));
+  }
+
+  @Post('tiers')
+  @RequirePermission('b2b.manage')
+  createTier(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Body(new ZodPipe(createTierSchema)) body: CreateTier,
+  ): Promise<B2bTierResponse[]> {
+    return this.tiers.create(ctxOf(user, tenant, req), body);
+  }
+
+  @Post('tiers/defaults')
+  @HttpCode(200)
+  @RequirePermission('b2b.manage')
+  addDefaultTiers(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+  ): Promise<B2bTierResponse[]> {
+    return this.tiers.addDefaults(ctxOf(user, tenant, req));
+  }
+
+  @Patch('tiers/:id')
+  @RequirePermission('b2b.manage')
+  updateTier(
+    @CurrentUser() user: AuthUser,
+    @CurrentTenant() tenant: TenantContext,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(updateTierSchema)) body: UpdateTier,
+  ): Promise<B2bTierResponse[]> {
+    return this.tiers.update(ctxOf(user, tenant, req), id, body);
   }
 }

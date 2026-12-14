@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  B2B_DOCUMENT_LABEL,
   B2B_ENTITY_LABEL,
   B2B_PARTNER_ROLE_LABEL,
   B2B_STATUS_LABEL,
@@ -12,11 +13,12 @@ import {
   type B2bCompanyResponse,
   type B2bCompanyStatus,
   type B2bDecision,
+  type B2bTierResponse,
   type PortalSettingsResponse,
 } from '@maris/contracts';
 import { Shell } from '@/components/Shell';
 import { btnCls, btnGhostCls, inputCls, Notice, Panel } from '@/components/ui';
-import { api, ApiRequestError } from '@/lib/api';
+import { api, apiDownload, ApiRequestError } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 
 const time = (iso: string) =>
@@ -49,7 +51,12 @@ const DECISIONS: Record<B2bCompanyStatus, { action: B2bDecision; label: string }
   rejected: [],
 };
 
-/** B2B partners, staff side (Sprint B1): registration link, list, paper checks and approval. */
+const money = (n: number, cur?: string) => `${n.toLocaleString('vi-VN')} ${cur ?? ''}`.trim();
+
+/**
+ * B2B partners, staff side: registration link, list, paper checks and approval (Sprint B1);
+ * partners' papers, dealer tiers and each partner's tier (Sprint B2).
+ */
 export default function B2bPage() {
   const me = useMe();
   const [portal, setPortal] = useState<PortalSettingsResponse | null>(null);
@@ -60,6 +67,7 @@ export default function B2bPage() {
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [tiers, setTiers] = useState<B2bTierResponse[]>([]);
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Lỗi không xác định');
 
@@ -72,6 +80,7 @@ export default function B2bPage() {
       if (status) params.set('status', status);
       if (q.trim()) params.set('q', q.trim());
       setList(await api<B2bCompanyResponse[]>(`/b2b/companies?${params}`));
+      setTiers(await api<B2bTierResponse[]>('/b2b/tiers'));
     } catch (e) {
       fail(e);
     }
@@ -129,7 +138,7 @@ export default function B2bPage() {
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     void act(
       'verifications',
-      { kind: f.kind, result: f.result, note: f.note ?? '' },
+      { kind: f.kind, result: f.result, note: f.note ?? '', documentId: f.documentId || undefined },
       'Đã ghi kết quả xác minh',
     );
     e.currentTarget.reset();
@@ -151,7 +160,49 @@ export default function B2bPage() {
     e.currentTarget.reset();
   };
 
+  const tierCall = async (path: string, method: string, body?: unknown, done?: string) => {
+    setError(null);
+    setOk(null);
+    try {
+      setTiers(
+        await api<B2bTierResponse[]>(path, {
+          method,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+      );
+      if (done) setOk(done);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const addTier = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    const rules: Record<string, unknown> = {};
+    if (f.minAnnualRevenue) rules.minAnnualRevenue = Number(f.minAnnualRevenue);
+    if (f.minAnnualRevenue) rules.currency = f.currency;
+    void tierCall(
+      '/b2b/tiers',
+      'POST',
+      { key: f.key, name: f.name, rank: Number(f.rank || 0), rules },
+      'Đã thêm hạng',
+    );
+    e.currentTarget.reset();
+  };
+
+  const download = async (docId: string) => {
+    if (!open) return;
+    setError(null);
+    try {
+      await apiDownload(`/b2b/companies/${open.id}/documents/${docId}`);
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   if (!me) return null;
+  const activeTiers = tiers.filter((t) => !t.archived);
   const link =
     portal?.portalKey && typeof window !== 'undefined'
       ? `${window.location.origin}/partner/register#${portal.portalKey}`
@@ -234,7 +285,8 @@ export default function B2bPage() {
                         <StatusBadge s={c.status} />
                       </span>
                       <span className="text-xs text-muted">
-                        {B2B_ENTITY_LABEL[c.entityType]} · {c.country} · {time(c.createdAt)}
+                        {B2B_ENTITY_LABEL[c.entityType]} · {c.country}
+                        {c.tierName ? ` · ${c.tierName}` : ''} · {time(c.createdAt)}
                       </span>
                     </button>
                   </li>
@@ -303,6 +355,64 @@ export default function B2bPage() {
                   </div>
                 </div>
 
+                <div className="mb-4 rounded border border-line p-3">
+                  <h3 className="mb-2 text-sm font-semibold">Hạng đại lý</h3>
+                  <p className="mb-2 text-sm">
+                    Hiện tại: {open.tierName ?? <span className="text-muted">chưa xếp hạng</span>}
+                  </p>
+                  {open.status === 'approved' || open.status === 'suspended' ? (
+                    <form
+                      className="flex flex-wrap gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = String(new FormData(e.currentTarget).get('tierId') ?? '');
+                        void act(
+                          'tier',
+                          { tierId: v || null, version: open.version, note: note || undefined },
+                          'Đã đổi hạng đại lý',
+                        );
+                      }}
+                    >
+                      <select
+                        name="tierId"
+                        className={`${inputCls} w-auto`}
+                        defaultValue={open.tierId ?? ''}
+                        key={open.tierId ?? 'none'}
+                      >
+                        <option value="">Không xếp hạng</option>
+                        {activeTiers.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button className={btnGhostCls}>Lưu hạng</button>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-muted">Xếp hạng sau khi đối tác được duyệt.</p>
+                  )}
+                </div>
+
+                <h3 className="mb-2 text-sm font-semibold">Giấy tờ đối tác gửi</h3>
+                <ul className="mb-4 space-y-1 text-sm">
+                  {open.documents.map((d) => (
+                    <li key={d.id} className="flex flex-wrap items-center gap-2">
+                      <span>
+                        {B2B_DOCUMENT_LABEL[d.kind]}: {d.name}{' '}
+                        <span className="text-xs text-muted">
+                          · {d.uploadedByName} · {time(d.createdAt)}
+                        </span>
+                      </span>
+                      <button className={btnGhostCls} onClick={() => void download(d.id)}>
+                        Tải về
+                      </button>
+                    </li>
+                  ))}
+                  {!open.documents.length && (
+                    <li className="text-muted">Đối tác chưa gửi giấy tờ nào.</li>
+                  )}
+                </ul>
+
                 <h3 className="mb-2 text-sm font-semibold">Xác minh giấy tờ</h3>
                 <ul className="mb-2 space-y-1 text-sm">
                   {open.verifications.map((v) => (
@@ -312,7 +422,12 @@ export default function B2bPage() {
                       </span>{' '}
                       {B2B_VERIFICATION_LABEL[v.kind]}{' '}
                       <span className="text-xs text-muted">{time(v.checkedAt)}</span>{' '}
-                      {v.note && <span className="text-muted">· {v.note}</span>}
+                      {v.note && <span className="text-muted">· {v.note}</span>}{' '}
+                      {v.documentId && (
+                        <span className="text-xs text-muted">
+                          · theo tệp {open.documents.find((d) => d.id === v.documentId)?.name ?? ''}
+                        </span>
+                      )}
                     </li>
                   ))}
                   {!open.verifications.length && (
@@ -328,6 +443,16 @@ export default function B2bPage() {
                         </option>
                       ))}
                     </select>
+                    {open.documents.length > 0 && (
+                      <select name="documentId" className={`${inputCls} w-auto`} defaultValue="">
+                        <option value="">Không gắn tệp</option>
+                        {open.documents.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <select name="result" className={`${inputCls} w-auto`}>
                       <option value="passed">Đạt</option>
                       <option value="failed">Không đạt</option>
@@ -395,6 +520,110 @@ export default function B2bPage() {
               </Panel>
             )}
           </div>
+
+          <Panel title={`Hạng đại lý (${activeTiers.length})`}>
+            <p className="mb-2 text-xs text-muted">
+              Hạng chỉ là tên, thứ bậc và điều kiện tham khảo. Chưa gắn bảng giá (giai đoạn sau,
+              không LIVE). Đổi hạng một đối tác cần quyền duyệt.
+            </p>
+            {!tiers.length && (
+              <button
+                className={`${btnCls} mb-3`}
+                onClick={() =>
+                  void tierCall(
+                    '/b2b/tiers/defaults',
+                    'POST',
+                    undefined,
+                    'Đã thêm các hạng mặc định',
+                  )
+                }
+              >
+                Thêm hạng mặc định (Bạc, Vàng, Kim cương…)
+              </button>
+            )}
+            <table className="mb-3 w-full text-left text-sm">
+              <thead className="text-xs text-muted">
+                <tr>
+                  <th className="py-1">Hạng</th>
+                  <th>Mã</th>
+                  <th>Bậc</th>
+                  <th>Doanh số năm tối thiểu</th>
+                  <th>Đối tác</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {tiers.map((t) => (
+                  <tr key={t.id} className={t.archived ? 'text-muted' : ''}>
+                    <td className="py-1">
+                      {t.name} {t.archived && <span className="text-xs">(ngừng dùng)</span>}
+                    </td>
+                    <td className="font-mono text-xs">{t.key}</td>
+                    <td>{t.rank}</td>
+                    <td>
+                      {t.rules.minAnnualRevenue !== undefined
+                        ? money(t.rules.minAnnualRevenue, t.rules.currency)
+                        : '—'}
+                    </td>
+                    <td>{t.companies}</td>
+                    <td className="text-right">
+                      <button
+                        className={btnGhostCls}
+                        onClick={() =>
+                          void tierCall(
+                            `/b2b/tiers/${t.id}`,
+                            'PATCH',
+                            { archived: !t.archived },
+                            t.archived ? 'Đã dùng lại hạng' : 'Đã ngừng dùng hạng',
+                          )
+                        }
+                      >
+                        {t.archived ? 'Dùng lại' : 'Ngừng dùng'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <form onSubmit={addTier} className="grid gap-2 sm:grid-cols-6">
+              <input
+                name="name"
+                required
+                maxLength={80}
+                className={`${inputCls} sm:col-span-2`}
+                placeholder="Tên hạng"
+              />
+              <input
+                name="key"
+                required
+                pattern="[a-z][a-z0-9_]{1,39}"
+                className={inputCls}
+                placeholder="Mã (vd us_pro)"
+              />
+              <input
+                name="rank"
+                type="number"
+                min={0}
+                max={1000}
+                className={inputCls}
+                placeholder="Bậc"
+              />
+              <input
+                name="minAnnualRevenue"
+                type="number"
+                min={0}
+                className={inputCls}
+                placeholder="Doanh số năm"
+              />
+              <div className="flex gap-2">
+                <select name="currency" className={`${inputCls} w-auto`} defaultValue="VND">
+                  <option>VND</option>
+                  <option>USD</option>
+                </select>
+                <button className={btnGhostCls}>Thêm</button>
+              </div>
+            </form>
+          </Panel>
         </>
       )}
     </Shell>

@@ -1,12 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc } from 'drizzle-orm';
+import { asc, desc } from 'drizzle-orm';
 import { schema } from '@maris/db';
-import type { PartnerCompanyResponse, PartnerMembershipResponse } from '@maris/contracts';
+import {
+  B2B_UPLOAD_ROLES,
+  B2B_UPLOAD_STATUSES,
+  type PartnerCompanyResponse,
+  type PartnerMembershipResponse,
+} from '@maris/contracts';
 import { APP_CONFIG, type AppConfig } from '../config';
 import { DbService } from '../db/db.service';
 import { disabled, type PartnerContext } from './partner.guard';
 
-const { b2bPortalMyCompanies, b2bPortalCompany, b2bPortalLocations, b2bPortalMembers } = schema;
+import { inviteStatus } from './rules';
+
+const {
+  b2bPortalMyCompanies,
+  b2bPortalCompany,
+  b2bPortalLocations,
+  b2bPortalMembers,
+  b2bPortalDocuments,
+  b2bPortalInvites,
+} = schema;
 
 /**
  * What a partner company's people read in the portal. Every query runs as maris_partner through
@@ -49,6 +63,19 @@ export class PartnerService {
           p.role === 'owner'
             ? await tx.select().from(b2bPortalMembers).orderBy(asc(b2bPortalMembers.createdAt))
             : null;
+        const documents = await tx
+          .select()
+          .from(b2bPortalDocuments)
+          .orderBy(desc(b2bPortalDocuments.createdAt));
+        const invites =
+          p.role === 'owner'
+            ? await tx
+                .select()
+                .from(b2bPortalInvites)
+                .orderBy(desc(b2bPortalInvites.createdAt))
+                .limit(100)
+            : null;
+        const now = new Date();
         return {
           id: c!.id,
           legalName: c!.legalName,
@@ -65,6 +92,7 @@ export class PartnerService {
           createdAt: c!.createdAt.toISOString(),
           decidedAt: c!.decidedAt?.toISOString() ?? null,
           role: p.role,
+          tierName: c!.tierName,
           locations: locations.map((l) => ({ ...l })),
           members:
             members?.map((m) => ({
@@ -74,6 +102,25 @@ export class PartnerService {
               role: m.role,
               locationIds: m.locationIds,
             })) ?? null,
+          documents: documents.map((d) => ({
+            id: d.id,
+            kind: d.kind,
+            name: d.name,
+            mime: d.mime,
+            sizeBytes: d.sizeBytes,
+            createdAt: d.createdAt.toISOString(),
+            uploadedByName: d.uploadedByName,
+          })),
+          invites:
+            invites?.map((i) => ({
+              id: i.id,
+              email: i.email,
+              role: i.role,
+              status: inviteStatus(i, now),
+              createdAt: i.createdAt.toISOString(),
+              expiresAt: i.expiresAt.toISOString(),
+            })) ?? null,
+          canUpload: B2B_UPLOAD_ROLES.includes(p.role) && B2B_UPLOAD_STATUSES.includes(c!.status),
         };
       },
     );

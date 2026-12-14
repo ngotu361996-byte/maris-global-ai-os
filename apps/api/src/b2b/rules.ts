@@ -3,6 +3,7 @@ import {
   B2B_REQUIRED_VERIFICATIONS,
   type B2bCompanyStatus,
   type B2bDecision,
+  type B2bInviteStatus,
   type B2bVerificationKind,
 } from '@maris/contracts';
 
@@ -48,4 +49,19 @@ export function decide(current: B2bCompanyStatus, action: B2bDecision): B2bCompa
 /** Papers can be checked until the company is rejected. */
 export function canVerify(status: B2bCompanyStatus): boolean {
   return status !== 'rejected';
+}
+
+/** Where an invitation stands (B2B Sprint B2). */
+export function inviteStatus(
+  i: { acceptedAt: Date | null; revokedAt: Date | null; expiresAt: Date },
+  now: Date,
+): B2bInviteStatus {
+  if (i.acceptedAt) return 'accepted';
+  if (i.revokedAt) return 'revoked';
+  return i.expiresAt.getTime() <= now.getTime() ? 'expired' : 'pending';
+}
+
+/** The tier of a company can only change while it is approved or suspended (b2b.approve). */
+export function canSetTier(status: B2bCompanyStatus): boolean {
+  return status === 'approved' || status === 'suspended';
 }

@@ -6,7 +6,7 @@ Nguồn chuẩn là các file migration trong `packages/db/migrations` (không s
 `packages/db/src/schema.ts`. Bảng có `tenant_id` dùng Row-Level Security theo `maris_ctx.tenant_id()`; API chạy bằng role `maris_app`
 không vượt được RLS.
 
-Có 126 bảng trong 21 schema, sau 51 migration.
+Có 129 bảng trong 21 schema, sau 52 migration.
 
 ## ads
 
@@ -44,11 +44,14 @@ Có 126 bảng trong 21 schema, sau 51 migration.
 
 | Bảng | RLS | Cột |
 | --- | --- | --- |
-| `companies` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, legal_name text NOT NULL, trade_name text, country text NOT NULL, tax_id text, entity_type text NOT NULL, website text, phone text, email text, address text, status text NOT NULL, status_note text, registered_by uuid, reviewed_by uuid, decided_by uuid, decided_at timestamp with time zone, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, version integer NOT NULL |
+| `companies` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, legal_name text NOT NULL, trade_name text, country text NOT NULL, tax_id text, entity_type text NOT NULL, website text, phone text, email text, address text, status text NOT NULL, status_note text, registered_by uuid, reviewed_by uuid, decided_by uuid, decided_at timestamp with time zone, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, version integer NOT NULL, tier_id uuid |
+| `company_invites` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, email text NOT NULL, role text NOT NULL, token_hash bytea NOT NULL, invited_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, expires_at timestamp with time zone NOT NULL, accepted_at timestamp with time zone, accepted_by uuid, revoked_at timestamp with time zone |
 | `company_locations` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, name text NOT NULL, country text NOT NULL, region text, address text, is_default boolean NOT NULL, created_by uuid, created_at timestamp with time zone NOT NULL, archived_at timestamp with time zone |
 | `company_users` | bật, ép buộc | tenant_id uuid NOT NULL, company_id uuid NOT NULL, user_id uuid NOT NULL, role text NOT NULL, location_ids ARRAY NOT NULL, status text NOT NULL, created_by uuid, created_at timestamp with time zone NOT NULL |
+| `documents` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, kind text NOT NULL, name text NOT NULL, mime text NOT NULL, size_bytes bigint NOT NULL, sha256 text NOT NULL, storage_key text NOT NULL, uploaded_by uuid NOT NULL, created_at timestamp with time zone NOT NULL |
 | `portal_settings` | bật, ép buộc | tenant_id uuid NOT NULL, portal_key text NOT NULL, registration_open boolean NOT NULL, updated_by uuid NOT NULL, updated_at timestamp with time zone NOT NULL |
-| `verifications` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, kind text NOT NULL, result text NOT NULL, note text NOT NULL, checked_by uuid NOT NULL, checked_at timestamp with time zone NOT NULL |
+| `tiers` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, key text NOT NULL, name text NOT NULL, rank integer NOT NULL, description text NOT NULL, rules jsonb NOT NULL, created_by uuid NOT NULL, created_at timestamp with time zone NOT NULL, updated_at timestamp with time zone NOT NULL, archived_at timestamp with time zone |
+| `verifications` | bật, ép buộc | id uuid NOT NULL, tenant_id uuid NOT NULL, company_id uuid NOT NULL, kind text NOT NULL, result text NOT NULL, note text NOT NULL, checked_by uuid NOT NULL, checked_at timestamp with time zone NOT NULL, document_id uuid |
 
 ## commerce
 

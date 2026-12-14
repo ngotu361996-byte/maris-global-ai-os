@@ -1,6 +1,6 @@
 # MARIS GLOBAL B2B ENGINE V1.0 (GĐ07.4.9) – Bộ hồ sơ trước triển khai
 
-Ngày lập: 2026-12-13 · Trạng thái: PHASE 01–03 xong, **Sprint B1 (PHASE 04–05 phần đầu) đã có mã**, chỉ chạy trên DEMO. Không có thay đổi Production nào.
+Ngày lập: 2026-12-13 · Trạng thái: PHASE 01–03 xong, **Sprint B1–B2 (PHASE 04–05, đầu PHASE 06) đã có mã**, chỉ chạy trên DEMO. Không có thay đổi Production nào.
 
 Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Thị trường ưu tiên: Việt Nam, Hoa Kỳ.
 
@@ -32,4 +32,14 @@ Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Th�
 - Gỡ: `packages/db/rollback/0051_b2b_partners_down.sql` (chỉ chạy tay, sau khi sao lưu), đã thử gỡ rồi cài lại trên database DEMO.
 - Ảnh chụp DEMO (desktop, mobile): thư mục dự án `b2b/demo-b1/`.
 
-Chưa làm (các sprint sau): đối tác tự tải giấy tờ lên, mời thêm người vào doanh nghiệp, hạng đại lý, bảng giá, đặt hàng.
+## Sprint B2 (hết PHASE 05, đầu PHASE 06): giấy tờ, lời mời, hạng đại lý
+
+- Migration `0052_b2b_partner_self_service.sql`: `b2b.documents` (chỉ INSERT), `b2b.company_invites` (token chỉ lưu SHA-256), `b2b.tiers`, cột `companies.tier_id`, `verifications.document_id`; view cổng `documents`, `invites`, view `company` thêm `tier_name`. Không view nào lộ đường dẫn lưu tệp hay token.
+- Đối tác (Chủ doanh nghiệp, Kế toán) tự gửi giấy tờ: PDF hoặc ảnh, tối đa 10 MB, loại tệp đọc từ nội dung; không xóa được, gửi bản mới nếu cần thay. Nhân viên tải về (luôn là tệp tải xuống, có ghi audit) và ghi kết quả xác minh gắn với tệp.
+- Chủ doanh nghiệp đã được duyệt mời thêm người (Mua hàng, Kế toán, Marketing, Chỉ xem) bằng đường dẫn một lần `/partner/join#<mã>`, hạn theo `INVITATION_TTL_DAYS`; hủy lời mời; gỡ người (giữ bản ghi, trạng thái `removed`). Không mời được Chủ thứ hai.
+- Hạng đại lý (M07): 7 hạng mặc định (Affiliate, Bạc, Vàng, Kim cương, Nhà phân phối, Độc quyền, OEM) và hạng tự tạo, kèm điều kiện tham khảo (doanh số năm tối thiểu, số đơn). Không tự động lên/xuống hạng. Hạng ngừng dùng thay cho xóa, chỉ khi không còn đối tác nào. Đổi hạng một đối tác cần `b2b.approve`. Hạng chưa gắn bảng giá.
+- Gói Shopify Basic: giá theo hạng sẽ do MARIS tính và ghi vào từng dòng Draft Order (PHASE 07–10), không dùng catalog Shopify.
+- Gỡ: `packages/db/rollback/0052_b2b_partner_self_service_down.sql`, đã thử gỡ rồi cài lại.
+- Ảnh chụp DEMO: thư mục dự án `b2b/demo-b2/`.
+
+Chưa làm (các sprint sau): quyền xem sản phẩm theo hạng (M09), danh mục và bảng giá bán buôn (PHASE 07), giá sàn và MOQ, đặt hàng.

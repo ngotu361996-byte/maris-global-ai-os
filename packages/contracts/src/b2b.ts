@@ -165,6 +165,8 @@ export const addVerificationSchema = z.object({
   kind: z.enum(B2B_VERIFICATION_KINDS),
   result: z.enum(['passed', 'failed']),
   note: z.string().trim().max(1000).default(''),
+  /** The paper the result was checked against (Sprint B2), one of the company's own. */
+  documentId: z.string().uuid().optional(),
 });
 export type AddVerification = z.infer<typeof addVerificationSchema>;
 
@@ -206,6 +208,7 @@ export interface B2bVerificationResponse {
   note: string;
   checkedBy: string;
   checkedAt: string;
+  documentId: string | null;
 }
 
 export interface B2bCompanyResponse {
@@ -220,6 +223,8 @@ export interface B2bCompanyResponse {
   createdAt: string;
   decidedAt: string | null;
   version: number;
+  tierId: string | null;
+  tierName: string | null;
 }
 
 export interface B2bCompanyDetail extends B2bCompanyResponse {
@@ -232,6 +237,7 @@ export interface B2bCompanyDetail extends B2bCompanyResponse {
   verifications: B2bVerificationResponse[];
   /** Required papers whose newest check has not passed: approval is refused while any is left. */
   missingVerifications: B2bVerificationKind[];
+  documents: B2bDocumentResponse[];
 }
 
 /** One company the signed-in person belongs to (portal). */
@@ -261,7 +267,154 @@ export interface PartnerCompanyResponse {
   createdAt: string;
   decidedAt: string | null;
   role: B2bPartnerRole;
+  tierName: string | null;
   locations: B2bLocationResponse[];
   /** Only the Owner sees the people of the company. */
   members: B2bMemberResponse[] | null;
+  documents: B2bDocumentResponse[];
+  /** Only the Owner sees and manages invitations. */
+  invites: B2bInviteResponse[] | null;
+  /** Whether this person may send papers now (Owner or Finance, company not rejected or suspended). */
+  canUpload: boolean;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Sprint B2: partner papers (M05), partner invitations (M03) and dealer tiers (M07).
+
+export const B2B_DOCUMENT_KINDS = [...B2B_VERIFICATION_KINDS, 'other'] as const;
+export type B2bDocumentKind = (typeof B2B_DOCUMENT_KINDS)[number];
+export const B2B_DOCUMENT_LABEL: Record<B2bDocumentKind, string> = {
+  ...B2B_VERIFICATION_LABEL,
+  tax_id: 'Giấy chứng nhận mã số thuế',
+  other: 'Giấy tờ khác',
+};
+/** Partner roles that may send papers. */
+export const B2B_UPLOAD_ROLES: readonly B2bPartnerRole[] = ['owner', 'finance'];
+/** Company states in which papers can still be sent. */
+export const B2B_UPLOAD_STATUSES: readonly B2bCompanyStatus[] = [
+  'submitted',
+  'verifying',
+  'approved',
+];
+/** At most this many papers per company. */
+export const B2B_MAX_DOCUMENTS = 50;
+/** Paper types accepted (detected from the content, not the browser). */
+export const B2B_DOCUMENT_MIMES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
+/** Header that names the kind of an uploaded paper (the body is the raw file). */
+export const PARTNER_DOCUMENT_KIND_HEADER = 'x-document-kind';
+
+export interface B2bDocumentResponse {
+  id: string;
+  kind: B2bDocumentKind;
+  name: string;
+  mime: string;
+  sizeBytes: number;
+  createdAt: string;
+  uploadedByName: string;
+}
+
+/** Roles the partner's Owner can give by invitation (never a second Owner). */
+export const B2B_INVITE_ROLES = ['buyer', 'finance', 'marketing', 'viewer'] as const;
+export type B2bInviteRole = (typeof B2B_INVITE_ROLES)[number];
+
+export const partnerInviteSchema = z.object({
+  email: emailSchema,
+  role: z.enum(B2B_INVITE_ROLES),
+});
+export type PartnerInvite = z.infer<typeof partnerInviteSchema>;
+
+export type B2bInviteStatus = 'pending' | 'accepted' | 'revoked' | 'expired';
+export interface B2bInviteResponse {
+  id: string;
+  email: string;
+  role: B2bInviteRole;
+  status: B2bInviteStatus;
+  createdAt: string;
+  expiresAt: string;
+}
+/** Only the answer to a new invitation carries the token, once. */
+export interface B2bInviteCreated extends B2bInviteResponse {
+  token: string;
+}
+
+export const partnerInviteTokenSchema = z.object({ token: z.string().min(20).max(200) });
+export type PartnerInviteToken = z.infer<typeof partnerInviteTokenSchema>;
+
+export const partnerInviteAcceptSchema = partnerInviteTokenSchema.extend({
+  /** Needed only when the invited e-mail has no account yet. */
+  displayName: z.string().trim().min(1).max(120).optional(),
+  password: z.string().min(1).max(256).optional(),
+});
+export type PartnerInviteAccept = z.infer<typeof partnerInviteAcceptSchema>;
+
+/** What the invitee sees before accepting. */
+export interface PartnerInvitePreview {
+  companyName: string;
+  email: string;
+  role: B2bInviteRole;
+  hasAccount: boolean;
+}
+
+export const DEFAULT_B2B_TIERS: readonly { key: string; name: string; rank: number }[] = [
+  { key: 'silver', name: 'Đại lý Bạc', rank: 10 },
+  { key: 'gold', name: 'Đại lý Vàng', rank: 20 },
+  { key: 'diamond', name: 'Đại lý Kim cương', rank: 30 },
+  { key: 'distributor', name: 'Nhà phân phối', rank: 40 },
+  { key: 'exclusive', name: 'Đối tác độc quyền', rank: 50 },
+  { key: 'affiliate', name: 'Affiliate', rank: 5 },
+  { key: 'oem', name: 'Khách hàng OEM', rank: 60 },
+];
+
+/** Conditions shown to staff when moving a company up or down. Nothing applies them automatically. */
+export const tierRulesSchema = z
+  .object({
+    currency: z.enum(['VND', 'USD']).optional(),
+    minAnnualRevenue: z.number().nonnegative().max(1e13).optional(),
+    minOrdersPerYear: z.number().int().nonnegative().max(1_000_000).optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type TierRules = z.infer<typeof tierRulesSchema>;
+
+export const createTierSchema = z.object({
+  key: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]{1,39}$/, 'Mã hạng: chữ thường, số, gạch dưới (2–40 ký tự)'),
+  name: z.string().trim().min(1).max(80),
+  rank: z.number().int().min(0).max(1000),
+  description: z.string().trim().max(1000).default(''),
+  rules: tierRulesSchema.default({}),
+});
+export type CreateTier = z.infer<typeof createTierSchema>;
+
+export const updateTierSchema = createTierSchema
+  .omit({ key: true })
+  .partial()
+  .extend({ archived: z.boolean().optional() });
+export type UpdateTier = z.infer<typeof updateTierSchema>;
+
+export interface B2bTierResponse {
+  id: string;
+  key: string;
+  name: string;
+  rank: number;
+  description: string;
+  rules: TierRules;
+  archived: boolean;
+  companies: number;
+}
+
+/** Puts a company in a tier, or takes it out with null (b2b.approve: it changes commercial terms). */
+export const setCompanyTierSchema = z.object({
+  tierId: z.string().uuid().nullable(),
+  version: z.number().int().min(1),
+  note: z.string().trim().max(1000).optional(),
+});
+export type SetCompanyTier = z.infer<typeof setCompanyTierSchema>;
+/** Largest paper accepted, in MB. */
+export const B2B_DOCUMENT_MAX_MB = 10;

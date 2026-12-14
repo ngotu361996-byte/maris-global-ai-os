@@ -19,6 +19,7 @@ import type {
   PartnerRegisterResponse,
   PortalSettingsResponse,
   ReviewCompany,
+  SetCompanyTier,
 } from '@maris/contracts';
 import type { Ctx } from '../ai/chat.service';
 import { AuditService } from '../audit/audit.service';
@@ -27,7 +28,8 @@ import { DbService, type Tx } from '../db/db.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { hashPassword } from '../security/password';
 import { disabled } from './partner.guard';
-import { canVerify, decide, missingVerifications, newPortalKey } from './rules';
+import { LocalFileStorage, type FileStorage } from '../files/file-storage';
+import { canSetTier, canVerify, decide, missingVerifications, newPortalKey } from './rules';
 
 const {
   users,
@@ -36,6 +38,8 @@ const {
   b2bCompanyLocations,
   b2bCompanyUsers,
   b2bVerifications,
+  b2bDocuments,
+  b2bTiers,
 } = schema;
 type CompanyRow = typeof b2bCompanies.$inferSelect;
 
@@ -59,12 +63,16 @@ const isUnique = (e: unknown, constraint?: string) => {
  */
 @Injectable()
 export class B2bService {
+  private readonly storage: FileStorage;
+
   constructor(
     private readonly db: DbService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-  ) {}
+  ) {
+    this.storage = new LocalFileStorage(config.FILE_STORAGE_DIR);
+  }
 
   private on(): void {
     if (!this.config.B2B_ENABLED) throw disabled();
@@ -142,14 +150,12 @@ export class B2bService {
     const tenantId = portal.tenant_id;
     await this.db
       .withContext({ tenantId, userId }, async (tx) => {
-        await tx
-          .insert(users)
-          .values({
-            id: userId,
-            email: input.owner.email,
-            displayName: input.owner.displayName,
-            passwordHash,
-          });
+        await tx.insert(users).values({
+          id: userId,
+          email: input.owner.email,
+          displayName: input.owner.displayName,
+          passwordHash,
+        });
         await tx.insert(b2bCompanies).values({
           id: companyId,
           tenantId,
@@ -211,12 +217,13 @@ export class B2bService {
           : undefined,
       );
       const rows = await tx
-        .select()
+        .select({ c: b2bCompanies, tierName: b2bTiers.name })
         .from(b2bCompanies)
+        .leftJoin(b2bTiers, eq(b2bTiers.id, b2bCompanies.tierId))
         .where(where)
         .orderBy(desc(b2bCompanies.createdAt))
         .limit(500);
-      return rows.map(companyOut);
+      return rows.map((r) => companyOut(r.c, r.tierName));
     });
   }
 
@@ -252,8 +259,17 @@ export class B2bService {
       .from(b2bVerifications)
       .where(eq(b2bVerifications.companyId, id))
       .orderBy(desc(b2bVerifications.checkedAt));
+    const documents = await tx
+      .select({ d: b2bDocuments, uploadedByName: users.displayName })
+      .from(b2bDocuments)
+      .innerJoin(users, eq(users.id, b2bDocuments.uploadedBy))
+      .where(eq(b2bDocuments.companyId, id))
+      .orderBy(desc(b2bDocuments.createdAt));
+    const [tier] = c.tierId
+      ? await tx.select({ name: b2bTiers.name }).from(b2bTiers).where(eq(b2bTiers.id, c.tierId))
+      : [];
     return {
-      ...companyOut(c),
+      ...companyOut(c, tier?.name ?? null),
       website: c.website,
       phone: c.phone,
       email: c.email,
@@ -267,8 +283,18 @@ export class B2bService {
         note: v.note,
         checkedBy: v.checkedBy,
         checkedAt: v.checkedAt.toISOString(),
+        documentId: v.documentId,
       })),
       missingVerifications: missingVerifications(checks),
+      documents: documents.map(({ d, uploadedByName }) => ({
+        id: d.id,
+        kind: d.kind,
+        name: d.name,
+        mime: d.mime,
+        sizeBytes: d.sizeBytes,
+        createdAt: d.createdAt.toISOString(),
+        uploadedByName,
+      })),
     };
   }
 
@@ -326,6 +352,13 @@ export class B2bService {
     return this.db.withContext(ctx, async (tx) => {
       const c = await this.lockCompany(tx, id);
       if (!canVerify(c.status)) throw closed();
+      if (input.documentId) {
+        const [d] = await tx
+          .select({ id: b2bDocuments.id })
+          .from(b2bDocuments)
+          .where(and(eq(b2bDocuments.id, input.documentId), eq(b2bDocuments.companyId, id)));
+        if (!d) throw documentNotFound();
+      }
       await tx.insert(b2bVerifications).values({
         id: uuidv7(),
         tenantId: ctx.tenantId,
@@ -334,6 +367,7 @@ export class B2bService {
         result: input.result,
         note: input.note,
         checkedBy: ctx.userId,
+        documentId: input.documentId ?? null,
       });
       await this.audit.append(tx, {
         tenantId: ctx.tenantId,
@@ -341,7 +375,7 @@ export class B2bService {
         action: 'b2b.verification_added',
         targetType: 'b2b_company',
         targetId: id,
-        metadata: { kind: input.kind, result: input.result },
+        metadata: { kind: input.kind, result: input.result, documentId: input.documentId ?? null },
         ip: ctx.ip,
       });
       return this.detailIn(tx, id);
@@ -433,6 +467,78 @@ export class B2bService {
       return this.detailIn(tx, id);
     });
   }
+
+  /** A partner's paper, for staff to read (b2b.read). Always served as a download. */
+  async documentContent(
+    ctx: Ctx,
+    companyId: string,
+    documentId: string,
+  ): Promise<{ name: string; mime: string; data: Buffer }> {
+    this.on();
+    const row = await this.db.withContext(ctx, async (tx) => {
+      const [d] = await tx
+        .select()
+        .from(b2bDocuments)
+        .where(and(eq(b2bDocuments.id, documentId), eq(b2bDocuments.companyId, companyId)));
+      if (!d) throw documentNotFound();
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'b2b.document_viewed',
+        targetType: 'b2b_company',
+        targetId: companyId,
+        metadata: { documentId, kind: d.kind },
+        ip: ctx.ip,
+      });
+      return d;
+    });
+    return { name: row.name, mime: row.mime, data: await this.storage.get(row.storageKey) };
+  }
+
+  /** Puts an approved (or suspended) partner in a dealer tier, or out of any (M07, b2b.approve). */
+  async setTier(ctx: Ctx, id: string, input: SetCompanyTier): Promise<B2bCompanyDetail> {
+    this.on();
+    return this.db.withContext(ctx, async (tx) => {
+      const c = await this.lockCompany(tx, id);
+      if (c.version !== input.version) throw changed();
+      if (!canSetTier(c.status))
+        throw new ConflictException({
+          code: 'B2B_BAD_STATUS',
+          message: 'Chỉ xếp hạng cho đối tác đã duyệt hoặc đang tạm ngưng',
+        });
+      if (input.tierId) {
+        const [t] = await tx
+          .select({ id: b2bTiers.id })
+          .from(b2bTiers)
+          .where(and(eq(b2bTiers.id, input.tierId), sql`${b2bTiers.archivedAt} IS NULL`));
+        if (!t)
+          throw new NotFoundException({
+            code: 'B2B_TIER_NOT_FOUND',
+            message: 'Không tìm thấy hạng đại lý (hoặc hạng đã ngừng dùng)',
+          });
+      }
+      if (c.tierId === input.tierId) return this.detailIn(tx, id);
+      await tx
+        .update(b2bCompanies)
+        .set({ tierId: input.tierId, updatedAt: new Date(), version: c.version + 1 })
+        .where(eq(b2bCompanies.id, id));
+      await this.audit.append(tx, {
+        tenantId: ctx.tenantId,
+        actorUserId: ctx.userId,
+        action: 'b2b.company_tier_changed',
+        targetType: 'b2b_company',
+        targetId: id,
+        metadata: { from: c.tierId, to: input.tierId, note: input.note ?? null },
+        ip: ctx.ip,
+      });
+      await this.outbox.enqueue(tx, {
+        tenantId: ctx.tenantId,
+        type: 'partner.company.tier_changed',
+        payload: { companyId: id, tierId: input.tierId },
+      });
+      return this.detailIn(tx, id);
+    });
+  }
 }
 
 function companyValues(c: PartnerRegister['company']) {
@@ -449,7 +555,7 @@ function companyValues(c: PartnerRegister['company']) {
   };
 }
 
-function companyOut(c: CompanyRow): B2bCompanyResponse {
+function companyOut(c: CompanyRow, tierName: string | null): B2bCompanyResponse {
   return {
     id: c.id,
     legalName: c.legalName,
@@ -462,6 +568,8 @@ function companyOut(c: CompanyRow): B2bCompanyResponse {
     createdAt: c.createdAt.toISOString(),
     decidedAt: c.decidedAt?.toISOString() ?? null,
     version: c.version,
+    tierId: c.tierId,
+    tierName,
   };
 }
 
@@ -494,4 +602,9 @@ const changed = () =>
   new ConflictException({
     code: 'B2B_CONFLICT',
     message: 'Hồ sơ vừa được người khác thay đổi. Tải lại rồi thử lại.',
+  });
+const documentNotFound = () =>
+  new NotFoundException({
+    code: 'B2B_DOCUMENT_NOT_FOUND',
+    message: 'Không tìm thấy giấy tờ của đối tác này',
   });

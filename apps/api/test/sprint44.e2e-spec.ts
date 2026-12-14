@@ -47,6 +47,8 @@ const PUBLIC: Record<string, string> = {
   'GET agent/desktop/update': 'device key',
   'GET agent/desktop/update/:id/file': 'device key',
   'POST partner/register': 'open B2B registration link of a tenant; rate limited; B2B off by default',
+  'POST partner/invites/preview': 'one-time partner invitation token; rate limited; B2B off by default',
+  'POST partner/invites/accept': 'one-time partner invitation token; rate limited; B2B off by default',
 };
 /** Signed in, but not inside a tenant: the user's own session and MFA. */
 const USER_ONLY = [
@@ -60,9 +62,15 @@ const USER_ONLY = [
 /**
  * Partner portal (B2B): signed in and a member of the partner company chosen by X-Partner-Company-Id.
  * Its data is read through the views of schema b2b_portal, open only to the role maris_partner; the
- * tenant sweeps below skip those views, and test/b2b1 checks them.
+ * tenant sweeps below skip those views, and test/b2b1 and test/b2b2 check them.
  */
-const PARTNER = ['GET partner/company'];
+const PARTNER = [
+  'GET partner/company',
+  'POST partner/documents',
+  'POST partner/invites',
+  'POST partner/invites/:id/revoke',
+  'POST partner/members/:userId/remove',
+];
 /** Device-authenticated: without the X-Maris-Device key they answer 401. */
 const DEVICE = Object.keys(PUBLIC).filter((k) => / agent\/(?!pair)/.test(k));
 /** Not a user table: the permission catalogue, users (global accounts) and their sessions. */
