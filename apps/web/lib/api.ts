@@ -88,8 +88,9 @@ export async function uploadFile<T>(file: File): Promise<T> {
 }
 
 /** Uploads one file as the raw body to any upload endpoint (path may carry query parameters). */
-export async function uploadTo<T>(path: string, file: File): Promise<T> {
+export async function uploadTo<T>(path: string, file: File, extraHeaders: Record<string, string> = {}): Promise<T> {
   const headers = new Headers({
+    ...extraHeaders,
     'Content-Type': 'application/octet-stream',
     'X-File-Name': encodeURIComponent(file.name),
     'X-MARIS-Session': 'cookie',

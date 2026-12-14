@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import type { SessionResponse } from '@maris/contracts';
+import type { MeResponse, SessionResponse } from '@maris/contracts';
 import { api, ApiRequestError, session } from '@/lib/api';
 
 export default function LoginPage() {
@@ -27,7 +27,9 @@ export default function LoginPage() {
         body: JSON.stringify(body),
       });
       session.clear();
-      router.replace('/');
+      // A partner of a B2B company is no member of any tenant: their home is the partner portal.
+      const me = await api<MeResponse>('/auth/me').catch(() => null);
+      router.replace(me && !me.memberships.length ? '/partner' : '/');
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === 'MFA_REQUIRED') setNeedTotp(true);
       setError(err instanceof Error ? err.message : 'Lỗi không xác định');

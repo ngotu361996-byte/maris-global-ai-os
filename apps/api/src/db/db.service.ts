@@ -38,6 +38,26 @@ export class DbService implements OnModuleDestroy {
   }
 
   /**
+   * A partner portal request (B2B): runs fn as the role maris_partner, which can read only the
+   * views of schema b2b_portal. tenantId and companyId must come from PartnerGuard, which found
+   * the user's membership of that company; for the list of the user's own companies both are null.
+   */
+  async withPartner<T>(
+    ctx: { userId: string; tenantId: string | null; companyId: string | null },
+    fn: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT set_config('app.user_id', ${ctx.userId}, true),
+                   set_config('app.tenant_id', ${ctx.tenantId ?? ''}, true),
+                   set_config('app.partner_company_id', ${ctx.companyId ?? ''}, true)`,
+      );
+      await tx.execute(sql`SET LOCAL ROLE maris_partner`);
+      return fn(tx);
+    });
+  }
+
+  /**
    * System job context: sets app.system so policies that allow a named system job
    * (for example the outbox relay) apply. Never use for user requests.
    */

@@ -25,6 +25,8 @@ export const LICENSE_MODULE_LABEL: Record<LicenseModule, string> = {
   finance: 'Tài chính',
   dev: 'AI Development Studio',
 };
+/** Permission prefixes licensed as part of another module: B2B wholesale is part of commerce. */
+export const LICENSE_PREFIX_MODULE: Readonly<Record<string, LicenseModule>> = { b2b: 'commerce' };
 /** Permission prefixes every install keeps, licensed or not: managing the install itself, and the DEMO acceptance. */
 export const LICENSE_CORE_PREFIXES = ['tenant', 'members', 'roles', 'audit', 'secrets', 'license', 'updates', 'acceptance'] as const;
 

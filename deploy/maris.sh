@@ -121,6 +121,7 @@ verify_backup() {
   check_sums "$dir"
   say "Kiểm tra bằng cách khôi phục thử vào cơ sở dữ liệu tạm..."
   psql_admin "CREATE DATABASE $db OWNER maris"
+  ensure_partner_role
   if ! dc exec -T postgres pg_restore -U maris -d "$db" --no-owner --role=maris --exit-on-error <"$dir/database.dump" >/dev/null; then
     psql_admin "DROP DATABASE IF EXISTS $db"; die "bản sao lưu $dir không khôi phục được"
   fi
@@ -138,6 +139,13 @@ verify_backup() {
 
 psql_admin() { dc exec -T postgres psql -U maris -d postgres -q -v ON_ERROR_STOP=1 -c "$1" >/dev/null; }
 
+# Roles live in the cluster, not in a dump: the B2B partner portal role (migration 0051) must exist
+# before a dump that grants to it is restored, also on a database started before that migration.
+ensure_partner_role() {
+  psql_admin "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'maris_partner') THEN CREATE ROLE maris_partner NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END \$\$"
+  psql_admin "GRANT maris_partner TO maris_app WITH INHERIT FALSE, SET TRUE"
+}
+
 restore_from() {
   local dir="$1" t0; t0="$(date +%s)"
   check_sums "$dir"
@@ -147,6 +155,7 @@ restore_from() {
   psql_admin "DROP DATABASE IF EXISTS maris"
   psql_admin "CREATE DATABASE maris OWNER maris"
   psql_admin "GRANT CONNECT ON DATABASE maris TO maris_app"
+  ensure_partner_role
   dc exec -T postgres pg_restore -U maris -d maris --no-owner --role=maris --exit-on-error <"$dir/database.dump"
   dc run --rm --no-deps -T --entrypoint sh api -c 'find /data -mindepth 1 -delete && tar -C /data -xzf -' <"$dir/data.tar.gz"
   say "Đã khôi phục cơ sở dữ liệu và tệp trong $(($(date +%s) - t0)) giây."

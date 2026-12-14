@@ -19,7 +19,7 @@ export async function createApp(config: AppConfig): Promise<INestApplication> {
   app.enableCors({
     origin: config.WEB_ORIGIN,
     credentials: true,
-    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Id', 'X-MARIS-Session', 'X-MARIS-CSRF', 'X-File-Name'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'X-Tenant-Id', 'X-Partner-Company-Id', 'X-MARIS-Session', 'X-MARIS-CSRF', 'X-File-Name', 'X-Document-Kind'],
     // The web app reads the file name of a downloaded report (Sprint 34).
     exposedHeaders: ['Content-Disposition'],
   });

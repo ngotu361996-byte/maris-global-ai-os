@@ -56,6 +56,9 @@ export const PERMISSIONS = [
   'updates.manage',
   'updates.publish',
   'acceptance.manage',
+  'b2b.read',
+  'b2b.manage',
+  'b2b.approve',
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -89,6 +92,7 @@ export const BUILTIN_ROLES: Record<string, readonly PermissionKey[]> = {
     'commerce.read',
     'web.read',
     'finance.read',
+    'b2b.read',
   ],
   member: [
     'tenant.read',

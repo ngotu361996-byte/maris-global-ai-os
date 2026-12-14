@@ -6,4 +6,7 @@ set -eu
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v pw="$MARIS_APP_DB_PASSWORD" -v db="$POSTGRES_DB" <<'SQL'
 CREATE ROLE maris_app LOGIN PASSWORD :'pw' NOSUPERUSER NOBYPASSRLS;
 GRANT CONNECT ON DATABASE :"db" TO maris_app;
+-- B2B partner portal (migration 0051): created here too so a backup restores on a fresh volume.
+CREATE ROLE maris_partner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+GRANT maris_partner TO maris_app WITH INHERIT FALSE, SET TRUE;
 SQL

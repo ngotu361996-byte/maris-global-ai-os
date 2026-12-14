@@ -39,7 +39,7 @@ import {
   type LicenseDoc,
 } from './license-rules';
 
-const { aiFiles, aiProviderCalls, contentAssets, contentItemVersions, devices, invitations, licenseActivations, licenseIssued, licenseIssuerKeys, tenantMembers, users } = schema;
+const { aiFiles, aiProviderCalls, b2bDocuments, contentAssets, contentItemVersions, devices, invitations, licenseActivations, licenseIssued, licenseIssuerKeys, tenantMembers, users } = schema;
 type ActivationRow = typeof licenseActivations.$inferSelect;
 type IssuedRow = typeof licenseIssued.$inferSelect;
 type KeyRow = typeof licenseIssuerKeys.$inferSelect;
@@ -161,7 +161,8 @@ export class LicenseService {
     return (
       (await sum(tx.select({ n: sql<string>`coalesce(sum(${aiFiles.sizeBytes}), 0)` }).from(aiFiles).where(eq(aiFiles.tenantId, tenantId)))) +
       (await sum(tx.select({ n: sql<string>`coalesce(sum(${contentAssets.sizeBytes}), 0)` }).from(contentAssets).where(eq(contentAssets.tenantId, tenantId)))) +
-      (await sum(tx.select({ n: sql<string>`coalesce(sum(${contentItemVersions.sizeBytes}), 0)` }).from(contentItemVersions).where(eq(contentItemVersions.tenantId, tenantId))))
+      (await sum(tx.select({ n: sql<string>`coalesce(sum(${contentItemVersions.sizeBytes}), 0)` }).from(contentItemVersions).where(eq(contentItemVersions.tenantId, tenantId)))) +
+      (await sum(tx.select({ n: sql<string>`coalesce(sum(${b2bDocuments.sizeBytes}), 0)` }).from(b2bDocuments).where(eq(b2bDocuments.tenantId, tenantId))))
     );
   }
 

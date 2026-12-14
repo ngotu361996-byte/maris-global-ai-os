@@ -46,9 +46,31 @@ const PUBLIC: Record<string, string> = {
   'GET agent/jobs/:id/workspace': 'device key',
   'GET agent/desktop/update': 'device key',
   'GET agent/desktop/update/:id/file': 'device key',
+  'POST partner/register': 'open B2B registration link of a tenant; rate limited; B2B off by default',
+  'POST partner/invites/preview': 'one-time partner invitation token; rate limited; B2B off by default',
+  'POST partner/invites/accept': 'one-time partner invitation token; rate limited; B2B off by default',
 };
 /** Signed in, but not inside a tenant: the user's own session and MFA. */
-const USER_ONLY = ['GET auth/me', 'POST auth/logout', 'POST auth/tenants', 'POST auth/mfa/totp/setup', 'POST auth/mfa/totp/verify'];
+const USER_ONLY = [
+  'GET auth/me',
+  'POST auth/logout',
+  'POST auth/tenants',
+  'POST auth/mfa/totp/setup',
+  'POST auth/mfa/totp/verify',
+  'GET partner/memberships',
+];
+/**
+ * Partner portal (B2B): signed in and a member of the partner company chosen by X-Partner-Company-Id.
+ * Its data is read through the views of schema b2b_portal, open only to the role maris_partner; the
+ * tenant sweeps below skip those views, and test/b2b1 and test/b2b2 check them.
+ */
+const PARTNER = [
+  'GET partner/company',
+  'POST partner/documents',
+  'POST partner/invites',
+  'POST partner/invites/:id/revoke',
+  'POST partner/members/:userId/remove',
+];
 /** Device-authenticated: without the X-Maris-Device key they answer 401. */
 const DEVICE = Object.keys(PUBLIC).filter((k) => / agent\/(?!pair)/.test(k));
 /** Not a user table: the permission catalogue, users (global accounts) and their sessions. */
@@ -108,7 +130,7 @@ describe('Sprint 44 (e2e): security sweep', () => {
     await sql`INSERT INTO identity.users (id, email, display_name, password_hash) VALUES (${otherUser}, 'b44@example.com', 'B', 'x')`;
     await sql.end();
     all = routes(app);
-    tenantRoutes = all.filter((r) => !PUBLIC[key(r)] && !USER_ONLY.includes(key(r)));
+    tenantRoutes = all.filter((r) => !PUBLIC[key(r)] && !USER_ONLY.includes(key(r)) && !PARTNER.includes(key(r)));
   });
 
   afterAll(async () => {
@@ -126,17 +148,18 @@ describe('Sprint 44 (e2e): security sweep', () => {
       const wrong = all.filter((r) => {
         if (PUBLIC[key(r)]) return r.guards !== '';
         if (USER_ONLY.includes(key(r))) return r.guards !== 'AuthGuard';
+        if (PARTNER.includes(key(r))) return r.guards !== 'AuthGuard+PartnerGuard';
         return r.guards !== 'AuthGuard+TenantGuard' || !r.permission;
       });
       expect(wrong.map((r) => `${key(r)} ${r.handler} [${r.guards}] ${r.permission}`)).toEqual([]);
       // The reviewed lists name only routes that exist.
-      expect([...Object.keys(PUBLIC), ...USER_ONLY].filter((k) => !all.some((r) => key(r) === k))).toEqual([]);
+      expect([...Object.keys(PUBLIC), ...USER_ONLY, ...PARTNER].filter((k) => !all.some((r) => key(r) === k))).toEqual([]);
     });
 
     it('answers 401 without a session on every tenant and user route', async () => {
       await freshLimits();
       const wrong: string[] = [];
-      for (const r of [...tenantRoutes, ...all.filter((x) => USER_ONLY.includes(key(x)))]) {
+      for (const r of [...tenantRoutes, ...all.filter((x) => USER_ONLY.includes(key(x)) || PARTNER.includes(key(x)))]) {
         const res = await send(r, {});
         if (res.status !== 401) wrong.push(`${key(r)} -> ${res.status}`);
       }
@@ -275,7 +298,7 @@ describe('Sprint 44 (e2e): security sweep', () => {
     it('refuses a row written for another tenant in every tenant table', async () => {
       const sql = admin();
       const tables = await sql`SELECT table_schema AS s, table_name AS t FROM information_schema.columns
-                               WHERE column_name = 'tenant_id' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2`;
+                               WHERE column_name = 'tenant_id' AND table_schema NOT IN ('pg_catalog', 'information_schema', 'b2b_portal') ORDER BY 1, 2`;
       await sql.end();
       expect(tables.length).toBeGreaterThan(100);
       const app = db();
@@ -301,7 +324,7 @@ describe('Sprint 44 (e2e): security sweep', () => {
     it('shows another tenant, or no tenant, none of the rows of any tenant table', async () => {
       const sql = admin();
       const tables = await sql`SELECT table_schema AS s, table_name AS t FROM information_schema.columns
-                               WHERE column_name = 'tenant_id' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2`;
+                               WHERE column_name = 'tenant_id' AND table_schema NOT IN ('pg_catalog', 'information_schema', 'b2b_portal') ORDER BY 1, 2`;
       let seeded = 0;
       for (const { s, t } of tables) if ((await sql.unsafe(`SELECT 1 FROM "${s}"."${t}" WHERE tenant_id = $1 LIMIT 1`, [tenantId])).length) seeded++;
       await sql.end();

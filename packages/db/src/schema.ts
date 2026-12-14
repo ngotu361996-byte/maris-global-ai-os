@@ -2501,3 +2501,212 @@ export const demoAcceptance = demoSchema.table(
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.center] })],
 );
+
+// ---------- B2B Engine (migration 0051) ----------
+export const b2b = pgSchema('b2b');
+export const b2bPortal = pgSchema('b2b_portal');
+
+export type B2bEntityType = 'dealer' | 'distributor' | 'exclusive' | 'affiliate' | 'oem_client';
+export type B2bCompanyStatus = 'submitted' | 'verifying' | 'approved' | 'rejected' | 'suspended';
+export type B2bPartnerRole = 'owner' | 'buyer' | 'finance' | 'marketing' | 'viewer';
+export type B2bVerificationKind = 'business_license' | 'tax_id' | 'address' | 'bank' | 'reference';
+export type B2bDocumentKind = B2bVerificationKind | 'other';
+export type B2bInviteRole = Exclude<B2bPartnerRole, 'owner'>;
+
+export const b2bPortalSettings = b2b.table('portal_settings', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  portalKey: text('portal_key').notNull(),
+  registrationOpen: boolean('registration_open').notNull().default(false),
+  updatedBy: uuid('updated_by').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+export const b2bCompanies = b2b.table('companies', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  legalName: text('legal_name').notNull(),
+  tradeName: text('trade_name'),
+  country: text('country').notNull(),
+  taxId: text('tax_id'),
+  entityType: text('entity_type').$type<B2bEntityType>().notNull(),
+  website: text('website'),
+  phone: text('phone'),
+  email: text('email'),
+  address: text('address'),
+  status: text('status').$type<B2bCompanyStatus>().notNull().default('submitted'),
+  statusNote: text('status_note'),
+  registeredBy: uuid('registered_by'),
+  reviewedBy: uuid('reviewed_by'),
+  decidedBy: uuid('decided_by'),
+  decidedAt: ts('decided_at'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  version: integer('version').notNull().default(1),
+  tierId: uuid('tier_id'),
+});
+
+export const b2bCompanyLocations = b2b.table('company_locations', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  name: text('name').notNull(),
+  country: text('country').notNull(),
+  region: text('region'),
+  address: text('address'),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdBy: uuid('created_by'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  archivedAt: ts('archived_at'),
+});
+
+export const b2bCompanyUsers = b2b.table(
+  'company_users',
+  {
+    tenantId: uuid('tenant_id').notNull(),
+    companyId: uuid('company_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    role: text('role').$type<B2bPartnerRole>().notNull(),
+    locationIds: uuid('location_ids').array().notNull().default([]),
+    status: text('status').$type<'active' | 'removed'>().notNull().default('active'),
+    createdBy: uuid('created_by'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.userId] })],
+);
+
+export const b2bVerifications = b2b.table('verifications', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  kind: text('kind').$type<B2bVerificationKind>().notNull(),
+  result: text('result').$type<'passed' | 'failed'>().notNull(),
+  note: text('note').notNull().default(''),
+  checkedBy: uuid('checked_by').notNull(),
+  checkedAt: ts('checked_at').notNull().defaultNow(),
+  documentId: uuid('document_id'),
+});
+
+export const b2bDocuments = b2b.table('documents', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  kind: text('kind').$type<B2bDocumentKind>().notNull(),
+  name: text('name').notNull(),
+  mime: text('mime').notNull(),
+  sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+  sha256: text('sha256').notNull(),
+  storageKey: text('storage_key').notNull(),
+  uploadedBy: uuid('uploaded_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const b2bCompanyInvites = b2b.table('company_invites', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  companyId: uuid('company_id').notNull(),
+  email: text('email').notNull(),
+  role: text('role').$type<B2bInviteRole>().notNull(),
+  tokenHash: bytea('token_hash').notNull(),
+  invitedBy: uuid('invited_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  expiresAt: ts('expires_at').notNull(),
+  acceptedAt: ts('accepted_at'),
+  acceptedBy: uuid('accepted_by'),
+  revokedAt: ts('revoked_at'),
+});
+
+export const b2bTiers = b2b.table('tiers', {
+  id: uuid('id').primaryKey(),
+  tenantId: uuid('tenant_id').notNull(),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  rank: integer('rank').notNull(),
+  description: text('description').notNull().default(''),
+  rules: jsonb('rules').$type<Record<string, unknown>>().notNull().default({}),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  archivedAt: ts('archived_at'),
+});
+
+/** Portal views (read under the role maris_partner only). */
+export const b2bPortalMyCompanies = b2bPortal
+  .view('my_companies', {
+    companyId: uuid('company_id').notNull(),
+    tenantId: uuid('tenant_id').notNull(),
+    tenantName: text('tenant_name').notNull(),
+    legalName: text('legal_name').notNull(),
+    tradeName: text('trade_name'),
+    country: text('country').notNull(),
+    entityType: text('entity_type').$type<B2bEntityType>().notNull(),
+    status: text('status').$type<B2bCompanyStatus>().notNull(),
+    role: text('role').$type<B2bPartnerRole>().notNull(),
+    locationIds: uuid('location_ids').array().notNull(),
+  })
+  .existing();
+
+export const b2bPortalCompany = b2bPortal
+  .view('company', {
+    id: uuid('id').notNull(),
+    legalName: text('legal_name').notNull(),
+    tradeName: text('trade_name'),
+    country: text('country').notNull(),
+    taxId: text('tax_id'),
+    entityType: text('entity_type').$type<B2bEntityType>().notNull(),
+    website: text('website'),
+    phone: text('phone'),
+    email: text('email'),
+    address: text('address'),
+    status: text('status').$type<B2bCompanyStatus>().notNull(),
+    statusNote: text('status_note'),
+    createdAt: ts('created_at').notNull(),
+    decidedAt: ts('decided_at'),
+    tierName: text('tier_name'),
+  })
+  .existing();
+
+export const b2bPortalLocations = b2bPortal
+  .view('locations', {
+    id: uuid('id').notNull(),
+    name: text('name').notNull(),
+    country: text('country').notNull(),
+    region: text('region'),
+    address: text('address'),
+    isDefault: boolean('is_default').notNull(),
+  })
+  .existing();
+
+export const b2bPortalMembers = b2bPortal
+  .view('members', {
+    userId: uuid('user_id').notNull(),
+    displayName: text('display_name').notNull(),
+    email: text('email').notNull(),
+    role: text('role').$type<B2bPartnerRole>().notNull(),
+    locationIds: uuid('location_ids').array().notNull(),
+    createdAt: ts('created_at').notNull(),
+  })
+  .existing();
+
+export const b2bPortalDocuments = b2bPortal
+  .view('documents', {
+    id: uuid('id').notNull(),
+    kind: text('kind').$type<B2bDocumentKind>().notNull(),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+    createdAt: ts('created_at').notNull(),
+    uploadedByName: text('uploaded_by_name').notNull(),
+  })
+  .existing();
+
+export const b2bPortalInvites = b2bPortal
+  .view('invites', {
+    id: uuid('id').notNull(),
+    email: text('email').notNull(),
+    role: text('role').$type<B2bInviteRole>().notNull(),
+    createdAt: ts('created_at').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    acceptedAt: ts('accepted_at'),
+    revokedAt: ts('revoked_at'),
+  })
+  .existing();

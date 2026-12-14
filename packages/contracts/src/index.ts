@@ -40,3 +40,4 @@ export * from './subtitles';
 export * from './video-ai';
 export * from './creative';
 export * from './auto-video';
+export * from './b2b';

@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
   LICENSE_CORE_PREFIXES,
+  LICENSE_PREFIX_MODULE,
   LICENSE_MODULES,
   LICENSE_TEXT_PREFIX,
   type LicenseLimits,
@@ -121,5 +122,9 @@ export function effective(state: LicenseState, p: Pick<LicensePayload, 'limits' 
 /** Whether a permission is open under the granted modules (the install's own management always is). */
 export function permissionAllowed(permission: string, modules: readonly string[]): boolean {
   const prefix = permission.split('.')[0]!;
-  return (LICENSE_CORE_PREFIXES as readonly string[]).includes(prefix) || modules.includes(prefix);
+  return (
+    (LICENSE_CORE_PREFIXES as readonly string[]).includes(prefix) ||
+    modules.includes(prefix) ||
+    modules.includes(LICENSE_PREFIX_MODULE[prefix] ?? '')
+  );
 }

@@ -621,3 +621,21 @@ lập trình chạy với `AiActor` và chỉ có các thao tác của `parseAct
 ## Quyết định
 
 Xem `docs/adr/`.
+
+## B2B Engine (GĐ07.4.9, Sprint B1–B2)
+
+`apps/api/src/b2b`. Thiết kế đầy đủ ở `docs/b2b/`. Hai đường vào tách biệt:
+
+- Nhân viên: `B2bController` (`/b2b`), `AuthGuard` + `TenantGuard` + quyền `b2b.*`, `DbService.withContext`, RLS theo tenant như mọi module.
+- Người của doanh nghiệp đối tác: không phải thành viên tenant. `PartnerGuard` đọc `X-Partner-Company-Id`, tìm thành viên qua view
+  `b2b_portal.my_companies`, rồi `DbService.withPartner` mở transaction với `SET LOCAL ROLE maris_partner`. Role này chỉ có
+  `SELECT` trên các view của schema `b2b_portal`; mỗi view lọc theo `maris_ctx.partner_company_id()` (hoặc người đang đăng nhập).
+  `maris_app` được `SET ROLE maris_partner` nhưng không thừa hưởng quyền của nó (`WITH INHERIT FALSE`).
+- Đăng ký công khai: `b2b.portal_tenant(key)` (`SECURITY DEFINER`) tìm tenant theo đường dẫn đang mở, rồi ghi người dùng, doanh
+  nghiệp, chi nhánh đầu, chủ doanh nghiệp, audit và sự kiện `partner.company.registered` trong một transaction.
+- Cờ `B2B_ENABLED` (mặc định tắt): service và `PartnerGuard` trả 404 `B2B_DISABLED`.
+- Việc người đối tác tự làm (Sprint B2, `PartnerSelfService`): gửi giấy tờ, mời, hủy lời mời, gỡ người. Ghi chạy dưới `maris_app`
+  trong tenant của doanh nghiệp mà `PartnerGuard` đã xác minh, luôn lấy doanh nghiệp từ ngữ cảnh chứ không từ thân yêu cầu.
+  Giấy tờ lưu như `ai.files` (`LocalFileStorage`, khóa `tenant/uuid`) và được tính vào dung lượng bản quyền. Nhận lời mời dùng
+  `b2b.invite_by_token(hash)` (`SECURITY DEFINER`), giống lời mời thành viên.
+- Hạng đại lý: `TiersService` (`/b2b/tiers`), đổi hạng một đối tác qua `POST /b2b/companies/:id/tier` với `b2b.approve`.

@@ -18,6 +18,11 @@ const ROOT = join(__dirname, '..', '..', '..');
 const CONTRACT = join(__dirname, 'api-contract.json');
 /** Routes that read the raw body on purpose: each checks a signature or secret over exactly those bytes. */
 const RAW_BODY = ['POST hooks/:tenantId/:connectorId', 'POST meta/webhook/:tenantId'];
+/**
+ * Partner portal routes with a body: PartnerGuard answers first (B2B off here, or no partner company),
+ * so the body is never read. test/b2b2 sends them malformed bodies as a partner and expects 400.
+ */
+const PARTNER_BODY = ['POST partner/invites'];
 const ID = '01900000-0000-7000-8000-00000000f047';
 type Row = Record<string, any>;
 
@@ -288,7 +293,7 @@ describe('Sprint 47 (e2e): Part 40 regression and API contract', () => {
     it('answers a malformed body with 400 and the error shape, on every route that takes one', async () => {
       const wrong: string[] = [];
       let n = 0;
-      for (const r of all.filter((x) => x.body === 'zod')) {
+      for (const r of all.filter((x) => x.body === 'zod' && !PARTNER_BODY.includes(`${x.method} ${x.path}`))) {
         if (n++ % 40 === 0) await freshLimits();
         const res = await (http as any)
           [r.method.toLowerCase()](`/api/v1/${r.path.replace(/:[A-Za-z]+/g, ID)}`)
