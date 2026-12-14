@@ -16,7 +16,7 @@ Chuyên ngành: Saltwater Inshore Lure Fishing (thương hiệu MARIS LURE). Th�
 ## Các quyết định cần chủ hệ thống chọn trước PHASE 04
 
 1. **Phương án nền tảng**: ✅ Đã chọn **MARIS B2B Hybrid** (chủ hệ thống, 2026-12-13). Xem 02-architecture.md §3.
-2. **Gói Shopify hiện tại** của cửa hàng bán MARIS LURE (Basic / Grow / Advanced / Plus): chưa trả lời. ✅ Cửa hàng đó là **marislure.com** (chủ hệ thống, 2026-12-14).
+2. **Gói Shopify hiện tại** của cửa hàng bán MARIS LURE (Basic / Grow / Advanced / Plus): ✅ **Basic** (chủ hệ thống, 2026-12-14). Basic chỉ có 3 catalog B2B, không có catalog riêng từng công ty, không đặt cọc. Vì vậy bảng giá theo cấp đại lý, giá sàn và MOQ do MARIS quản lý, và giá được ghi thẳng vào từng dòng Draft Order. Catalog Shopify không dùng cho phân cấp giá. ✅ Cửa hàng đó là **marislure.com** (chủ hệ thống, 2026-12-14).
 3. **Nguồn tồn kho chuẩn**: ✅ Đã chọn **Shopify** (chủ hệ thống, 2026-12-14). B2B đọc tồn kho và giữ hàng qua Shopify; POSCake chỉ để tham khảo. Xem 01-audit.md §4.
 4. **Tài liệu GĐ07.1–GĐ07.4.8**: không có trong repository hay thư mục dự án. Cần bản gửi kèm, hoặc xác nhận lấy hiện trạng repository làm chuẩn.
 5. **Cổng đối tác**: đề xuất đặt trong cùng ứng dụng web MARIS dưới đường dẫn `/partner` (không tên miền phụ), đăng nhập riêng.
